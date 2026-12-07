@@ -38,6 +38,18 @@ final class TelemetryDisplayValueTests: XCTestCase {
     XCTAssertEqual(value.segments, [.init(text: "2.00", isUnit: false), .init(text: "NM", isUnit: true)])
   }
 
+  func testDistancesFromOneThousandNauticalMilesAreAbbreviated() {
+    let far = Measurement<UnitLength>(value: 1234, unit: .marineNauticalMiles).marineContextualDistanceDisplayValue(locale: us)
+    XCTAssertEqual(far.segments, [.init(text: "1.2k", isUnit: false), .init(text: "NM", isUnit: true)])
+    let farFr = Measurement<UnitLength>(value: 1234, unit: .marineNauticalMiles).marineContextualDistanceDisplayValue(locale: fr)
+    XCTAssertEqual(farFr.segments.first, .init(text: "1,2k", isUnit: false))
+    // 999.6 rounds to 1000: it must switch to the abbreviated form, never read "1000".
+    let edge = Measurement<UnitLength>(value: 999.6, unit: .marineNauticalMiles).marineContextualDistanceDisplayValue(locale: us)
+    XCTAssertEqual(edge.segments.first, .init(text: "1.0k", isUnit: false))
+    let below = Measurement<UnitLength>(value: 999.4, unit: .marineNauticalMiles).marineContextualDistanceDisplayValue(locale: us)
+    XCTAssertEqual(below.segments.first, .init(text: "999", isUnit: false))
+  }
+
   func testCrossTrackDirectionFollowsSteeringConvention() {
     // Positive error = vessel to starboard of the route: steer to port.
     let starboardSide = Measurement<UnitLength>(value: 0.05, unit: .marineNauticalMiles).marineCrossTrackDisplay(locale: us)

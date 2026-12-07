@@ -149,6 +149,8 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     static let indicatorDotSize: CGFloat = 8.0
     /// Minimum text scale factor for compact telemetry cells
     static let compactTextScaleFactor: CGFloat = 0.8
+    /// Floor for HUD figures: a 4-digit distance must shrink to fit a ~65 pt cell rather than be cut.
+    static let hudFigureMinScaleFactor: CGFloat = 0.5
     /// Minimum text scale factor for action row labels
     static let actionTextScaleFactor: CGFloat = 0.85
   }

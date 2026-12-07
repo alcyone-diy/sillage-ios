@@ -278,8 +278,13 @@ public struct MarineTelemetryHUDCard: View {
             }
             .marineFont(.hudUnit)
           } else {
+            // Figures shrink before anything is cut: a 4-digit distance ("1234 NM") must stay whole
+            // and keep its unit visible, never "12…NM".
             Text(verbatim: segment.text)
               .marineFont(.hudValue)
+              .lineLimit(1)
+              .minimumScaleFactor(MarineTheme.Metrics.hudFigureMinScaleFactor)
+              .layoutPriority(1)
           }
         }
       }

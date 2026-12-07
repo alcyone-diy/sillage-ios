@@ -121,6 +121,22 @@ extension Measurement where UnitType == UnitLength {
   public func nauticalMilesDisplayValue(locale: Locale = .autoupdatingCurrent) -> TelemetryDisplayValue {
     let nm = converted(to: .marineNauticalMiles)
     let magnitude = abs(nm.value)
+    // Past 999 NM, 4 digits would not fit a HUD cell at full size: show thousands ("1,2k").
+    // Precision below 100 NM is meaningless at that range. Rounded first so 999.6 never reads "1000".
+    if magnitude.rounded() >= 1000 {
+      let thousands = Measurement(value: nm.value / 1000, unit: UnitLength.marineNauticalMiles)
+      var segments = Self.displaySegments(
+        from: thousands.formatted(
+          .measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(1)))
+            .locale(locale)
+            .attributed
+        )
+      )
+      if let figure = segments.firstIndex(where: { !$0.isUnit }) {
+        segments[figure] = .init(text: segments[figure].text + "k", isUnit: false)
+      }
+      return TelemetryDisplayValue(segments: segments, reservedUnit: UnitLength.marineNauticalMiles.symbol)
+    }
     let fractionDigits = magnitude < 10.0 ? 2 : (magnitude < 100.0 ? 1 : 0)
     let attributed = nm.formatted(
       .measurement(
