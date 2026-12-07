@@ -197,14 +197,7 @@ public struct MarineTelemetryHUDCard: View {
   @ViewBuilder
   private func cellView(for item: MarineTelemetryItem) -> some View {
     let isEditing = editMode != .none
-    VStack(spacing: 2) {
-      headerView(for: item)
-
-      valueView(for: item)
-        .lineLimit(1)
-        .minimumScaleFactor(MarineTheme.Metrics.compactTextScaleFactor)
-        .foregroundColor(item.isPlaceholder ? marineTheme.colors.textSecondary : marineTheme.colors.textPrimary)
-    }
+    cellContent(for: item)
     .frame(maxWidth: .infinity, minHeight: MarineTheme.Metrics.hudTouchTarget)
     // Same layout in reading and editing: nothing may move when edit mode starts, only a tint appears.
     .background(
@@ -219,18 +212,25 @@ public struct MarineTelemetryHUDCard: View {
         : .default,
       value: isJiggling
     )
-    .contentShape(Rectangle())
     .onAppear { isJiggling = true }
-    .modifier(CellDragDropModifier(item: item, editMode: editMode, dragDrop: dragDrop))
+    .contentShape(Rectangle())
+    .modifier(CellDragDropModifier(item: item, editMode: editMode, dragDrop: dragDrop, preview: { cellContent(for: item) }))
     .onTapGesture {
       if isEditing {
         onItemTapped?(item.id)
       }
     }
-    // Low-vision users get the cell enlarged on long press; the HUD itself keeps a fixed text size.
-    .accessibilityShowsLargeContentViewer {
-      Text(item.label)
-      Text(verbatim: item.value)
+    .modifier(CellLargeContentModifier(item: item, isEnabled: !isEditing))
+  }
+
+  private func cellContent(for item: MarineTelemetryItem) -> some View {
+    VStack(spacing: 2) {
+      headerView(for: item)
+
+      valueView(for: item)
+        .lineLimit(1)
+        .minimumScaleFactor(MarineTheme.Metrics.compactTextScaleFactor)
+        .foregroundColor(item.isPlaceholder ? marineTheme.colors.textSecondary : marineTheme.colors.textPrimary)
     }
   }
 
@@ -328,22 +328,52 @@ public struct MarineTelemetryHUDCard: View {
 }
 
 /// Makes a cell draggable in edit mode, and a drop target when it belongs to the HUD (`.remove`), not to the tray (`.add`).
-private struct CellDragDropModifier: ViewModifier {
+/// The drag source is a transparent overlay, not the cell itself: with `onDrag` on the cell, its text rendered almost
+/// invisible while editing (the cell stayed readable only when no drag interaction was attached to it).
+private struct CellDragDropModifier<Preview: View>: ViewModifier {
   let item: MarineTelemetryItem
   let editMode: TelemetryEditMode
   let dragDrop: TelemetryHUDDragDrop?
+  let preview: () -> Preview
 
   @ViewBuilder
   func body(content: Content) -> some View {
     if editMode != .none, let dragDrop {
-      let draggable = content.onDrag {
-        dragDrop.began(item.id)
-        return NSItemProvider(object: item.id as NSString)
+      let draggable = content.overlay {
+        Color.clear
+          .contentShape(Rectangle())
+          .onDrag {
+            dragDrop.began(item.id)
+            return NSItemProvider(object: item.id as NSString)
+          } preview: {
+            preview()
+              .padding(MarineTheme.Spacing.small)
+              .background(.regularMaterial, in: RoundedRectangle(cornerRadius: MarineTheme.Spacing.tiny, style: .continuous))
+          }
       }
       if editMode == .remove {
         draggable.onDrop(of: [.text], delegate: TelemetryCellDropDelegate(targetID: item.id, dragDrop: dragDrop))
       } else {
         draggable
+      }
+    } else {
+      content
+    }
+  }
+}
+
+/// Low-vision users get the cell enlarged on long press; the HUD itself keeps a fixed text size.
+/// Off while editing: the same long press has to start the drag there.
+private struct CellLargeContentModifier: ViewModifier {
+  let item: MarineTelemetryItem
+  let isEnabled: Bool
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if isEnabled {
+      content.accessibilityShowsLargeContentViewer {
+        Text(item.label)
+        Text(verbatim: item.value)
       }
     } else {
       content
