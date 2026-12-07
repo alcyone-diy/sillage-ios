@@ -135,11 +135,11 @@ struct ActiveRouteAlertViewModelTests {
     #expect(Measurement<UnitDuration>(value: 2, unit: .hours).marineTimeToGoFormatted == "2h 00m")
     #expect(Measurement<UnitDuration>(value: 3_900, unit: .seconds).marineTimeToGoFormatted == "1h 05m")
     #expect(Measurement<UnitDuration>(value: 59.4, unit: .seconds).marineTimeToGoFormatted == "0m 59s")
-    #expect(Measurement<UnitDuration>(value: 200, unit: .hours).marineTimeToGoFormatted == "---")
+    #expect(Measurement<UnitDuration>(value: 200, unit: .hours).marineTimeToGoFormatted == "8d")
     #expect(Measurement<UnitDuration>(value: -5, unit: .seconds).marineTimeToGoFormatted == "---")
     // Just under the 100 h bound before rounding, on it after: must not show "100h 00m".
     #expect(Measurement<UnitDuration>(value: 359_999.4, unit: .seconds).marineTimeToGoFormatted == "99h 59m")
-    #expect(Measurement<UnitDuration>(value: 359_999.6, unit: .seconds).marineTimeToGoFormatted == "---")
+    #expect(Measurement<UnitDuration>(value: 359_999.6, unit: .seconds).marineTimeToGoFormatted == "4d")
     // Must not trap on `Int(_:)`: far beyond `Int.max`.
     #expect(Measurement<UnitDuration>(value: 1e20, unit: .seconds).marineTimeToGoFormatted == "---")
     #expect(Measurement<UnitDuration>(value: .infinity, unit: .seconds).marineTimeToGoFormatted == "---")

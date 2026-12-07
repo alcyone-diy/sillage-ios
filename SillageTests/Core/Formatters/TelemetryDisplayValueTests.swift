@@ -76,8 +76,9 @@ final class TelemetryDisplayValueTests: XCTestCase {
     XCTAssertEqual(Measurement<UnitDuration>(value: 9.99, unit: .hours).marineTimeToGoDisplayValue?.plainText, "9h59m")
     XCTAssertEqual(Measurement<UnitDuration>(value: 10.5, unit: .hours).marineTimeToGoDisplayValue?.plainText, "10h")
     XCTAssertEqual(Measurement<UnitDuration>(value: 99.99, unit: .hours).marineTimeToGoDisplayValue?.plainText, "99h")
-    XCTAssertNil(Measurement<UnitDuration>(value: 200, unit: .hours).marineTimeToGoDisplayValue)
-    XCTAssertNil(Measurement<UnitDuration>(value: 359_999.6, unit: .seconds).marineTimeToGoDisplayValue)
+    XCTAssertEqual(Measurement<UnitDuration>(value: 200, unit: .hours).marineTimeToGoDisplayValue?.plainText, "8d")
+    XCTAssertEqual(Measurement<UnitDuration>(value: 359_999.6, unit: .seconds).marineTimeToGoDisplayValue?.plainText, "4d")
+    XCTAssertNil(Measurement<UnitDuration>(value: 24_000, unit: .hours).marineTimeToGoDisplayValue)
     XCTAssertNil(Measurement<UnitDuration>(value: .nan, unit: .seconds).marineTimeToGoDisplayValue)
   }
 

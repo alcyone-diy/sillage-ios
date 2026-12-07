@@ -254,15 +254,17 @@ extension Date {
 
 extension Measurement where UnitType == UnitDuration {
   /// Time to go with explicit units, so "1:30" can never be read as minutes or hours: `2m 05s` under an hour,
-  /// `2h 05m` beyond. Beyond 99 h the figure carries no navigational meaning.
+  /// `2h 05m` beyond, whole days from 100 h (`4d`). `---` from 1000 days, where it carries no navigational meaning.
   public var marineTimeToGoFormatted: String {
     let seconds = converted(to: .seconds).value
     let limit = 100 * 3600
     // Bounded before the conversion: `Int(_:)` traps on a huge finite value (e.g. a near-zero VMG gives ~1e20 s).
-    guard seconds.isFinite, seconds >= 0, seconds < Double(limit) else { return "---" }
-    // And again after rounding: 359 999.6 s must not slip through as "100h 00m".
+    guard seconds.isFinite, seconds >= 0, seconds < Double(1000 * 86_400) else { return "---" }
+    // Rounded before comparing: 359 999.6 s must not slip through as "100h 00m".
     let total = Int(seconds.rounded())
-    guard total < limit else { return "---" }
+    if total >= limit {
+      return String(format: "%dd", total / 86_400)
+    }
     let hours = total / 3600
     let minutes = (total % 3600) / 60
     if hours > 0 {
