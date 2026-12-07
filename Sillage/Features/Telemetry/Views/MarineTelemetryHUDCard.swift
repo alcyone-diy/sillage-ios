@@ -254,7 +254,9 @@ public struct MarineTelemetryHUDCard: View {
     .marineFont(.instrumentLabel)
     .lineLimit(1)
     .minimumScaleFactor(MarineTheme.Metrics.compactTextScaleFactor)
-    .foregroundColor(marineTheme.colors.textSecondary)
+    // Primary, not secondary: `.secondary` over the translucent HUD on top of a map was too faint to read at a glance.
+    // The hierarchy with the value stays through size and weight.
+    .foregroundColor(marineTheme.colors.textPrimary)
   }
 
   /// Figures at full size with the unit smaller on the same baseline (option B).
