@@ -55,6 +55,10 @@ final class ChartViewModel {
 
   /// Indicates whether a `MarineActionConfirmationCard` is actively presented on screen.
   /// Dynamically derived from underlying feature overlay states to eliminate `.onAppear` / `.onDisappear` side-effects.
+  /// Bottom edge of the telemetry HUD in screen coordinates, measured by `MainView`. Camera framings use it
+  /// so framed content stays clear of the HUD whatever its height (1 or 2 rows). `nil` until measured.
+  var hudBottomEdge: CGFloat?
+
   var isActionConfirmationCardActive: Bool {
     get {
       return anchorViewModel.isAdjustingAnchor ||
@@ -599,7 +603,7 @@ final class ChartViewModel {
     if let boatCoordinate = liveVesselCoordinate(from: instrumentDampingService.state) {
       emitCameraMove(.fitBounds(
         bounds: GeographicBoundingBox.enclosing(target, boatCoordinate),
-        padding: MarineTheme.navigationTargetFramingPadding,
+        padding: MarineTheme.navigationTargetFramingPadding(hudBottomEdge: hudBottomEdge),
         animated: true
       ))
     } else {
@@ -621,7 +625,7 @@ final class ChartViewModel {
       let bounds = GeographicBoundingBox.enclosing(visualState.coordinate, boatCoordinate)
       event = CameraMoveEvent.fitBounds(
         bounds: bounds,
-        padding: MarineTheme.navigationTargetFramingPadding,
+        padding: MarineTheme.navigationTargetFramingPadding(hudBottomEdge: hudBottomEdge),
         animated: true
       )
     } else {

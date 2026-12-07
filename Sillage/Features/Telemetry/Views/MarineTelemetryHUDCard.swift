@@ -9,6 +9,7 @@
 //
 
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// An immutable item representing a single telemetry cell (e.g. SOG, COG, BTW, DISTANCE, BEARING).
 public struct MarineTelemetryItem: Identifiable, Sendable {
@@ -16,12 +17,29 @@ public struct MarineTelemetryItem: Identifiable, Sendable {
   public let label: LocalizedStringResource
   public let value: String
   public let isPlaceholder: Bool
+  /// Figures and unit split apart (HUD option B). `nil` falls back to `value` drawn as figures only.
+  public let displayValue: TelemetryDisplayValue?
+  /// Steering arrows `◀ LABEL ▶` flank the label when `true` (cross-track error), so the label never shifts.
+  public let showsSteerDirection: Bool
+  /// Arrow lit in the header; `nil` when on the line.
+  public let steerDirection: SteerDirection?
 
-  public init(id: String? = nil, label: LocalizedStringResource, value: String, isPlaceholder: Bool = false) {
+  public init(
+    id: String? = nil,
+    label: LocalizedStringResource,
+    value: String,
+    isPlaceholder: Bool = false,
+    displayValue: TelemetryDisplayValue? = nil,
+    showsSteerDirection: Bool = false,
+    steerDirection: SteerDirection? = nil
+  ) {
     self.label = label
     self.id = id ?? "\(label.key)"
     self.value = value
     self.isPlaceholder = isPlaceholder
+    self.displayValue = displayValue
+    self.showsSteerDirection = showsSteerDirection
+    self.steerDirection = steerDirection
   }
 }
 
@@ -100,23 +118,31 @@ public struct MarineTelemetryHUDCard: View {
   let layout: TelemetryHUDLayout
   let editMode: TelemetryEditMode
   let onItemTapped: ((String) -> Void)?
+  let horizontalPadding: CGFloat?
+  let dragDrop: TelemetryHUDDragDrop?
   @Environment(\.marineTheme) private var marineTheme
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var isJiggling = false
 
   public init(
     items: [MarineTelemetryItem],
     layout: TelemetryHUDLayout = .horizontal,
     editMode: TelemetryEditMode = .none,
+    horizontalPadding: CGFloat? = nil,
+    dragDrop: TelemetryHUDDragDrop? = nil,
     onItemTapped: ((String) -> Void)? = nil
   ) {
     self.items = items
     self.layout = layout
     self.editMode = editMode
+    self.horizontalPadding = horizontalPadding
+    self.dragDrop = dragDrop
     self.onItemTapped = onItemTapped
   }
 
   public var body: some View {
     contentView
-      .padding(.horizontal, MarineTheme.Spacing.medium)
+      .padding(.horizontal, horizontalPadding ?? MarineTheme.Spacing.medium)
       .padding(.vertical, MarineTheme.Spacing.small + 2)
       .marineHUDSurface(isHighlighted: editMode != .none)
   }
@@ -138,17 +164,27 @@ public struct MarineTelemetryHUDCard: View {
     case .grid(let columns):
       // Technical Design Choice: Safe Column Allocation & Spacing
       // Uses max(1, columns) to guarantee non-zero column counts and prevent runtime grid crashes.
-      // Horizontal cell separation is managed via MarineTheme.Spacing.medium, and vertical row spacing via MarineTheme.Spacing.small.
-      // Vertical dividers are intentionally omitted in grid mode to avoid visual clutter across grid rows.
+      // Cells are separated by MarineTheme.Spacing.small (8 pt) horizontally and vertically. A short vertical rule
+      // sits in the middle of each gap between two cells of the same row, to tell the columns apart at a glance.
+      let columnCount = max(1, columns)
       let gridColumns = Array(
-        repeating: GridItem(.flexible(), spacing: MarineTheme.Spacing.medium),
-        count: max(1, columns)
+        repeating: GridItem(.flexible(), spacing: MarineTheme.Spacing.small),
+        count: columnCount
       )
 
       LazyVGrid(columns: gridColumns, spacing: MarineTheme.Spacing.small) {
-        ForEach(items) { item in
+        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
           cellView(for: item)
             .frame(maxWidth: .infinity)
+            .overlay(alignment: .trailing) {
+              if index % columnCount != columnCount - 1, index < items.count - 1 {
+                // Explicit rectangle: a `Divider` in an overlay stretches horizontally.
+                Rectangle()
+                  .fill(marineTheme.colors.border.opacity(0.4))
+                  .frame(width: MarineTheme.Metrics.borderWidth, height: MarineTheme.Metrics.hudDividerHeight)
+                  .offset(x: MarineTheme.Spacing.small / 2)
+              }
+            }
         }
       }
     }
@@ -156,37 +192,92 @@ public struct MarineTelemetryHUDCard: View {
 
   @ViewBuilder
   private func cellView(for item: MarineTelemetryItem) -> some View {
-    ZStack(alignment: .topLeading) {
-      VStack(spacing: 2) {
-        Text(item.label)
-          .marineFont(.instrumentLabel)
-          .foregroundColor(marineTheme.colors.textSecondary)
+    let isEditing = editMode != .none
+    VStack(spacing: 2) {
+      headerView(for: item)
 
-        Text(verbatim: item.value)
-          .marineFont(.instrumentData)
-          .foregroundColor(item.isPlaceholder ? marineTheme.colors.textSecondary : marineTheme.colors.textPrimary)
-      }
-      .padding(editMode != .none ? 4 : 0)
-      .opacity(editMode != .none ? 0.85 : 1.0)
-      .contentShape(Rectangle())
-
-      if editMode != .none {
-        ZStack {
-          Circle()
-            .fill(Color.white)
-            .frame(width: 14, height: 14)
-
-          Image(systemName: editMode == .remove ? "minus.circle.fill" : "plus.circle.fill")
-            .font(.system(size: 16, weight: .bold))
-            .foregroundColor(editMode == .remove ? marineTheme.colors.error : Color.green)
-        }
-        .offset(x: -8, y: -8)
-      }
+      valueView(for: item)
+        .lineLimit(1)
+        .minimumScaleFactor(MarineTheme.Metrics.compactTextScaleFactor)
+        .foregroundColor(item.isPlaceholder ? marineTheme.colors.textSecondary : marineTheme.colors.textPrimary)
     }
+    .frame(maxWidth: .infinity, minHeight: MarineTheme.Metrics.hudTouchTarget)
+    // Same layout in reading and editing: nothing may move when edit mode starts, only a tint appears.
+    .background(
+      isEditing ? Color.primary.opacity(0.08) : Color.clear,
+      in: RoundedRectangle(cornerRadius: MarineTheme.Spacing.tiny, style: .continuous)
+    )
+    // Home-screen idiom: edited cells wiggle to say "drag me". Skipped with Reduce Motion.
+    .rotationEffect(.degrees(isEditing && !reduceMotion ? (isJiggling ? 1.2 : -1.2) : 0))
+    .animation(
+      isEditing && !reduceMotion
+        ? .easeInOut(duration: 0.13 + Double(item.id.utf8.count % 3) * 0.02).repeatForever(autoreverses: true)
+        : .default,
+      value: isJiggling
+    )
+    .contentShape(Rectangle())
+    .onAppear { isJiggling = true }
+    .modifier(CellDragDropModifier(item: item, editMode: editMode, dragDrop: dragDrop))
     .onTapGesture {
-      if editMode != .none {
+      if isEditing {
         onItemTapped?(item.id)
       }
+    }
+    // Low-vision users get the cell enlarged on long press; the HUD itself keeps a fixed text size.
+    .accessibilityShowsLargeContentViewer {
+      Text(item.label)
+      Text(verbatim: item.value)
+    }
+  }
+
+  /// `◀ LABEL ▶` when the item steers: both arrows are always laid out (the inactive one transparent)
+  /// so the label stays centered whichever way the error flips.
+  @ViewBuilder
+  private func headerView(for item: MarineTelemetryItem) -> some View {
+    HStack(spacing: 2) {
+      if item.showsSteerDirection {
+        Text(verbatim: "◀")
+          .opacity(item.steerDirection == .port ? 1 : 0)
+          .accessibilityHidden(true)
+      }
+      Text(item.label)
+      if item.showsSteerDirection {
+        Text(verbatim: "▶")
+          .opacity(item.steerDirection == .starboard ? 1 : 0)
+          .accessibilityHidden(true)
+      }
+    }
+    .marineFont(.instrumentLabel)
+    .lineLimit(1)
+    .minimumScaleFactor(MarineTheme.Metrics.compactTextScaleFactor)
+    .foregroundColor(marineTheme.colors.textSecondary)
+  }
+
+  /// Figures at full size with the unit smaller on the same baseline (option B).
+  @ViewBuilder
+  private func valueView(for item: MarineTelemetryItem) -> some View {
+    if let display = item.displayValue {
+      let lastUnitIndex = display.segments.lastIndex(where: \.isUnit)
+      HStack(alignment: .firstTextBaseline, spacing: 2) {
+        ForEach(Array(display.segments.enumerated()), id: \.offset) { index, segment in
+          if segment.isUnit {
+            // Hidden reserved unit keeps the figures still when the unit switches (m to NM).
+            ZStack(alignment: .leading) {
+              if index == lastUnitIndex, let reserved = display.reservedUnit {
+                Text(verbatim: reserved).hidden()
+              }
+              Text(verbatim: segment.text)
+            }
+            .marineFont(.hudUnit)
+          } else {
+            Text(verbatim: segment.text)
+              .marineFont(.hudValue)
+          }
+        }
+      }
+    } else {
+      Text(verbatim: item.value)
+        .marineFont(.hudValue)
     }
   }
 }
@@ -230,4 +321,28 @@ public struct MarineTelemetryHUDCard: View {
   }
   .padding(MarineTheme.Spacing.medium)
   .background(Color.gray.opacity(0.2))
+}
+
+/// Makes a cell draggable in edit mode, and a drop target when it belongs to the HUD (`.remove`), not to the tray (`.add`).
+private struct CellDragDropModifier: ViewModifier {
+  let item: MarineTelemetryItem
+  let editMode: TelemetryEditMode
+  let dragDrop: TelemetryHUDDragDrop?
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if editMode != .none, let dragDrop {
+      let draggable = content.onDrag {
+        dragDrop.began(item.id)
+        return NSItemProvider(object: item.id as NSString)
+      }
+      if editMode == .remove {
+        draggable.onDrop(of: [.text], delegate: TelemetryCellDropDelegate(targetID: item.id, dragDrop: dragDrop))
+      } else {
+        draggable
+      }
+    } else {
+      content
+    }
+  }
 }

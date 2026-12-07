@@ -84,29 +84,28 @@ struct ContentView: View {
             .transition(.opacity)
         }
 
-        if let highlight = chartViewModel.highlightedOfflineRegion, !chartViewModel.isActionConfirmationCardActive {
-          OfflineHighlightHUD(
-            region: highlight,
-            onRecenter: {
-              chartViewModel.fitBounds(highlight.bounds)
-            },
-            onDismiss: {
-              withAnimation {
-                chartViewModel.clearOfflineRegionHighlight()
-              }
-            }
-          )
-          .padding(.horizontal)
-          .padding(.top, 80)
-          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-          .transition(.move(edge: .top).combined(with: .opacity))
-        }
-
         // UI Overlay (Focus Mode during Action Confirmation Cards: Top Dashboard & Command Panel Button hidden; Location Button remains visible elevated above the card)
         VStack {
           if !chartViewModel.isActionConfirmationCardActive {
             // Top Marine Dashboard
             marineDashboard
+
+            // Stacked under the HUD (not at a fixed offset) so it never overlaps a 2-row HUD.
+            if let highlight = chartViewModel.highlightedOfflineRegion {
+              OfflineHighlightHUD(
+                region: highlight,
+                onRecenter: {
+                  chartViewModel.fitBounds(highlight.bounds)
+                },
+                onDismiss: {
+                  withAnimation {
+                    chartViewModel.clearOfflineRegionHighlight()
+                  }
+                }
+              )
+              .padding(.horizontal)
+              .transition(.move(edge: .top).combined(with: .opacity))
+            }
 
             ActiveRouteStatusView()
               .padding(.horizontal)
@@ -481,9 +480,13 @@ struct ContentView: View {
 
   // Marine Dashboard View
   private var marineDashboard: some View {
+    // No horizontal padding here: the HUD computes its own adaptive margins.
     VitalTelemetryHUD()
-      .padding(.horizontal)
       .padding(.top, MarineTheme.Spacing.hudCardTopPadding)
+      // Measured so camera framings keep content clear of the HUD whatever its height.
+      .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { bottomEdge in
+        chartViewModel.hudBottomEdge = bottomEdge
+      }
   }
 }
 

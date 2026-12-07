@@ -28,6 +28,17 @@ struct MarineTextModifier: ViewModifier {
           .fontWeight(settings.weight)
           .monospacedDigit()
           .dynamicTypeSize(.large)
+      } else if style == .hudValue {
+        content
+          .font(.system(settings.size))
+          .fontWeight(settings.weight)
+          .monospacedDigit()
+          .dynamicTypeSize(.large)
+      } else if style == .hudUnit {
+        content
+          .font(.system(settings.size))
+          .fontWeight(settings.weight)
+          .dynamicTypeSize(.large)
       } else if style == .instrumentLabel {
         content
           .font(.system(settings.size))

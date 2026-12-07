@@ -140,6 +140,8 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     static let calloutVerticalOffset: CGFloat = 110.0
     /// Standard divider height in floating top telemetry HUD cards
     static let hudDividerHeight: CGFloat = 28.0
+    /// Minimum touch target of the telemetry HUD. Independent of `isGloveMode`: the HUD is exempt from Glove Mode (AGENTS.md).
+    static let hudTouchTarget: CGFloat = 44.0
 
     /// Subdued background tint opacity for contextual icon badges
     static let badgeBackgroundOpacity: Double = 0.15
@@ -172,9 +174,33 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     /// Standard top offset for floating top telemetry HUD cards below the safe area
     nonisolated static let hudCardTopPadding: CGFloat = 10.0
 
-    /// Vertical space reserved at the top of the screen for the telemetry HUD overlay.
+    /// Fallback vertical space reserved at the top of the screen for the telemetry HUD overlay, used until the real HUD height is measured.
     /// Camera framings (navigation target, offline region selection) add it to their top inset so the framed content stays clear of the HUD.
     nonisolated static let hudTopClearance: CGFloat = 90.0
+
+    /// Top inset for camera framings. Uses the measured bottom edge of the HUD (screen coordinates) when known,
+    /// because the HUD is 1 or 2 rows high; otherwise falls back to `hudTopClearance`.
+    nonisolated static func hudFramingTopInset(hudBottomEdge: CGFloat?) -> CGFloat {
+      if let hudBottomEdge, hudBottomEdge > 0 {
+        return hudBottomEdge + hudCardTopPadding
+      }
+      return hudTopClearance + hudCardTopPadding
+    }
+
+    /// Width of the 4-column HUD at its target cell width: 4 cells of 88 pt + 3 gaps of 8 pt.
+    /// Why: a 28 pt value needs 88 pt per cell; an iPhone SE (375 pt) has no room left for margins,
+    /// so the HUD goes edge to edge there and the screen's extra width becomes margins on larger iPhones.
+    nonisolated static let hudFullWidth: CGFloat = 376.0
+
+    /// Largest width shared out as margins (screen 440 pt = 376 + 64).
+    nonisolated static let hudMaxMarginReserve: CGFloat = 64.0
+
+    /// Splits the screen width beyond `hudFullWidth` equally between the outer margin (HUD to screen edge)
+    /// and the inner padding (card edge to cells). Both are 0 on a 375 pt screen.
+    nonisolated static func hudHorizontalMargins(containerWidth: CGFloat) -> (outer: CGFloat, inner: CGFloat) {
+      let reserve = min(max(containerWidth - hudFullWidth, 0), hudMaxMarginReserve)
+      return (outer: reserve / 2, inner: reserve / 2)
+    }
 
     /// Side of the native MapLibre compass (fixed by the SDK). The SwiftUI overlay reserves this space above the locate button.
     nonisolated static let compassSize: CGFloat = 40.0
@@ -202,12 +228,17 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     nonisolated static let offlineRegionsBorderOpacity: Double = 0.85
 
     /// Standard edge insets for framing vessel and active navigation targets (GoTo waypoint) cleanly within viewport panels.
-    nonisolated static let navigationTargetFramingPadding = UIEdgeInsets(
-      top: MarineTheme.Spacing.hudTopClearance + MarineTheme.Spacing.hudCardTopPadding,
-      left: MarineTheme.Spacing.extraLarge * 3,
-      bottom: MarineTheme.Spacing.overlayCardBottom + MarineTheme.Spacing.extraLarge * 2,
-      right: MarineTheme.Spacing.extraLarge * 3
-    )
+    nonisolated static let navigationTargetFramingPadding = navigationTargetFramingPadding(hudBottomEdge: nil)
+
+    /// Same insets, with the top following the measured bottom edge of the HUD when known.
+    nonisolated static func navigationTargetFramingPadding(hudBottomEdge: CGFloat?) -> UIEdgeInsets {
+      UIEdgeInsets(
+        top: MarineTheme.Spacing.hudFramingTopInset(hudBottomEdge: hudBottomEdge),
+        left: MarineTheme.Spacing.extraLarge * 3,
+        bottom: MarineTheme.Spacing.overlayCardBottom + MarineTheme.Spacing.extraLarge * 2,
+        right: MarineTheme.Spacing.extraLarge * 3
+      )
+    }
   }
 
   struct Icons: Sendable {
@@ -276,6 +307,8 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     case .caption2: return (.caption2, nil)
     case .instrumentData: return (.title3, .semibold)
     case .instrumentLabel: return (.caption2, .bold)
+    case .hudValue: return (.title, .semibold)
+    case .hudUnit: return (.subheadline, .semibold)
     }
   }
 
@@ -283,7 +316,12 @@ struct MarineTheme: Equatable, Hashable, Sendable {
   /// Dynamically accounts for top telemetry HUD clearance, horizontal touch targets (including Glove Mode),
   /// and the bottom action confirmation card (`MarineActionConfirmationCard`).
   var offlineSelectionEdgeInsets: UIEdgeInsets {
-    let top = MarineTheme.Spacing.hudTopClearance + MarineTheme.Spacing.hudCardTopPadding
+    offlineSelectionEdgeInsets(hudBottomEdge: nil)
+  }
+
+  /// Same insets, with the top following the measured bottom edge of the HUD when known.
+  func offlineSelectionEdgeInsets(hudBottomEdge: CGFloat?) -> UIEdgeInsets {
+    let top = MarineTheme.Spacing.hudFramingTopInset(hudBottomEdge: hudBottomEdge)
     let horizontal = minTouchTarget + MarineTheme.Spacing.medium
     let estimatedCardHeight: CGFloat = isGloveMode ? 170.0 : 140.0
     let bottom = estimatedCardHeight + MarineTheme.Spacing.overlayCardBottom + MarineTheme.Spacing.large
@@ -292,6 +330,11 @@ struct MarineTheme: Equatable, Hashable, Sendable {
 
   /// Standard edge insets for framing vessel and active navigation targets (GoTo waypoint) cleanly within viewport panels.
   static let navigationTargetFramingPadding = ChartMetrics.navigationTargetFramingPadding
+
+  /// Framing insets whose top follows the measured bottom edge of the HUD when known.
+  static func navigationTargetFramingPadding(hudBottomEdge: CGFloat?) -> UIEdgeInsets {
+    ChartMetrics.navigationTargetFramingPadding(hudBottomEdge: hudBottomEdge)
+  }
 }
 
 private struct MarineThemeKey: EnvironmentKey {

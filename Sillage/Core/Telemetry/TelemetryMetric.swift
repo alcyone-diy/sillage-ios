@@ -35,3 +35,37 @@ public enum TelemetryMetric: String, Codable, CaseIterable, Identifiable, Sendab
     }
   }
 }
+
+// MARK: - HUD editing (pure array operations)
+
+extension Array where Element == TelemetryMetric {
+  /// Moves `metric` so it takes the position `target` currently has (the others shift to make room).
+  /// Unchanged when either is missing or they are the same. Never creates a duplicate nor drops an instrument.
+  public func telemetryMoving(_ metric: TelemetryMetric, onto target: TelemetryMetric) -> [TelemetryMetric] {
+    guard metric != target,
+          let from = firstIndex(of: metric),
+          let to = firstIndex(of: target) else { return self }
+    var result = self
+    result.remove(at: from)
+    result.insert(metric, at: to)
+    return result
+  }
+
+  /// Inserts `metric` before `target`, or at the end when `target` is `nil` or absent.
+  /// Unchanged when `metric` is already present: an instrument appears at most once in the HUD.
+  public func telemetryInserting(_ metric: TelemetryMetric, before target: TelemetryMetric?) -> [TelemetryMetric] {
+    guard !contains(metric) else { return self }
+    var result = self
+    if let target, let index = firstIndex(of: target) {
+      result.insert(metric, at: index)
+    } else {
+      result.append(metric)
+    }
+    return result
+  }
+
+  /// Removes `metric`; the following instruments close up (compaction, no empty slot).
+  public func telemetryRemoving(_ metric: TelemetryMetric) -> [TelemetryMetric] {
+    filter { $0 != metric }
+  }
+}

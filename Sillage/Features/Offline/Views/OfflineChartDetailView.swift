@@ -18,6 +18,7 @@ struct OfflineChartDetailView: View {
   @Environment(GeoGarageSessionService.self) private var geoGarageSessionService
   @Environment(OfflineSelectionViewModel.self) private var offlineSelectionViewModel: OfflineSelectionViewModel?
   @Environment(PanelManagerViewModel.self) private var panelManagerViewModel
+  @Environment(ChartViewModel.self) private var chartViewModel
   @Environment(\.marineTheme) private var marineTheme
   @Environment(\.dismiss) private var dismiss
 
@@ -383,7 +384,7 @@ struct OfflineChartDetailView: View {
     offlineSelectionViewModel.startModifyingZone(
       for: download,
       customName: nameToPreserve.isEmpty ? nil : nameToPreserve,
-      padding: marineTheme.offlineSelectionEdgeInsets
+      padding: marineTheme.offlineSelectionEdgeInsets(hudBottomEdge: chartViewModel.hudBottomEdge)
     )
     panelManagerViewModel.closePanel()
   }

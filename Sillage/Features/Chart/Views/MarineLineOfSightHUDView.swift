@@ -35,6 +35,7 @@ public struct MarineLineOfSightHUDView: View {
       MarineTelemetryItem(label: "DIR", value: bearingString, isPlaceholder: bearing == nil)
     ]
 
-    MarineTelemetryHUDCard(items: items)
+    // Fixed 2-column grid: the OFFSET unit switching (m / NM) must not shift the DIR column.
+    MarineTelemetryHUDCard(items: items, layout: .grid(columns: 2))
   }
 }

@@ -48,4 +48,11 @@ enum MarineTextStyle: CaseIterable {
   /// Used for static descriptive labels (e.g., "SOG", "COG").
   /// Maintains a small size to prioritize the readability of the associated data.
   case instrumentLabel
+
+  /// Telemetry HUD value (e.g., the "6.4" of "6.4 kts"). Fixed 28pt (`.title`), tabular digits.
+  /// Why: readability without glasses was a product requirement; the HUD keeps a fixed size on purpose (see AGENTS.md exceptions).
+  case hudValue
+
+  /// Telemetry HUD unit (e.g., the "kts" of "6.4 kts"), smaller than `hudValue` and on the same baseline.
+  case hudUnit
 }

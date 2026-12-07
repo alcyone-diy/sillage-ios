@@ -161,7 +161,7 @@ struct RouteDetailView: View {
       viewModel.setVisibility(true)
     }
     // Same insets as the Go To framing: keeps the route clear of the top HUD and the bottom floating buttons.
-    chartViewModel.fitBounds(bounds, padding: MarineTheme.navigationTargetFramingPadding)
+    chartViewModel.fitBounds(bounds, padding: MarineTheme.navigationTargetFramingPadding(hudBottomEdge: chartViewModel.hudBottomEdge))
     panelManager.closePanel()
   }
 
