@@ -180,7 +180,7 @@ extension Measurement where UnitType == UnitAngle {
 }
 
 extension Measurement where UnitType == UnitDuration {
-  /// Time to go as `[12][h] [34][m]` segments. `nil` outside the range `marineTimeToGoFormatted` accepts.
+  /// Time to go as `[1][h] [34][m]` segments, hours only from 10 h (`[12][h]`). `nil` outside the range `marineTimeToGoFormatted` accepts.
   public var marineTimeToGoDisplayValue: TelemetryDisplayValue? {
     let seconds = converted(to: .seconds).value
     let limit = 100 * 3600
@@ -190,6 +190,10 @@ extension Measurement where UnitType == UnitDuration {
     let hours = total / 3600
     let minutes = (total % 3600) / 60
     // Same units as `marineTimeToGoFormatted`: explicit, so "1:30" is never ambiguous.
+    // From 10 h, minutes are noise on a passage ETA and the widest case ("99h 59m") would not fit a HUD cell.
+    if hours >= 10 {
+      return TelemetryDisplayValue(segments: [.init(text: String(hours), isUnit: false), .init(text: "h", isUnit: true)])
+    }
     if hours > 0 {
       return TelemetryDisplayValue(segments: [
         .init(text: String(hours), isUnit: false), .init(text: "h", isUnit: true),
