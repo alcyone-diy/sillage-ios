@@ -580,6 +580,9 @@
     "Critical GPS accuracy. Anchor alarm is temporarily unreliable." : {
 
     },
+    "Customize Instruments" : {
+
+    },
     "Customize telemetry instruments" : {
 
     },
@@ -728,6 +731,9 @@
 
     },
     "Downloading…" : {
+
+    },
+    "Drag an instrument here" : {
 
     },
     "Drag handles to change category order." : {
@@ -1572,6 +1578,9 @@
     "Reference Altitude" : {
 
     },
+    "Release to remove" : {
+
+    },
     "Reorder" : {
 
     },
@@ -1590,10 +1599,16 @@
     "Reset" : {
 
     },
+    "Reset instruments to default?" : {
+
+    },
     "Reset Progress" : {
 
     },
     "Reset Progress?" : {
+
+    },
+    "Reset to Default" : {
 
     },
     "Retry" : {
