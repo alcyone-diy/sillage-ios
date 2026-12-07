@@ -26,6 +26,12 @@ final class MarineThemeTests: XCTestCase {
       case .instrumentLabel:
         XCTAssertEqual(settings.size, .caption2)
         XCTAssertEqual(settings.weight, .bold)
+      case .hudValue:
+        XCTAssertEqual(settings.size, .title)
+        XCTAssertEqual(settings.weight, .semibold)
+      case .hudUnit:
+        XCTAssertEqual(settings.size, .subheadline)
+        XCTAssertEqual(settings.weight, .semibold)
       case .largeTitle:
         XCTAssertEqual(settings.size, .largeTitle)
         XCTAssertNil(settings.weight)

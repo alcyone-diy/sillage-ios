@@ -1,0 +1,82 @@
+//
+//  TelemetryDisplayValueTests.swift
+//  SillageTests
+//
+//  Created by Alcyone on 2026-12-07.
+//  Copyright © 2026 Alcyone.
+//  This file is released under the MIT License.
+//  See LICENSE file in the project root for full license information.
+//
+
+import XCTest
+@testable import Sillage
+
+final class TelemetryDisplayValueTests: XCTestCase {
+  private let fr = Locale(identifier: "fr_FR")
+  private let us = Locale(identifier: "en_US")
+
+  func testSpeedSplitsFiguresAndUnitPerLocale() {
+    let speed = Measurement<UnitSpeed>(value: 6.4, unit: .marineKnots)
+    let frValue = speed.marineDisplayValue(locale: fr)
+    XCTAssertEqual(frValue.segments, [
+      .init(text: "6,4", isUnit: false), .init(text: "kts", isUnit: true)
+    ])
+    let usValue = speed.marineDisplayValue(locale: us)
+    XCTAssertEqual(usValue.segments.first, .init(text: "6.4", isUnit: false))
+    XCTAssertEqual(usValue.segments.last, .init(text: "kts", isUnit: true))
+  }
+
+  func testShortDistanceReservesNauticalMilesUnit() {
+    let value = Measurement<UnitLength>(value: 95, unit: .meters).marineContextualDistanceDisplayValue(locale: fr)
+    XCTAssertEqual(value.segments.first, .init(text: "95", isUnit: false))
+    XCTAssertEqual(value.segments.last?.isUnit, true)
+    XCTAssertEqual(value.reservedUnit, "NM")
+  }
+
+  func testLongDistanceUsesNauticalMiles() {
+    let value = Measurement<UnitLength>(value: 2, unit: .marineNauticalMiles).marineContextualDistanceDisplayValue(locale: us)
+    XCTAssertEqual(value.segments, [.init(text: "2.00", isUnit: false), .init(text: "NM", isUnit: true)])
+  }
+
+  func testCrossTrackDirectionFollowsSteeringConvention() {
+    // Positive error = vessel to starboard of the route: steer to port.
+    let starboardSide = Measurement<UnitLength>(value: 0.05, unit: .marineNauticalMiles).marineCrossTrackDisplay(locale: us)
+    XCTAssertEqual(starboardSide.direction, .port)
+    let portSide = Measurement<UnitLength>(value: -0.05, unit: .marineNauticalMiles).marineCrossTrackDisplay(locale: us)
+    XCTAssertEqual(portSide.direction, .starboard)
+    XCTAssertEqual(portSide.value.segments.first?.text, "0.05")
+    let onLine = Measurement<UnitLength>(value: 0.00005, unit: .marineNauticalMiles).marineCrossTrackDisplay(locale: us)
+    XCTAssertNil(onLine.direction)
+  }
+
+  func testBearingKeepsDegreeSignInFigures() {
+    XCTAssertEqual(Measurement<UnitAngle>(value: 45, unit: .degrees).marineBearingDisplayValue?.segments,
+                   [.init(text: "045°", isUnit: false)])
+    XCTAssertNil(Measurement<UnitAngle>(value: .nan, unit: .degrees).marineBearingDisplayValue)
+  }
+
+  func testTimeToGoSegments() {
+    XCTAssertEqual(Measurement<UnitDuration>(value: 3_900, unit: .seconds).marineTimeToGoDisplayValue?.segments, [
+      .init(text: "1", isUnit: false), .init(text: "h", isUnit: true),
+      .init(text: "05", isUnit: false), .init(text: "m", isUnit: true)
+    ])
+    XCTAssertEqual(Measurement<UnitDuration>(value: 125, unit: .seconds).marineTimeToGoDisplayValue?.plainText, "2m05s")
+    XCTAssertNil(Measurement<UnitDuration>(value: 200, unit: .hours).marineTimeToGoDisplayValue)
+    XCTAssertNil(Measurement<UnitDuration>(value: 359_999.6, unit: .seconds).marineTimeToGoDisplayValue)
+    XCTAssertNil(Measurement<UnitDuration>(value: .nan, unit: .seconds).marineTimeToGoDisplayValue)
+  }
+
+  func testAdaptiveMargins() {
+    let small = MarineTheme.Spacing.hudHorizontalMargins(containerWidth: 375)
+    XCTAssertEqual(small.outer, 0)
+    XCTAssertEqual(small.inner, 0)
+    let mid = MarineTheme.Spacing.hudHorizontalMargins(containerWidth: 408)
+    XCTAssertEqual(mid.outer, 16)
+    XCTAssertEqual(mid.inner, 16)
+    let large = MarineTheme.Spacing.hudHorizontalMargins(containerWidth: 440)
+    XCTAssertEqual(large.outer, 32)
+    XCTAssertEqual(large.inner, 32)
+    // Wider than 440 (never on iPhone portrait) stays capped.
+    XCTAssertEqual(MarineTheme.Spacing.hudHorizontalMargins(containerWidth: 600).outer, 32)
+  }
+}
