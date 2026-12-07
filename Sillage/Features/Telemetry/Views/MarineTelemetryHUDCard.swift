@@ -230,7 +230,9 @@ public struct MarineTelemetryHUDCard: View {
       valueView(for: item)
         .lineLimit(1)
         .minimumScaleFactor(MarineTheme.Metrics.compactTextScaleFactor)
-        .foregroundColor(item.isPlaceholder ? marineTheme.colors.textSecondary : marineTheme.colors.textPrimary)
+        // Placeholders fade only outside edit mode: while editing, the user must see every cell
+        // (a "---" in secondary color on the edit tint is almost invisible).
+        .foregroundColor(item.isPlaceholder && editMode == .none ? marineTheme.colors.textSecondary : marineTheme.colors.textPrimary)
     }
   }
 
