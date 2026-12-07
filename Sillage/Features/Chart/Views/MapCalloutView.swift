@@ -382,21 +382,23 @@ struct MapCalloutView: View {
   
   @ViewBuilder
   private func waypointActionsView(waypointID: String) -> some View {
-    let isSelected = activeNavigationService.goToWaypointID == waypointID
+    let isGoToTarget = activeNavigationService.goToWaypointID == waypointID
     
     VStack(spacing: MarineTheme.Spacing.small) {
       // 1. Primary Action Button (Prominent)
       Button {
-        toggleDestination(waypointID: waypointID, isCurrentlySelected: isSelected)
+        toggleDestination(waypointID: waypointID, isCurrentTarget: isGoToTarget)
       } label: {
+        // Same wording and icons as the waypoint list and detail: the button starts a real navigation,
+        // which "Select" did not say.
         Label(
-          isSelected ? "Deselect" : "Select",
-          marineIcon: isSelected ? .deselect : .select
+          isGoToTarget ? "Stop Go To" : "Go To",
+          marineIcon: isGoToTarget ? .stop : .waypoint
         )
         .padding(.horizontal, MarineTheme.Spacing.small)
         .lineLimit(1)
       }
-      .buttonStyle(MarineButtonStyle(isSelected ? .cancel : .primary))
+      .buttonStyle(MarineButtonStyle(isGoToTarget ? .cancel : .primary))
       
       // 2. Secondary Actions Row (Horizontal side-by-side)
       HStack(spacing: MarineTheme.Spacing.small) {
@@ -489,7 +491,7 @@ struct MapCalloutView: View {
         Button {
           clearActiveDestination()
         } label: {
-          Label("Deselect Target", marineIcon: .deselect)
+          Label("Stop Go To", marineIcon: .stop)
             .padding(.horizontal, MarineTheme.Spacing.small)
             .lineLimit(1)
             .minimumScaleFactor(MarineTheme.Metrics.actionTextScaleFactor)
@@ -499,14 +501,14 @@ struct MapCalloutView: View {
     }
   }
 
-  private func toggleDestination(waypointID: String, isCurrentlySelected: Bool) {
+  private func toggleDestination(waypointID: String, isCurrentTarget: Bool) {
     let activeNavigationService = self.activeNavigationService
     let calloutViewModel = self.calloutViewModel
     Task { @MainActor [weak activeNavigationService, weak calloutViewModel] in
       guard let activeNavigationService, let calloutViewModel else { return }
       do {
-        if isCurrentlySelected {
-          Logger.navigation.info("Deselecting destination waypoint ID: \(waypointID, privacy: .public)")
+        if isCurrentTarget {
+          Logger.navigation.info("Stopping Go To waypoint ID: \(waypointID, privacy: .public)")
           try await activeNavigationService.setDestination(waypointID: nil)
         } else {
           Logger.navigation.info("Setting destination waypoint ID: \(waypointID, privacy: .public)")
@@ -526,7 +528,7 @@ struct MapCalloutView: View {
     Task { @MainActor [weak activeNavigationService, weak calloutViewModel] in
       guard let activeNavigationService, let calloutViewModel else { return }
       do {
-        Logger.navigation.info("Deselecting active target from map callout")
+        Logger.navigation.info("Stopping Go To from map callout")
         try await activeNavigationService.setDestination(waypointID: nil)
         calloutViewModel.dismiss()
       } catch {

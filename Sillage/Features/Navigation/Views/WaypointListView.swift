@@ -47,7 +47,7 @@ struct WaypointListView: View {
                   Button {
                     viewModel.setDestination(waypointID: nil)
                   } label: {
-                    Label("Cancel", systemImage: MarineIcon.cancelAction.rawValue)
+                    Label("Stop", systemImage: MarineIcon.stop.rawValue)
                   }
                   .tint(marineTheme.colors.cancelAction)
                 } else {

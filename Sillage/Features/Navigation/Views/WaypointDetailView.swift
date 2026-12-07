@@ -184,8 +184,8 @@ struct WaypointDetailView: View {
             onCancelNavigationRequested?()
           }) {
             HStack {
-              Image(marineIcon: .cancelAction)
-              Text("Cancel Navigation")
+              Image(marineIcon: .stop)
+              Text("Stop Go To")
             }
           }
           .buttonStyle(MarineButtonStyle(.cancel))

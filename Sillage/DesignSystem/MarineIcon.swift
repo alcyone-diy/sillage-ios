@@ -44,7 +44,6 @@ enum MarineIcon: String {
     
     // UI Elements
     case select = "checkmark.circle"
-    case deselect = "xmark.circle"
     case cancelAction = "xmark.circle.fill"
     
     // Status

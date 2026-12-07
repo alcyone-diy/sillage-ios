@@ -391,9 +391,6 @@
     "Cancel Export" : {
 
     },
-    "Cancel Navigation" : {
-
-    },
     "Cannot delete a track while it is actively recording." : {
 
     },
@@ -650,12 +647,6 @@
 
     },
     "Description (Optional)" : {
-
-    },
-    "Deselect" : {
-
-    },
-    "Deselect Target" : {
 
     },
     "Detail / instructions (Optional)" : {
@@ -1718,9 +1709,6 @@
     "Segments" : {
 
     },
-    "Select" : {
-
-    },
     "Select an area on the chart to download marine charts for offline navigation." : {
 
     },
@@ -1866,6 +1854,9 @@
 
     },
     "Stop" : {
+
+    },
+    "Stop Go To" : {
 
     },
     "Stop Route" : {
