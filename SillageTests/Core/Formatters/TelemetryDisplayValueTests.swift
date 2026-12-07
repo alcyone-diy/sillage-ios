@@ -79,4 +79,13 @@ final class TelemetryDisplayValueTests: XCTestCase {
     // Wider than 440 (never on iPhone portrait) stays capped.
     XCTAssertEqual(MarineTheme.Spacing.hudHorizontalMargins(containerWidth: 600).outer, 32)
   }
+
+  func testColumnSpacingEatsTheMissingPointsOnNarrowScreens() {
+    // 375 pt: 4 cells of 88 pt + 3 gaps fill the width exactly.
+    let narrow = MarineTheme.Spacing.hudColumnSpacing(containerWidth: 375)
+    XCTAssertEqual(4 * MarineTheme.Spacing.hudCellWidth + 3 * narrow, 375, accuracy: 0.001)
+    XCTAssertEqual(MarineTheme.Spacing.hudColumnSpacing(containerWidth: 376), 8)
+    XCTAssertEqual(MarineTheme.Spacing.hudColumnSpacing(containerWidth: 440), 8)
+    XCTAssertEqual(MarineTheme.Spacing.hudColumnSpacing(containerWidth: 0), 8)
+  }
 }

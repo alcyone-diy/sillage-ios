@@ -106,6 +106,7 @@ public struct VitalTelemetryHUD: View {
       layout: currentLayout,
       editMode: isEditingHUD ? .remove : .none,
       horizontalPadding: margins.inner,
+      columnSpacing: MarineTheme.Spacing.hudColumnSpacing(containerWidth: containerWidth),
       dragDrop: isEditingHUD ? dragDrop : nil
     )
     // Dropping on the card background (not on a cell) appends an instrument coming from the tray.

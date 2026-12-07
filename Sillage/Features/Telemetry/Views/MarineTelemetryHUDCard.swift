@@ -119,6 +119,7 @@ public struct MarineTelemetryHUDCard: View {
   let editMode: TelemetryEditMode
   let onItemTapped: ((String) -> Void)?
   let horizontalPadding: CGFloat?
+  let columnSpacing: CGFloat?
   let dragDrop: TelemetryHUDDragDrop?
   @Environment(\.marineTheme) private var marineTheme
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -129,6 +130,7 @@ public struct MarineTelemetryHUDCard: View {
     layout: TelemetryHUDLayout = .horizontal,
     editMode: TelemetryEditMode = .none,
     horizontalPadding: CGFloat? = nil,
+    columnSpacing: CGFloat? = nil,
     dragDrop: TelemetryHUDDragDrop? = nil,
     onItemTapped: ((String) -> Void)? = nil
   ) {
@@ -136,6 +138,7 @@ public struct MarineTelemetryHUDCard: View {
     self.layout = layout
     self.editMode = editMode
     self.horizontalPadding = horizontalPadding
+    self.columnSpacing = columnSpacing
     self.dragDrop = dragDrop
     self.onItemTapped = onItemTapped
   }
@@ -167,8 +170,9 @@ public struct MarineTelemetryHUDCard: View {
       // Cells are separated by MarineTheme.Spacing.small (8 pt) horizontally and vertically. A short vertical rule
       // sits in the middle of each gap between two cells of the same row, to tell the columns apart at a glance.
       let columnCount = max(1, columns)
+      let spacing = columnSpacing ?? MarineTheme.Spacing.small
       let gridColumns = Array(
-        repeating: GridItem(.flexible(), spacing: MarineTheme.Spacing.small),
+        repeating: GridItem(.flexible(), spacing: spacing),
         count: columnCount
       )
 
@@ -182,7 +186,7 @@ public struct MarineTelemetryHUDCard: View {
                 Rectangle()
                   .fill(marineTheme.colors.border.opacity(0.4))
                   .frame(width: MarineTheme.Metrics.borderWidth, height: MarineTheme.Metrics.hudDividerHeight)
-                  .offset(x: MarineTheme.Spacing.small / 2)
+                  .offset(x: spacing / 2)
               }
             }
         }

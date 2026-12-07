@@ -192,6 +192,17 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     /// so the HUD goes edge to edge there and the screen's extra width becomes margins on larger iPhones.
     nonisolated static let hudFullWidth: CGFloat = 376.0
 
+    /// Cell width the 4-column HUD aims for (28 pt values).
+    nonisolated static let hudCellWidth: CGFloat = 88.0
+
+    /// Gap between HUD columns. Below `hudFullWidth` (iPhone SE, 375 pt) the missing points come out of these gaps,
+    /// not out of the cells: 4 cells of 88 pt and 3 gaps of 7.67 pt fill 375 pt exactly, with no overflow.
+    nonisolated static func hudColumnSpacing(containerWidth: CGFloat) -> CGFloat {
+      guard containerWidth > 0 else { return small }
+      let fitted = (containerWidth - 4 * hudCellWidth) / 3
+      return min(small, max(fitted, 0))
+    }
+
     /// Largest width shared out as margins (screen 440 pt = 376 + 64).
     nonisolated static let hudMaxMarginReserve: CGFloat = 64.0
 
