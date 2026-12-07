@@ -26,7 +26,7 @@ public enum ActiveNavigationError: LocalizedError, Equatable, Sendable {
 }
 
 /// Domain orchestrator owning the active point-to-point navigation leg ("Go To") and its real-time
-/// geodesic telemetry (`BTW`, `RNG`, `XTE`).
+/// geodesic telemetry (`BTW`, `RNG`, `XTE`, `TTG`).
 ///
 /// Persists both `waypoint_id` and `originCoordinate` atomically in SQLite (`active_navigation`
 /// with `ON DELETE CASCADE` on `waypoint`) so app restarts at sea never reset Cross-Track Error to zero.
@@ -59,6 +59,7 @@ public final class ActiveNavigationService {
   public private(set) var bearingToWaypoint: Measurement<UnitAngle>?
   public private(set) var rangeToWaypoint: Measurement<UnitLength>?
   public private(set) var crossTrackError: Measurement<UnitLength>?
+  public private(set) var timeToGo: Measurement<UnitDuration>?
 
   // MARK: - Activation Multicast Stream
 
@@ -387,6 +388,9 @@ public final class ActiveNavigationService {
     }
     if self.crossTrackError != metrics.crossTrackError {
       self.crossTrackError = metrics.crossTrackError
+    }
+    if self.timeToGo != metrics.timeToGo {
+      self.timeToGo = metrics.timeToGo
     }
   }
 

@@ -16,21 +16,26 @@ public struct ActiveNavigationMetrics: Sendable, Equatable {
   public let bearingToWaypoint: Measurement<UnitAngle>?
   public let rangeToWaypoint: Measurement<UnitLength>?
   public let crossTrackError: Measurement<UnitLength>?
+  /// Time to reach the waypoint at the current VMG; `nil` when the boat is not closing in on it.
+  public let timeToGo: Measurement<UnitDuration>?
 
   nonisolated public static let empty = ActiveNavigationMetrics(
     bearingToWaypoint: nil,
     rangeToWaypoint: nil,
-    crossTrackError: nil
+    crossTrackError: nil,
+    timeToGo: nil
   )
 
   nonisolated public init(
     bearingToWaypoint: Measurement<UnitAngle>?,
     rangeToWaypoint: Measurement<UnitLength>?,
-    crossTrackError: Measurement<UnitLength>?
+    crossTrackError: Measurement<UnitLength>?,
+    timeToGo: Measurement<UnitDuration>?
   ) {
     self.bearingToWaypoint = bearingToWaypoint
     self.rangeToWaypoint = rangeToWaypoint
     self.crossTrackError = crossTrackError
+    self.timeToGo = timeToGo
   }
 }
 
@@ -53,7 +58,7 @@ public enum ActiveNavigationEvaluator {
     return coordinate
   }
 
-  /// Evaluates BTW, RNG, and XTE according to the strict GPS state truth table:
+  /// Evaluates BTW, RNG, XTE and TTG according to the strict GPS state truth table:
   /// - `.active`: computes BTW, RNG, and XTE (when `originCoordinate` is locked).
   /// - `.degraded`: computes BTW, RNG, and XTE (if `originCoordinate` was already locked) per No Silent Filtering;
   ///   visual degradation warning is rendered on the chart via the accuracy polygon and degraded vessel icon.
@@ -83,10 +88,14 @@ public enum ActiveNavigationEvaluator {
         current.crossTrackError(from: origin, to: destination)
       }
 
+      // Same VMG rule as a route leg, so TTG never differs between Go To and route.
+      let vmg = ActiveRouteEvaluator.velocityMadeGood(state: state, bearingToWaypoint: btw)
+
       return ActiveNavigationMetrics(
         bearingToWaypoint: btw,
         rangeToWaypoint: rng,
-        crossTrackError: xte
+        crossTrackError: xte,
+        timeToGo: ActiveRouteEvaluator.timeToGo(range: rng, velocityMadeGood: vmg)
       )
     }
   }

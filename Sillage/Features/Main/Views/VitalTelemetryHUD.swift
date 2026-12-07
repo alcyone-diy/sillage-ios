@@ -342,6 +342,10 @@ public struct VitalTelemetryHUD: View {
     isRouteActive ? activeRouteService?.crossTrackError : activeNavigationService?.crossTrackError
   }
 
+  private var timeToGo: Measurement<UnitDuration>? {
+    isRouteActive ? activeRouteService?.timeToGo : activeNavigationService?.timeToGo
+  }
+
   private var telemetryItems: [MarineTelemetryItem] {
     preferencesService.activeTelemetryMetrics.map { createTelemetryItem(for: $0) }
   }
@@ -393,8 +397,7 @@ public struct VitalTelemetryHUD: View {
       )
 
     case .ttg:
-      // Only a route computes TTG (from VMG); a Go To leg has none.
-      let value = activeRouteService?.timeToGo
+      let value = timeToGo
       return MarineTelemetryItem(
         id: metric.id, label: metric.label, value: value?.marineTimeToGoFormatted ?? "---",
         isPlaceholder: value == nil, displayValue: value?.marineTimeToGoDisplayValue

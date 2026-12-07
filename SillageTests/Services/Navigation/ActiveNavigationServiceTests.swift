@@ -139,6 +139,9 @@ struct ActiveNavigationServiceTests {
     #expect(abs(rngNM - 60.107) < 0.1)
     #expect(abs(rngMeters - 111_319.5) < 150.0)
     #expect(abs(onTrackXTE) < 0.01)
+    // Heading straight at the mark at 5 kn: TTG == 111,319.5 m / 2.572 m/s ≈ 43,279 s
+    let ttgSeconds = try #require(atOriginMetrics.timeToGo?.converted(to: .seconds).value)
+    #expect(abs(ttgSeconds - 43_279) < 100)
 
     // B. Displaced 0.01° North (Port side of an 090° Eastbound leg) at midpoint (0.01°N, 0.5°E)
     let portPosition = CLLocationCoordinate2D(latitude: 0.01, longitude: 0.5)
