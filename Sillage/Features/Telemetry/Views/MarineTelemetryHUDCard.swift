@@ -120,6 +120,8 @@ public struct MarineTelemetryHUDCard: View {
   let onItemTapped: ((String) -> Void)?
   let horizontalPadding: CGFloat?
   let columnSpacing: CGFloat?
+  /// Fixed cell width in the horizontal layout; `nil` lets each cell take the width of its text.
+  let cellWidth: CGFloat?
   let dragDrop: TelemetryHUDDragDrop?
   @Environment(\.marineTheme) private var marineTheme
 
@@ -129,6 +131,7 @@ public struct MarineTelemetryHUDCard: View {
     editMode: TelemetryEditMode = .none,
     horizontalPadding: CGFloat? = nil,
     columnSpacing: CGFloat? = nil,
+    cellWidth: CGFloat? = nil,
     dragDrop: TelemetryHUDDragDrop? = nil,
     onItemTapped: ((String) -> Void)? = nil
   ) {
@@ -137,6 +140,7 @@ public struct MarineTelemetryHUDCard: View {
     self.editMode = editMode
     self.horizontalPadding = horizontalPadding
     self.columnSpacing = columnSpacing
+    self.cellWidth = cellWidth
     self.dragDrop = dragDrop
     self.onItemTapped = onItemTapped
   }
@@ -160,6 +164,7 @@ public struct MarineTelemetryHUDCard: View {
           }
 
           cellView(for: item)
+            .frame(width: cellWidth)
         }
       }
     case .grid(let columns):

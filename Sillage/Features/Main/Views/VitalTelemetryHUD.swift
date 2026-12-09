@@ -60,6 +60,17 @@ public struct VitalTelemetryHUD: View {
     MarineTheme.Spacing.hudHorizontalMargins(containerWidth: containerWidth)
   }
 
+  /// Width of one HUD cell in the grid layout, computed like the grid does it (card width minus its margins,
+  /// shared between the columns and their gaps). `nil` in the horizontal layout, where cells follow their text.
+  private var hudGridCellWidth: CGFloat? {
+    guard case .grid(let columns) = currentLayout, columns > 0, containerWidth > 0 else { return nil }
+    let count = CGFloat(columns)
+    let spacing = MarineTheme.Spacing.hudColumnSpacing(containerWidth: containerWidth)
+    let content = containerWidth - 2 * margins.outer - 2 * margins.inner
+    let width = (content - (count - 1) * spacing) / count
+    return width > 0 ? width : nil
+  }
+
   private var activeMetrics: [TelemetryMetric] {
     preferencesService.activeTelemetryMetrics
   }
@@ -436,6 +447,9 @@ public struct VitalTelemetryHUD: View {
             items: inactiveTelemetryItems,
             layout: .horizontal,
             editMode: .add,
+            // Same width as an HUD cell: in a scroll view each cell would otherwise take the width of its text,
+            // so instruments changed size with their label and whether they were alone in the tray.
+            cellWidth: hudGridCellWidth,
             dragDrop: dragDrop(isTray: true)
           )
         }
