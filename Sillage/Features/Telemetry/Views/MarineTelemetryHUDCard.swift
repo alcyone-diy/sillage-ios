@@ -214,7 +214,7 @@ public struct MarineTelemetryHUDCard: View {
     )
     .onAppear { isJiggling = true }
     .contentShape(Rectangle())
-    .modifier(CellDragDropModifier(item: item, editMode: editMode, dragDrop: dragDrop, preview: { cellContent(for: item) }))
+    .modifier(CellDragDropModifier(item: item, editMode: editMode, dragDrop: dragDrop))
     .onTapGesture {
       if isEditing {
         onItemTapped?(item.id)
@@ -340,35 +340,28 @@ public struct MarineTelemetryHUDCard: View {
   .background(Color.gray.opacity(0.2))
 }
 
-/// Makes a cell draggable in edit mode, and a drop target when it belongs to the HUD (`.remove`), not to the tray (`.add`).
-/// The drag source is a transparent overlay, not the cell itself: with `onDrag` on the cell, its text rendered almost
-/// invisible while editing (the cell stayed readable only when no drag interaction was attached to it).
-private struct CellDragDropModifier<Preview: View>: ViewModifier {
+/// Makes a cell draggable in edit mode and reports its frame, so the HUD can find the drop target under the finger.
+/// The HUD draws the copy that follows the finger; the cell itself stays in place, faded, while it is dragged.
+private struct CellDragDropModifier: ViewModifier {
   let item: MarineTelemetryItem
   let editMode: TelemetryEditMode
   let dragDrop: TelemetryHUDDragDrop?
-  let preview: () -> Preview
 
   @ViewBuilder
   func body(content: Content) -> some View {
     if editMode != .none, let dragDrop {
-      let draggable = content.overlay {
-        Color.clear
-          .contentShape(Rectangle())
-          .onDrag {
-            dragDrop.began(item.id)
-            return NSItemProvider(object: item.id as NSString)
-          } preview: {
-            preview()
-              .padding(MarineTheme.Spacing.small)
-              .background(.regularMaterial, in: RoundedRectangle(cornerRadius: MarineTheme.Spacing.tiny, style: .continuous))
-          }
-      }
-      if editMode == .remove {
-        draggable.onDrop(of: [.text], delegate: TelemetryCellDropDelegate(targetID: item.id, dragDrop: dragDrop))
-      } else {
-        draggable
-      }
+      content
+        .opacity(dragDrop.draggedID == item.id ? 0.3 : 1)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: TelemetryHUDDragDrop.coordinateSpace) } action: { frame in
+          dragDrop.frameChanged(item.id, frame)
+        }
+        .gesture(
+          TelemetryCellDragGesture(
+            requiresVerticalStart: editMode == .add,
+            onChanged: { start, location in dragDrop.changed(item.id, start, location) },
+            onEnded: { location, isCancelled in dragDrop.ended(item.id, location, isCancelled) }
+          )
+        )
     } else {
       content
     }
@@ -376,7 +369,7 @@ private struct CellDragDropModifier<Preview: View>: ViewModifier {
 }
 
 /// Low-vision users get the cell enlarged on long press; the HUD itself keeps a fixed text size.
-/// Off while editing: the same long press has to start the drag there.
+/// Off while editing: its long press would compete with the drag of the cell.
 private struct CellLargeContentModifier: ViewModifier {
   let item: MarineTelemetryItem
   let isEnabled: Bool

@@ -9,67 +9,131 @@
 //
 
 import SwiftUI
+import UIKit
 
 /// Drag-and-drop hooks of the HUD editing, expressed on instrument ids so the card stays free of preference logic.
-/// Why `onDrag` / `DropDelegate` rather than `.draggable`: validated on the lot 0 prototype (live reorder while hovering).
+/// Points are in `TelemetryHUDDragDrop.coordinateSpace`, which the HUD sets on the area holding the card and the tray.
+///
+/// Why a pan gesture rather than `onDrag` / `.draggable`: the system drag only lifts after a long press
+/// (about 0.5 s on iPhone, not adjustable from SwiftUI), which made reordering sluggish. Edit mode is already an
+/// explicit, jiggling state, so in it a cell follows the finger as soon as it moves (Home Screen idiom).
 public struct TelemetryHUDDragDrop {
-  /// A cell started to be dragged (from the HUD or from the tray).
-  public let began: (String) -> Void
-  /// The dragged cell hovers a HUD cell: live reorder if it is already in the HUD.
-  public let hovered: (_ target: String) -> Void
-  /// The dragged cell is dropped on a HUD cell: inserts it before that cell if it came from the tray.
-  public let dropped: (_ target: String) -> Void
+  public static let coordinateSpaceName = "TelemetryHUDEditing"
+
+  public static var coordinateSpace: NamedCoordinateSpace {
+    .named(coordinateSpaceName)
+  }
+
+  /// Instrument being dragged: its cell stays in place, faded, while a copy follows the finger.
+  public let draggedID: String?
+  /// A cell reported its frame (HUD and tray cells), so the HUD can find what lies under the finger.
+  public let frameChanged: (_ id: String, _ frame: CGRect) -> Void
+  /// The finger moved while dragging `id`; `start` is where the touch went down.
+  public let changed: (_ id: String, _ start: CGPoint, _ location: CGPoint) -> Void
+  /// The finger lifted (`isCancelled` when the system took the touch away: nothing is dropped then).
+  public let ended: (_ id: String, _ location: CGPoint, _ isCancelled: Bool) -> Void
 
   public init(
-    began: @escaping (String) -> Void,
-    hovered: @escaping (String) -> Void,
-    dropped: @escaping (String) -> Void
+    draggedID: String?,
+    frameChanged: @escaping (String, CGRect) -> Void,
+    changed: @escaping (String, CGPoint, CGPoint) -> Void,
+    ended: @escaping (String, CGPoint, Bool) -> Void
   ) {
-    self.began = began
-    self.hovered = hovered
-    self.dropped = dropped
+    self.draggedID = draggedID
+    self.frameChanged = frameChanged
+    self.changed = changed
+    self.ended = ended
   }
 }
 
-/// Drop target of one HUD cell.
-struct TelemetryCellDropDelegate: DropDelegate {
-  let targetID: String
-  let dragDrop: TelemetryHUDDragDrop
+/// What lies under the finger during a drag.
+enum TelemetryHUDDropTarget: Equatable {
+  /// An HUD cell (reorder, or insert before it when the instrument comes from the tray).
+  case cell(String)
+  /// The HUD outside its cells, or the empty-HUD drop zone (append).
+  case hud
+  /// The tray of available instruments (remove).
+  case tray
+}
 
-  func dropEntered(info: DropInfo) {
-    dragDrop.hovered(targetID)
-  }
+/// Frames of the drop targets, in `TelemetryHUDDragDrop.coordinateSpace`.
+/// Why a plain class and not observed state: tray cell frames change on every scroll frame, and only the drag reads
+/// them, so storing them in `@State` would re-render the whole HUD while scrolling for nothing.
+@MainActor
+final class TelemetryHUDDragGeometry {
+  var cellFrames: [String: CGRect] = [:]
+  var hudFrame: CGRect?
+  var trayFrame: CGRect?
 
-  func dropUpdated(info: DropInfo) -> DropProposal? {
-    DropProposal(operation: .move)
-  }
-
-  func performDrop(info: DropInfo) -> Bool {
-    dragDrop.dropped(targetID)
-    return true
+  /// The tray first (it is a separate panel), then the HUD cells, then the rest of the HUD.
+  /// Only `hudCellIDs` count as cells: frames left by instruments now in the tray are ignored.
+  func target(at point: CGPoint, hudCellIDs: [String]) -> TelemetryHUDDropTarget? {
+    if let trayFrame, trayFrame.contains(point) {
+      return .tray
+    }
+    if let id = hudCellIDs.first(where: { cellFrames[$0]?.contains(point) == true }) {
+      return .cell(id)
+    }
+    if let hudFrame, hudFrame.contains(point) {
+      return .hud
+    }
+    return nil
   }
 }
 
-/// Drop target covering a whole zone (HUD background, empty HUD, tray) with one action on drop.
-struct TelemetryZoneDropDelegate: DropDelegate {
-  let onTargetChange: (Bool) -> Void
-  let onDrop: () -> Void
+/// Pan that drags a cell while editing, reported in `TelemetryHUDDragDrop.coordinateSpace`.
+/// UIKit rather than a SwiftUI `DragGesture`: only a recognizer can decline to begin, which lets the tray's
+/// horizontal scroll view keep sideways swipes.
+struct TelemetryCellDragGesture: UIGestureRecognizerRepresentable {
+  /// Tray cells sit in a horizontal scroll view: they start a drag only on a mostly vertical movement.
+  let requiresVerticalStart: Bool
+  let onChanged: (_ start: CGPoint, _ location: CGPoint) -> Void
+  let onEnded: (_ location: CGPoint, _ isCancelled: Bool) -> Void
 
-  func dropEntered(info: DropInfo) {
-    onTargetChange(true)
+  func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+    Coordinator()
   }
 
-  func dropExited(info: DropInfo) {
-    onTargetChange(false)
+  func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+    let recognizer = UIPanGestureRecognizer()
+    recognizer.maximumNumberOfTouches = 1
+    recognizer.delegate = context.coordinator
+    return recognizer
   }
 
-  func dropUpdated(info: DropInfo) -> DropProposal? {
-    DropProposal(operation: .move)
+  func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+    context.coordinator.requiresVerticalStart = requiresVerticalStart
   }
 
-  func performDrop(info: DropInfo) -> Bool {
-    onTargetChange(false)
-    onDrop()
-    return true
+  func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+    let space = TelemetryHUDDragDrop.coordinateSpace
+    let location = context.converter.location(in: space)
+    switch recognizer.state {
+    case .began, .changed:
+      guard let translation = context.converter.translation(in: space) else { return }
+      let start = CGPoint(x: location.x - translation.x, y: location.y - translation.y)
+      onChanged(start, location)
+    case .ended:
+      onEnded(location, false)
+    case .cancelled, .failed:
+      onEnded(location, true)
+    default:
+      break
+    }
+  }
+
+  @MainActor
+  final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    var requiresVerticalStart = false
+
+    /// No hold delay: the pan begins after UIKit's own small movement hysteresis, so a tap stays a tap and a
+    /// drag starts at once. Accidental moves are prevented by edit mode itself, not by a timer.
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+      guard requiresVerticalStart, let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+      let translation = pan.translation(in: pan.view)
+      // Vertical must dominate (steeper than 45°): adding drags a tray cell up to the HUD, while a sideways swipe
+      // must keep scrolling the tray. A diagonal grab at exactly 45° scrolls, the safer outcome.
+      return abs(translation.y) > abs(translation.x)
+    }
   }
 }

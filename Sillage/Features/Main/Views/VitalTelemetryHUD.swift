@@ -9,7 +9,6 @@
 //
 
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// An adaptive, user-customizable overlay displaying vital navigation and hardware telemetry metrics.
 /// Dynamically renders user-selected metrics from `PreferencesService` (e.g. SOG, COG, BTW, RNG, XTE, Battery)
@@ -31,8 +30,11 @@ public struct VitalTelemetryHUD: View {
   @State private var isEditingHUD: Bool = false
   @State private var showEditHint: Bool = false
   @State private var showResetConfirmation: Bool = false
-  /// Id of the instrument being dragged (from the HUD or the tray).
-  @State private var draggedID: String?
+  /// The instrument being dragged (from the HUD or the tray) and where its floating copy is drawn.
+  @State private var dragPreview: DragPreview?
+  /// HUD cell last hovered: live reorder runs once per entered cell, not on every finger move.
+  @State private var hoveredCellID: String?
+  @State private var dragGeometry = TelemetryHUDDragGeometry()
   @State private var isTrayTargeted: Bool = false
   @State private var hintTask: Task<Void, Never>? = nil
   @State private var containerWidth: CGFloat = 0
@@ -60,7 +62,7 @@ public struct VitalTelemetryHUD: View {
   }
 
   private var draggedMetric: TelemetryMetric? {
-    draggedID.flatMap { TelemetryMetric(rawValue: $0) }
+    dragPreview.flatMap { TelemetryMetric(rawValue: $0.id) }
   }
 
   public var body: some View {
@@ -92,6 +94,11 @@ public struct VitalTelemetryHUD: View {
     .animation(.spring(), value: isEditingHUD)
     .animation(.default, value: activeMetrics)
     .sensoryFeedback(.selection, trigger: activeMetrics)
+    // The dragged copy is drawn here, above the card and the tray: the tray's scroll view would clip it.
+    // Outside the implicit animations above, so it sticks to the finger during a live reorder.
+    .overlay { dragPreviewView }
+    .coordinateSpace(TelemetryHUDDragDrop.coordinateSpace)
+    .sensoryFeedback(.impact(weight: .light), trigger: dragPreview?.id) { _, newID in newID != nil }
     .confirmationDialog("Reset instruments to default?", isPresented: $showResetConfirmation, titleVisibility: .visible) {
       Button("Reset to Default", role: .destructive) {
         preferencesService.activeTelemetryMetrics = PreferencesService.defaultTelemetryMetrics
@@ -110,7 +117,9 @@ public struct VitalTelemetryHUD: View {
       dragDrop: isEditingHUD ? dragDrop : nil
     )
     // Dropping on the card background (not on a cell) appends an instrument coming from the tray.
-    .onDrop(of: [.text], delegate: TelemetryZoneDropDelegate(onTargetChange: { _ in }, onDrop: appendDragged))
+    .onGeometryChange(for: CGRect.self) { $0.frame(in: TelemetryHUDDragDrop.coordinateSpace) } action: { frame in
+      dragGeometry.hudFrame = frame
+    }
     // Native entry point to editing; also the only way to reset (with confirmation).
     .contextMenu {
       if !isEditingHUD {
@@ -167,45 +176,103 @@ public struct VitalTelemetryHUD: View {
 
   // MARK: - Drag and drop
 
+  private struct DragPreview {
+    let id: String
+    /// Center of the source cell when the drag started; the copy keeps the finger's grab point on it.
+    let sourceCenter: CGPoint
+    var center: CGPoint
+  }
+
   private var dragDrop: TelemetryHUDDragDrop {
     TelemetryHUDDragDrop(
-      began: { id in
-        draggedID = id
+      draggedID: dragPreview?.id,
+      frameChanged: { id, frame in
+        dragGeometry.cellFrames[id] = frame
       },
-      hovered: { targetID in
-        // Live reorder only for instruments already in the HUD; tray instruments are inserted on drop.
-        guard let dragged = draggedMetric, activeMetrics.contains(dragged),
-              let target = TelemetryMetric(rawValue: targetID) else { return }
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-          preferencesService.activeTelemetryMetrics = activeMetrics.telemetryMoving(dragged, onto: target)
-        }
+      changed: { id, start, location in
+        dragChanged(id, start: start, location: location)
       },
-      dropped: { targetID in
-        defer { draggedID = nil }
-        guard let dragged = draggedMetric, !activeMetrics.contains(dragged) else { return }
-        withAnimation(.spring()) {
-          preferencesService.activeTelemetryMetrics = activeMetrics.telemetryInserting(
-            dragged, before: TelemetryMetric(rawValue: targetID)
-          )
-        }
+      ended: { id, location, isCancelled in
+        dragEnded(id, location: location, isCancelled: isCancelled)
       }
     )
   }
 
-  private func appendDragged() {
-    defer { draggedID = nil }
-    guard let dragged = draggedMetric else { return }
-    withAnimation(.spring()) {
-      preferencesService.activeTelemetryMetrics = activeMetrics.telemetryInserting(dragged, before: nil)
+  private func dragChanged(_ id: String, start: CGPoint, location: CGPoint) {
+    let sourceCenter: CGPoint
+    if let dragPreview, dragPreview.id == id {
+      sourceCenter = dragPreview.sourceCenter
+    } else {
+      sourceCenter = dragGeometry.cellFrames[id].map { CGPoint(x: $0.midX, y: $0.midY) } ?? start
+    }
+    dragPreview = DragPreview(
+      id: id,
+      sourceCenter: sourceCenter,
+      center: CGPoint(x: sourceCenter.x + location.x - start.x, y: sourceCenter.y + location.y - start.y)
+    )
+
+    let target = dragGeometry.target(at: location, hudCellIDs: activeMetrics.map(\.id))
+    isTrayTargeted = target == .tray
+    let hoveredID: String? = if case .cell(let targetID) = target { targetID } else { nil }
+    guard hoveredID != hoveredCellID else { return }
+    hoveredCellID = hoveredID
+
+    // Live reorder only for instruments already in the HUD; tray instruments are inserted on drop.
+    guard let dragged = TelemetryMetric(rawValue: id), activeMetrics.contains(dragged),
+          let hoveredID, let target = TelemetryMetric(rawValue: hoveredID) else { return }
+    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+      preferencesService.activeTelemetryMetrics = activeMetrics.telemetryMoving(dragged, onto: target)
     }
   }
 
-  /// Dropping an HUD instrument on the tray removes it at once (no confirmation: the user sees what leaves).
-  private func removeDragged() {
-    defer { draggedID = nil }
-    guard let dragged = draggedMetric, activeMetrics.contains(dragged) else { return }
-    withAnimation(.spring()) {
-      preferencesService.activeTelemetryMetrics = activeMetrics.telemetryRemoving(dragged)
+  private func dragEnded(_ id: String, location: CGPoint, isCancelled: Bool) {
+    defer {
+      withAnimation(.easeOut(duration: 0.15)) {
+        dragPreview = nil
+      }
+      hoveredCellID = nil
+      isTrayTargeted = false
+    }
+    guard !isCancelled, let dragged = TelemetryMetric(rawValue: id) else { return }
+    let isInHUD = activeMetrics.contains(dragged)
+
+    switch dragGeometry.target(at: location, hudCellIDs: activeMetrics.map(\.id)) {
+    case .tray:
+      // Dropping an HUD instrument on the tray removes it at once (no confirmation: the user sees what leaves).
+      guard isInHUD else { return }
+      withAnimation(.spring()) {
+        preferencesService.activeTelemetryMetrics = activeMetrics.telemetryRemoving(dragged)
+      }
+    case .cell(let targetID):
+      // HUD instruments were already reordered while hovering; a tray instrument is inserted before the cell.
+      guard !isInHUD else { return }
+      withAnimation(.spring()) {
+        preferencesService.activeTelemetryMetrics = activeMetrics.telemetryInserting(
+          dragged, before: TelemetryMetric(rawValue: targetID)
+        )
+      }
+    case .hud:
+      guard !isInHUD else { return }
+      withAnimation(.spring()) {
+        preferencesService.activeTelemetryMetrics = activeMetrics.telemetryInserting(dragged, before: nil)
+      }
+    case nil:
+      // Released elsewhere (over the chart): nothing changes, the instrument stays where it was.
+      break
+    }
+  }
+
+  /// Floating copy of the dragged instrument, lifted above the HUD and the tray.
+  @ViewBuilder
+  private var dragPreviewView: some View {
+    if let dragPreview, let metric = TelemetryMetric(rawValue: dragPreview.id) {
+      MarineTelemetryHUDCard(items: [createTelemetryItem(for: metric)], layout: .horizontal)
+        .fixedSize()
+        .scaleEffect(1.08)
+        .shadow(color: Color.black.opacity(0.25), radius: MarineTheme.Metrics.shadowRadius * 2)
+        .position(dragPreview.center)
+        .allowsHitTesting(false)
+        .transition(.opacity)
     }
   }
 
@@ -238,7 +305,9 @@ public struct VitalTelemetryHUD: View {
       .foregroundColor(marineTheme.colors.textSecondary)
       .frame(maxWidth: .infinity, minHeight: MarineTheme.Metrics.hudTouchTarget)
       .marineHUDSurface(isHighlighted: true)
-      .onDrop(of: [.text], delegate: TelemetryZoneDropDelegate(onTargetChange: { _ in }, onDrop: appendDragged))
+      .onGeometryChange(for: CGRect.self) { $0.frame(in: TelemetryHUDDragDrop.coordinateSpace) } action: { frame in
+        dragGeometry.hudFrame = frame
+      }
   }
 
   private func openEditMode() {
@@ -251,7 +320,8 @@ public struct VitalTelemetryHUD: View {
   }
 
   private func closeEditMode() {
-    draggedID = nil
+    dragPreview = nil
+    hoveredCellID = nil
     isTrayTargeted = false
     withAnimation(.spring()) {
       isEditingHUD = false
@@ -322,7 +392,9 @@ public struct VitalTelemetryHUD: View {
       }
     }
     .shadow(color: Color.black.opacity(0.2), radius: MarineTheme.Metrics.shadowRadius * 2, x: 0, y: MarineTheme.Metrics.shadowOffset)
-    .onDrop(of: [.text], delegate: TelemetryZoneDropDelegate(onTargetChange: { isTrayTargeted = $0 }, onDrop: removeDragged))
+    .onGeometryChange(for: CGRect.self) { $0.frame(in: TelemetryHUDDragDrop.coordinateSpace) } action: { frame in
+      dragGeometry.trayFrame = frame
+    }
   }
 
   /// The route being sailed drives BTW / RNG / XTE; otherwise the Go To leg does (only one of them is ever active).
