@@ -210,9 +210,12 @@ struct MarineTheme: Equatable, Hashable, Sendable {
 
     /// Splits the screen width beyond `hudFullWidth` equally between the outer margin (HUD to screen edge)
     /// and the inner padding (card edge to cells). Both are 0 on a 375 pt screen.
+    /// Values are per side: each one is applied left and right, so each gets a quarter of the spare width.
+    /// Why: with a half each, the margins took twice the spare width and the cells shrank as the screen grew
+    /// (about 81 pt on a 402 pt iPhone, 72 pt at 440 pt) instead of keeping `hudCellWidth`.
     nonisolated static func hudHorizontalMargins(containerWidth: CGFloat) -> (outer: CGFloat, inner: CGFloat) {
       let reserve = min(max(containerWidth - hudFullWidth, 0), hudMaxMarginReserve)
-      return (outer: reserve / 2, inner: reserve / 2)
+      return (outer: reserve / 4, inner: reserve / 4)
     }
 
     /// Side of the native MapLibre compass (fixed by the SDK). The SwiftUI overlay reserves this space above the locate button.

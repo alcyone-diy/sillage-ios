@@ -92,13 +92,23 @@ final class TelemetryDisplayValueTests: XCTestCase {
     XCTAssertEqual(small.outer, 0)
     XCTAssertEqual(small.inner, 0)
     let mid = MarineTheme.Spacing.hudHorizontalMargins(containerWidth: 408)
-    XCTAssertEqual(mid.outer, 16)
-    XCTAssertEqual(mid.inner, 16)
+    XCTAssertEqual(mid.outer, 8)
+    XCTAssertEqual(mid.inner, 8)
     let large = MarineTheme.Spacing.hudHorizontalMargins(containerWidth: 440)
-    XCTAssertEqual(large.outer, 32)
-    XCTAssertEqual(large.inner, 32)
+    XCTAssertEqual(large.outer, 16)
+    XCTAssertEqual(large.inner, 16)
     // Wider than 440 (never on iPhone portrait) stays capped.
-    XCTAssertEqual(MarineTheme.Spacing.hudHorizontalMargins(containerWidth: 600).outer, 32)
+    XCTAssertEqual(MarineTheme.Spacing.hudHorizontalMargins(containerWidth: 600).outer, 16)
+  }
+
+  /// The margins are applied on both sides: whatever the iPhone width, 4 cells keep `hudCellWidth`.
+  func testAdaptiveMarginsKeepTheTargetCellWidth() {
+    for width: CGFloat in [376, 393, 402, 408, 430, 440] {
+      let margins = MarineTheme.Spacing.hudHorizontalMargins(containerWidth: width)
+      let spacing = MarineTheme.Spacing.hudColumnSpacing(containerWidth: width)
+      let cell = (width - 2 * margins.outer - 2 * margins.inner - 3 * spacing) / 4
+      XCTAssertEqual(cell, MarineTheme.Spacing.hudCellWidth, accuracy: 0.001, "width \(width)")
+    }
   }
 
   func testColumnSpacingEatsTheMissingPointsOnNarrowScreens() {
