@@ -22,11 +22,15 @@ struct DebugView: View {
   @Environment(AppEnvironment.self) private var appEnvironment
   @Environment(PermissionService.self) private var permissionService
   
-  @State private var viewModel = DebugViewModel()
+  @State private var viewModel: DebugViewModel
   
   @State private var activeError: AlertError? = nil
   @State private var showClearCacheConfirmation: Bool = false
   @State private var showCorruptTokenConfirmation: Bool = false
+
+  init(keychainManager: any KeychainManaging) {
+    _viewModel = State(wrappedValue: DebugViewModel(keychainManager: keychainManager))
+  }
   
   var body: some View {
     Form {

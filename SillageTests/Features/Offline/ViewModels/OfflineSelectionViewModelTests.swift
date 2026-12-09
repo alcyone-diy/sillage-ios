@@ -949,7 +949,8 @@ final class OfflineSelectionViewModelTests: XCTestCase {
       preferencesService: prefs,
       chartViewModel: chartVM,
       offlineMapManager: MockOfflineMapManager(),
-      downloader: nil
+      downloader: nil,
+      keychainManager: MockKeychainManager()
     )
 
     try await sutWithoutDownloader.deleteDownload(download)

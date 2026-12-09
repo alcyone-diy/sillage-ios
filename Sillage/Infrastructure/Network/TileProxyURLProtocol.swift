@@ -235,7 +235,10 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
     try Task.checkCancellation()
 
     // 3. Intercept & Verify: Local Authorization Firewall for remote network calls
-    let keychain = dependencies.keychainManager ?? KeychainManager.shared
+    guard let keychain = dependencies.keychainManager else {
+      Logger.network.warning("TileProxyURLProtocol invoked without a configured KeychainManager; failing closed for \(url.path, privacy: .private)")
+      return nil
+    }
     guard try await keychain.retrieveValidToken(for: GeoGarageKeychainKeys.accessToken) != nil else {
       // Rule 2: Fail-Closed for remote network streaming if unauthenticated
       return nil

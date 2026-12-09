@@ -57,7 +57,7 @@ actor GeoGaragePartnerSecretService: GeoGaragePartnerSecretServiceProtocol {
   init(
     baseURLString: String = AppConstants.GeoGarage.accountsBaseURLString,
     session: URLSession = .shared,
-    keychainManager: any KeychainManaging = KeychainManager.shared
+    keychainManager: any KeychainManaging
   ) {
     self.endpoint = URL(string: "\(baseURLString)/partners/me/")
     self.session = session

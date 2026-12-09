@@ -220,7 +220,7 @@ final class GeoGarageDownloadService: GeoGarageDownloadServiceProtocol {
     networkMonitor: NetworkMonitorServiceProtocol,
     diskSpaceProvider: DiskSpaceProviderProtocol = SystemDiskSpaceProvider(),
     messageService: MessageService,
-    keychainManager: any KeychainManaging = KeychainManager.shared,
+    keychainManager: any KeychainManaging,
     nowProvider: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
   ) {
     self.downloader = downloader

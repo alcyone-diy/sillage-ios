@@ -294,6 +294,7 @@ struct CommandPanelView: View {
       GeoGarageLoginView(
         offlineMapManager: appEnvironment.offlineMapManager,
         partnerSecretService: appEnvironment.geoGaragePartnerSecretService,
+        keychainManager: appEnvironment.keychainManager,
         downloadRepository: appEnvironment.geoGarageDownloadRepository,
         context: context
       )
@@ -319,7 +320,7 @@ struct CommandPanelView: View {
       ModelsInfoView()
 #if DEBUG
     case .debugMenu:
-      DebugView()
+      DebugView(keychainManager: appEnvironment.keychainManager)
 #endif
     case .checklists:
       ChecklistTemplateListView(

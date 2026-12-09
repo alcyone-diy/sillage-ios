@@ -29,6 +29,7 @@ struct GeoGarageLoginView: View {
   init(
     offlineMapManager: OfflineMapManager,
     partnerSecretService: GeoGaragePartnerSecretServiceProtocol,
+    keychainManager: any KeychainManaging,
     downloadRepository: (any GeoGarageDownloadRepositoryProtocol)? = nil,
     context: GeoGarageLoginContext = .initialSetup
   ) {
@@ -37,7 +38,8 @@ struct GeoGarageLoginView: View {
         offlineMapManager: offlineMapManager,
         partnerSecretService: partnerSecretService,
         downloadRepository: downloadRepository,
-        context: context
+        context: context,
+        keychainManager: keychainManager
       )
     )
   }

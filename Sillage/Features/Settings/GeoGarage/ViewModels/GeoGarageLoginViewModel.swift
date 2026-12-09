@@ -43,7 +43,7 @@ final class GeoGarageLoginViewModel {
     partnerSecretService: GeoGaragePartnerSecretServiceProtocol,
     downloadRepository: (any GeoGarageDownloadRepositoryProtocol)? = nil,
     context: GeoGarageLoginContext = .initialSetup,
-    keychainManager: any KeychainManaging = KeychainManager.shared
+    keychainManager: any KeychainManaging
   ) {
     self.offlineMapManager = offlineMapManager
     self.partnerSecretService = partnerSecretService

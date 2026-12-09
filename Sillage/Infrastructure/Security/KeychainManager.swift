@@ -61,11 +61,9 @@ extension KeychainManaging {
 /// A lightweight, robust manager for securely storing and retrieving items in the iOS Keychain.
 /// Implemented as an `actor` so async callers always leave `@MainActor` and serialize `SecItem*` access.
 actor KeychainManager: KeychainManaging {
-  static let shared = KeychainManager()
-
   private static let service = "com.alcyone-sillage.sillage"
 
-  private init() {}
+  init() {}
 
   /// Saves a token to the Keychain asynchronously.
   func save(token: String, for account: String) throws(KeychainError) {

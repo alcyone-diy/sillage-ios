@@ -63,7 +63,7 @@ final class GeoGaragePartnerSecretServiceTests: XCTestCase {
       let json = #"{"client_id":"abc","customer_id":null,"package_secret":"s3cret","tea_secret":""}"#
       return (Self.response(request, status: 200), Data(json.utf8))
     }
-    let service = GeoGaragePartnerSecretService(session: session)
+    let service = GeoGaragePartnerSecretService(session: session, keychainManager: MockKeychainManager())
 
     let secrets = try await service.refresh(accessToken: "tok")
 

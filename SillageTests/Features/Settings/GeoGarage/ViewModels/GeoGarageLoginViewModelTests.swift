@@ -53,7 +53,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: MockGeoGaragePartnerSecretService(),
-      downloadRepository: MockDownloadRepo()
+      downloadRepository: MockDownloadRepo(),
+      keychainManager: MockKeychainManager()
     )
 
     _ = await viewModel.login(authService: mockAuthService, messageService: messageService, presenter: MockGeoGarageAuthorizationPresenter())
@@ -70,7 +71,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: MockGeoGaragePartnerSecretService(),
-      downloadRepository: MockDownloadRepo()
+      downloadRepository: MockDownloadRepo(),
+      keychainManager: MockKeychainManager()
     )
 
     _ = await viewModel.login(authService: mockAuthService, messageService: messageService, presenter: presenter)
@@ -87,7 +89,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: MockGeoGaragePartnerSecretService(),
-      downloadRepository: MockDownloadRepo()
+      downloadRepository: MockDownloadRepo(),
+      keychainManager: MockKeychainManager()
     )
 
     _ = await viewModel.login(authService: mockAuthService, messageService: messageService, presenter: MockGeoGarageAuthorizationPresenter())
@@ -108,7 +111,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: MockGeoGaragePartnerSecretService(),
-      downloadRepository: MockDownloadRepo()
+      downloadRepository: MockDownloadRepo(),
+      keychainManager: MockKeychainManager()
     )
 
     _ = await viewModel.login(authService: mockAuthService, messageService: messageService, presenter: MockGeoGarageAuthorizationPresenter())
@@ -127,7 +131,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: MockGeoGaragePartnerSecretService(),
-      downloadRepository: MockDownloadRepo()
+      downloadRepository: MockDownloadRepo(),
+      keychainManager: MockKeychainManager()
     )
 
     _ = await viewModel.login(authService: mockAuthService, messageService: messageService, presenter: MockGeoGarageAuthorizationPresenter())
@@ -143,7 +148,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: MockGeoGaragePartnerSecretService(),
-      downloadRepository: MockDownloadRepo()
+      downloadRepository: MockDownloadRepo(),
+      keychainManager: MockKeychainManager()
     )
 
     _ = await viewModel.login(authService: mockAuthService, messageService: messageService, presenter: MockGeoGarageAuthorizationPresenter())
@@ -160,7 +166,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: MockGeoGaragePartnerSecretService(),
-      downloadRepository: MockDownloadRepo()
+      downloadRepository: MockDownloadRepo(),
+      keychainManager: MockKeychainManager()
     )
 
     _ = await viewModel.login(authService: mockAuthService, messageService: messageService, presenter: MockGeoGarageAuthorizationPresenter())
@@ -176,7 +183,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: MockGeoGaragePartnerSecretService(),
-      downloadRepository: MockDownloadRepo()
+      downloadRepository: MockDownloadRepo(),
+      keychainManager: MockKeychainManager()
     )
 
     _ = await viewModel.login(authService: mockAuthService, messageService: messageService, presenter: MockGeoGarageAuthorizationPresenter())
@@ -272,7 +280,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: MockGeoGaragePartnerSecretService(),
-      downloadRepository: MockDownloadRepo()
+      downloadRepository: MockDownloadRepo(),
+      keychainManager: MockKeychainManager()
     )
     viewModel.availableLayers = [GeoGarageLayer(layer: "l1", brandName: "Brand", versionDate: "2026-01-01", validUntil: "2030-01-01")]
     viewModel.isAuthorizationReady = true
@@ -295,7 +304,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: MockGeoGaragePartnerSecretService(),
-      downloadRepository: MockDownloadRepo()
+      downloadRepository: MockDownloadRepo(),
+      keychainManager: MockKeychainManager()
     )
     viewModel.availableLayers = [GeoGarageLayer(layer: "l1", brandName: "Brand", versionDate: "2026-01-01", validUntil: "2030-01-01")]
     viewModel.isAuthorizationReady = true
@@ -318,7 +328,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: secretService,
-      downloadRepository: MockDownloadRepo()
+      downloadRepository: MockDownloadRepo(),
+      keychainManager: MockKeychainManager()
     )
 
     _ = await viewModel.login(authService: mockAuthService, messageService: messageService, presenter: MockGeoGarageAuthorizationPresenter())
@@ -345,7 +356,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: secretService,
-      downloadRepository: MockDownloadRepo()
+      downloadRepository: MockDownloadRepo(),
+      keychainManager: MockKeychainManager()
     )
 
     _ = await viewModel.login(authService: mockAuthService, messageService: messageService, presenter: MockGeoGarageAuthorizationPresenter())
@@ -370,7 +382,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: MockGeoGaragePartnerSecretService(),
-      downloadRepository: MockDownloadRepo()
+      downloadRepository: MockDownloadRepo(),
+      keychainManager: MockKeychainManager()
     )
 
     await viewModel.performLogout(sessionService: sessionService, messageService: messageService)
@@ -390,7 +403,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: MockGeoGaragePartnerSecretService(),
-      downloadRepository: MockDownloadRepo()
+      downloadRepository: MockDownloadRepo(),
+      keychainManager: MockKeychainManager()
     )
 
     let first = Task { @MainActor in
@@ -424,7 +438,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: secretService,
-      downloadRepository: MockDownloadRepo()
+      downloadRepository: MockDownloadRepo(),
+      keychainManager: MockKeychainManager()
     )
 
     _ = await viewModel.login(authService: mockAuthService, messageService: messageService, presenter: MockGeoGarageAuthorizationPresenter())
@@ -441,7 +456,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: secretService,
-      downloadRepository: MockDownloadRepo()
+      downloadRepository: MockDownloadRepo(),
+      keychainManager: MockKeychainManager()
     )
 
     _ = await viewModel.login(authService: mockAuthService, messageService: messageService, presenter: MockGeoGarageAuthorizationPresenter())
@@ -456,7 +472,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: MockGeoGaragePartnerSecretService(),
       downloadRepository: MockDownloadRepo(),
-      context: .initialSetup
+      context: .initialSetup,
+      keychainManager: MockKeychainManager()
     )
     XCTAssertEqual(setupVM.context, .initialSetup)
 
@@ -464,7 +481,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: MockGeoGaragePartnerSecretService(),
       downloadRepository: MockDownloadRepo(),
-      context: .reauthentication
+      context: .reauthentication,
+      keychainManager: MockKeychainManager()
     )
     XCTAssertEqual(reauthVM.context, .reauthentication)
   }
@@ -477,7 +495,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: MockGeoGaragePartnerSecretService(),
       downloadRepository: MockDownloadRepo(),
-      context: .initialSetup
+      context: .initialSetup,
+      keychainManager: MockKeychainManager()
     )
 
     let success = await viewModel.login(authService: mockAuthService, messageService: messageService, presenter: MockGeoGarageAuthorizationPresenter())
@@ -501,7 +520,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: MockGeoGaragePartnerSecretService(),
-      downloadRepository: MockDownloadRepo()
+      downloadRepository: MockDownloadRepo(),
+      keychainManager: MockKeychainManager()
     )
 
     let success = await viewModel.login(authService: mockAuthService, messageService: messageService, presenter: MockGeoGarageAuthorizationPresenter())
@@ -514,7 +534,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: MockGeoGaragePartnerSecretService(),
-      downloadRepository: MockDownloadRepo()
+      downloadRepository: MockDownloadRepo(),
+      keychainManager: MockKeychainManager()
     )
 
     XCTAssertEqual(viewModel.discoverURL(authService: mockAuthService), URL(string: "https://geogarage.com/"))
@@ -530,7 +551,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: MockGeoGaragePartnerSecretService(),
-      downloadRepository: MockDownloadRepo()
+      downloadRepository: MockDownloadRepo(),
+      keychainManager: MockKeychainManager()
     )
 
     let beforeValue = UserDefaults.standard.string(forKey: "chartSource")
@@ -573,7 +595,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: MockGeoGaragePartnerSecretService(),
-      downloadRepository: mockDownloadRepo
+      downloadRepository: mockDownloadRepo,
+      keychainManager: MockKeychainManager()
     )
 
     await viewModel.performLogout(sessionService: sessionService, messageService: messageService)
@@ -603,7 +626,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: MockGeoGaragePartnerSecretService(),
-      downloadRepository: mockDownloadRepo
+      downloadRepository: mockDownloadRepo,
+      keychainManager: MockKeychainManager()
     )
 
     await viewModel.performLogout(sessionService: sessionService, messageService: messageService)
@@ -619,7 +643,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: mockOfflineMapManager,
       partnerSecretService: MockGeoGaragePartnerSecretService(),
-      downloadRepository: mockDownloadRepo
+      downloadRepository: mockDownloadRepo,
+      keychainManager: MockKeychainManager()
     )
 
     XCTAssertEqual(viewModel.offlineChartsCount, 0)
@@ -644,7 +669,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: mockOfflineMapManager,
       partnerSecretService: MockGeoGaragePartnerSecretService(),
-      downloadRepository: mockDownloadRepo
+      downloadRepository: mockDownloadRepo,
+      keychainManager: MockKeychainManager()
     )
 
     XCTAssertEqual(viewModel.offlineChartsCount, 1)
@@ -668,7 +694,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: mockOfflineMapManager,
       partnerSecretService: MockGeoGaragePartnerSecretService(),
-      downloadRepository: MockDownloadRepo()
+      downloadRepository: MockDownloadRepo(),
+      keychainManager: MockKeychainManager()
     )
 
     XCTAssertEqual(viewModel.offlineChartsCount, 1)
@@ -705,7 +732,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: mockOfflineMapManager,
       partnerSecretService: MockGeoGaragePartnerSecretService(),
-      downloadRepository: mockDownloadRepo
+      downloadRepository: mockDownloadRepo,
+      keychainManager: MockKeychainManager()
     )
 
     XCTAssertEqual(viewModel.offlineChartsCount, 2)
@@ -729,7 +757,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: mockOfflineMapManager,
       partnerSecretService: MockGeoGaragePartnerSecretService(),
-      downloadRepository: nil
+      downloadRepository: nil,
+      keychainManager: MockKeychainManager()
     )
 
     XCTAssertEqual(viewModel.offlineChartsCount, 1)
@@ -744,7 +773,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: MockGeoGaragePartnerSecretService(),
-      downloadRepository: nil
+      downloadRepository: nil,
+      keychainManager: MockKeychainManager()
     )
     viewModel.availableLayers = [GeoGarageLayer(layer: "l1", brandName: "Brand", versionDate: "2026-01-01", validUntil: "2030-01-01")]
     viewModel.isAuthorizationReady = true
@@ -764,7 +794,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: MockGeoGaragePartnerSecretService(),
-      downloadRepository: MockDownloadRepo()
+      downloadRepository: MockDownloadRepo(),
+      keychainManager: MockKeychainManager()
     )
 
     let result = await viewModel.login(
@@ -788,7 +819,8 @@ final class GeoGarageLoginViewModelTests: XCTestCase {
     let viewModel = GeoGarageLoginViewModel(
       offlineMapManager: MockOfflineMapManager(),
       partnerSecretService: secretService,
-      downloadRepository: MockDownloadRepo()
+      downloadRepository: MockDownloadRepo(),
+      keychainManager: MockKeychainManager()
     )
 
     let result = await viewModel.login(

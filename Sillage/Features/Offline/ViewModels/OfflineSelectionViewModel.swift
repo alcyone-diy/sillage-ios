@@ -156,7 +156,7 @@ final class OfflineSelectionViewModel {
     chartViewModel: ChartViewModel,
     offlineMapManager: OfflineMapManagerProtocol? = nil,
     downloader: GeoGarageChartDownloaderProtocol? = nil,
-    keychainManager: any KeychainManaging = KeychainManager.shared
+    keychainManager: any KeychainManaging
   ) {
     self.downloadService = downloadService
     self.downloadRepository = downloadRepository
@@ -181,7 +181,7 @@ final class OfflineSelectionViewModel {
     offlineMapManager: OfflineMapManagerProtocol? = nil,
     networkMonitor: NetworkMonitorServiceProtocol? = nil,
     messageService: MessageService,
-    keychainManager: any KeychainManaging = KeychainManager.shared
+    keychainManager: any KeychainManaging
   ) {
     let monitor = networkMonitor ?? NetworkMonitorService()
     let service = GeoGarageDownloadService(

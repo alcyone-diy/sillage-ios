@@ -79,7 +79,7 @@ final class GeoGarageAuthService: GeoGarageAuthServiceProtocol {
   init(
     preferencesService: PreferencesServiceProtocol,
     layerRepository: GeoGarageLayerRepositoryProtocol,
-    keychainManager: any KeychainManaging = KeychainManager.shared,
+    keychainManager: any KeychainManaging,
     session: URLSession = .shared,
     configuration: AppConfiguration
   ) {
@@ -93,7 +93,7 @@ final class GeoGarageAuthService: GeoGarageAuthServiceProtocol {
   init(
     preferencesService: PreferencesServiceProtocol,
     databaseManager: DatabaseManager,
-    keychainManager: any KeychainManaging = KeychainManager.shared,
+    keychainManager: any KeychainManaging,
     session: URLSession = .shared,
     configuration: AppConfiguration
   ) {

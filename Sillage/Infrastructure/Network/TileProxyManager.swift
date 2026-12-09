@@ -32,7 +32,7 @@ actor TileProxyManager: TileProxyManagerProtocol {
 
   init(
     session: URLSession? = nil,
-    keychainManager: any KeychainManaging = KeychainManager.shared,
+    keychainManager: any KeychainManaging,
     configuration: AppConfiguration
   ) {
     self.keychainManager = keychainManager

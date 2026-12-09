@@ -14,7 +14,7 @@ import XCTest
 @testable import Sillage
 
 final class KeychainManagerTests: XCTestCase {
-  private let manager = KeychainManager.shared
+  private let manager = KeychainManager()
   private let testAccount = "com.alcyone-sillage.tests.\(UUID().uuidString)"
 
   override func tearDown() async throws {

@@ -19,7 +19,7 @@ import OSLog
 final class DebugViewModel {
   private let keychainManager: any KeychainManaging
 
-  init(keychainManager: any KeychainManaging = KeychainManager.shared) {
+  init(keychainManager: any KeychainManaging) {
     self.keychainManager = keychainManager
   }
   

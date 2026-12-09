@@ -250,6 +250,39 @@ final class TileProxyURLProtocolTests: XCTestCase {
     }
   }
 
+  func testTileProxyURLProtocol_failsClosedWhenKeychainManagerNotConfigured() async {
+    guard let mockOfflineProvider, let mockNetworkManager, let customSession else {
+      XCTFail("Missing test fixtures")
+      return
+    }
+
+    mockNetworkManager.setResponseData(Data([0x89, 0x50, 0x4E, 0x47]))
+    TileProxyURLProtocol.resetForTesting()
+    TileProxyURLProtocol.configure(
+      offlineTileProvider: mockOfflineProvider,
+      tileProxyManager: mockNetworkManager,
+      keychainManager: nil
+    )
+    XCTAssertNil(TileProxyURLProtocol.keychainManager, "KeychainManager must be nil after reset and nil configure")
+
+    guard let tileURL = URL(string: "https://tiles.geogarage.com/cus_999/ukho/10/512/340.png") else {
+      XCTFail("Failed to create tile URL")
+      return
+    }
+
+    do {
+      _ = try await customSession.data(from: tileURL)
+      XCTFail("Expected tile request to fail closed when KeychainManager is not configured")
+    } catch {
+      guard let urlError = error as? URLError else {
+        XCTFail("Expected URLError, got \(error)")
+        return
+      }
+      XCTAssertEqual(urlError.code, .fileDoesNotExist)
+    }
+    XCTAssertNil(mockNetworkManager.lastRequestedURL, "No remote request may be sent without a token check")
+  }
+
   // MARK: - Defensive Parsing Tests
 
   func testTileProxyURLProtocol_handlesMalformedURLDefensively() async {

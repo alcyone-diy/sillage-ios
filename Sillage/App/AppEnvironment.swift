@@ -36,7 +36,10 @@ final class AppEnvironment {
   /// ships in the binary; the secret lives in the Keychain.
   public let geoGaragePartnerSecretService: any GeoGaragePartnerSecretServiceProtocol
 
-  private let keychainManager: any KeychainManaging
+  /// The app's single Keychain gateway, created once here and injected everywhere (no singleton).
+  /// Never create another `KeychainManager` elsewhere: one actor instance serializes every `SecItem*` call.
+  /// Collaborators take it as a required argument so tests must pass a mock instead of silently using the real Keychain.
+  let keychainManager: any KeychainManaging
   private let userDefaults: UserDefaults
   private let isProtectedDataAvailable: @MainActor () -> Bool
 
@@ -96,7 +99,7 @@ final class AppEnvironment {
 
   init(overrides: Overrides = .init()) {
     let configuration = overrides.configuration ?? .fromBundle()
-    let keychainManager = overrides.keychainManager ?? KeychainManager.shared
+    let keychainManager = overrides.keychainManager ?? KeychainManager()
 
     self.metadata = overrides.metadata
     self.bootDate = Date.now
