@@ -325,11 +325,22 @@ struct ContentView: View {
               }
             )
           case .templateDetail(let templateId, let startEditable):
+            let overlayViewModel = self.checklistOverlayViewModel
             ChecklistTemplateDetailView(
               templateId: templateId,
               catalogService: appEnvironment.checklistCatalogService,
               sessionService: appEnvironment.checklistSessionService,
-              startEditable: startEditable
+              startEditable: startEditable,
+              onOpenSession: { [weak overlayViewModel] session in
+                guard let overlayViewModel else { return }
+                let destination = ChecklistOverlayDestination.session(session)
+                // Session -> Edit -> Continue goes back to the session already in the stack instead of piling up screens.
+                if let index = overlayViewModel.navigationPath.lastIndex(of: destination) {
+                  overlayViewModel.navigationPath.removeSubrange((index + 1)...)
+                } else {
+                  overlayViewModel.navigationPath.append(destination)
+                }
+              }
             )
           }
         }

@@ -334,10 +334,21 @@ struct CommandPanelView: View {
         catalogService: appEnvironment.checklistCatalogService
       )
     case .checklistTemplateDetail(let payload):
+      let panelViewModel = viewModel
       ChecklistTemplateDetailView(
         payload: payload,
         catalogService: appEnvironment.checklistCatalogService,
-        sessionService: appEnvironment.checklistSessionService
+        sessionService: appEnvironment.checklistSessionService,
+        onOpenSession: { [weak panelViewModel] session in
+          guard let panelViewModel else { return }
+          let destination = PanelManagerViewModel.CommandDestination.checklistSession(session)
+          // Session -> Edit -> Continue goes back to the session already in the stack instead of piling up screens.
+          if let index = panelViewModel.commandPath.lastIndex(of: destination) {
+            panelViewModel.commandPath.removeSubrange((index + 1)...)
+          } else {
+            panelViewModel.commandPath.append(destination)
+          }
+        }
       )
     case .checklistSession(let payload):
       let environment = appEnvironment

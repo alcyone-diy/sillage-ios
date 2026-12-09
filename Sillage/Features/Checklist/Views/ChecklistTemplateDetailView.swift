@@ -16,7 +16,6 @@ import OSLog
 public struct ChecklistTemplateDetailView: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.marineTheme) private var marineTheme
-  @Environment(PanelManagerViewModel.self) private var panelManager: PanelManagerViewModel?
 
   private enum FieldFocus: Hashable {
     case title
@@ -30,6 +29,9 @@ public struct ChecklistTemplateDetailView: View {
   @State private var showDeleteConfirmation: Bool = false
   @FocusState private var focusedField: FieldFocus?
   public var onTemplateSaved: (@MainActor (ChecklistTemplate) -> Void)?
+  // The host opens the session: this view lives in two NavigationStacks (command panel and checklist
+  // overlay), and pushing onto the command panel from the overlay showed nothing.
+  private let onOpenSession: @MainActor (ChecklistSessionPayload) -> Void
 
   public init(
     templateId: UUID? = nil,
@@ -38,11 +40,13 @@ public struct ChecklistTemplateDetailView: View {
     sessionService: any ChecklistSessionServiceProtocol,
     startEditable: Bool = false,
     initialCategoryId: String? = nil,
-    onTemplateSaved: (@MainActor (ChecklistTemplate) -> Void)? = nil
+    onTemplateSaved: (@MainActor (ChecklistTemplate) -> Void)? = nil,
+    onOpenSession: @escaping @MainActor (ChecklistSessionPayload) -> Void
   ) {
     self.templateId = templateId ?? template?.id
     self.startEditable = startEditable
     self.onTemplateSaved = onTemplateSaved
+    self.onOpenSession = onOpenSession
     _viewModel = State(wrappedValue: ChecklistTemplateDetailViewModel(
       templateId: templateId,
       template: template,
@@ -58,7 +62,8 @@ public struct ChecklistTemplateDetailView: View {
     catalogService: any ChecklistCatalogServiceProtocol,
     sessionService: any ChecklistSessionServiceProtocol,
     initialCategoryId: String? = nil,
-    onTemplateSaved: (@MainActor (ChecklistTemplate) -> Void)? = nil
+    onTemplateSaved: (@MainActor (ChecklistTemplate) -> Void)? = nil,
+    onOpenSession: @escaping @MainActor (ChecklistSessionPayload) -> Void
   ) {
     self.init(
       templateId: payload.templateId,
@@ -67,7 +72,8 @@ public struct ChecklistTemplateDetailView: View {
       sessionService: sessionService,
       startEditable: payload.startEditable,
       initialCategoryId: initialCategoryId,
-      onTemplateSaved: onTemplateSaved
+      onTemplateSaved: onTemplateSaved,
+      onOpenSession: onOpenSession
     )
   }
 
@@ -75,11 +81,13 @@ public struct ChecklistTemplateDetailView: View {
     viewModel: ChecklistTemplateDetailViewModel,
     templateId: UUID? = nil,
     startEditable: Bool = false,
-    onTemplateSaved: (@MainActor (ChecklistTemplate) -> Void)? = nil
+    onTemplateSaved: (@MainActor (ChecklistTemplate) -> Void)? = nil,
+    onOpenSession: @escaping @MainActor (ChecklistSessionPayload) -> Void
   ) {
     self.templateId = templateId ?? viewModel.template?.id
     self.startEditable = startEditable
     self.onTemplateSaved = onTemplateSaved
+    self.onOpenSession = onOpenSession
     _viewModel = State(wrappedValue: viewModel)
   }
 
@@ -331,7 +339,7 @@ public struct ChecklistTemplateDetailView: View {
       Button {
         Task {
           if let sessionId = await viewModel.startOrResumeSession() {
-            panelManager?.commandPath.append(.checklistSession(ChecklistSessionPayload(id: sessionId, snapshot: viewModel.activeSession)))
+            onOpenSession(ChecklistSessionPayload(id: sessionId, snapshot: viewModel.activeSession))
           }
         }
       } label: {
