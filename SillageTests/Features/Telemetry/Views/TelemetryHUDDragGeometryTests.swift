@@ -17,7 +17,7 @@ final class TelemetryHUDDragGeometryTests: XCTestCase {
   private func makeGeometry() -> TelemetryHUDDragGeometry {
     let geometry = TelemetryHUDDragGeometry()
     geometry.hudFrame = CGRect(x: 0, y: 0, width: 375, height: 120)
-    geometry.cellFrames = [
+    geometry.hudCellFrames = [
       "SOG": CGRect(x: 0, y: 10, width: 88, height: 44),
       "COG": CGRect(x: 96, y: 10, width: 88, height: 44),
       // Left behind by an instrument now in the tray (frames are never purged).

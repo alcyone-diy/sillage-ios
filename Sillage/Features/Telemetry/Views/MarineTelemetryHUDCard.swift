@@ -341,17 +341,35 @@ public struct MarineTelemetryHUDCard: View {
 }
 
 /// Makes a cell draggable in edit mode and reports its frame, so the HUD can find the drop target under the finger.
-/// The HUD draws the copy that follows the finger; the cell itself stays in place, faded, while it is dragged.
+/// The HUD draws the copy that follows the finger. In the HUD, the dragged instrument's cell becomes an empty slot:
+/// it is where the value lands on release, and the other values move aside to make room for it. In the tray, the
+/// source cell only fades, since the instrument has not left it yet.
 private struct CellDragDropModifier: ViewModifier {
   let item: MarineTelemetryItem
   let editMode: TelemetryEditMode
   let dragDrop: TelemetryHUDDragDrop?
+  @Environment(\.marineTheme) private var marineTheme
 
   @ViewBuilder
   func body(content: Content) -> some View {
     if editMode != .none, let dragDrop {
+      let isDragged = dragDrop.draggedID == item.id
       content
-        .opacity(dragDrop.draggedID == item.id ? 0.3 : 1)
+        // Hidden, not removed: the slot keeps the exact size of a cell.
+        .opacity(isDragged ? (editMode == .remove ? 0 : 0.3) : 1)
+        .overlay {
+          if isDragged, editMode == .remove {
+            let slot = RoundedRectangle(cornerRadius: MarineTheme.Spacing.tiny, style: .continuous)
+            slot
+              .fill(marineTheme.colors.accent.opacity(0.12))
+              .overlay(
+                slot.strokeBorder(
+                  marineTheme.colors.accent,
+                  style: StrokeStyle(lineWidth: MarineTheme.Metrics.borderWidth * 2, dash: [6, 4])
+                )
+              )
+          }
+        }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: TelemetryHUDDragDrop.coordinateSpace) } action: { frame in
           dragDrop.frameChanged(item.id, frame)
         }

@@ -61,7 +61,9 @@ enum TelemetryHUDDropTarget: Equatable {
 /// them, so storing them in `@State` would re-render the whole HUD while scrolling for nothing.
 @MainActor
 final class TelemetryHUDDragGeometry {
-  var cellFrames: [String: CGRect] = [:]
+  /// Kept apart from the tray: while a tray instrument hovers the HUD, it has a cell (its slot) in both.
+  var hudCellFrames: [String: CGRect] = [:]
+  var trayCellFrames: [String: CGRect] = [:]
   var hudFrame: CGRect?
   var trayFrame: CGRect?
 
@@ -71,7 +73,7 @@ final class TelemetryHUDDragGeometry {
     if let trayFrame, trayFrame.contains(point) {
       return .tray
     }
-    if let id = hudCellIDs.first(where: { cellFrames[$0]?.contains(point) == true }) {
+    if let id = hudCellIDs.first(where: { hudCellFrames[$0]?.contains(point) == true }) {
       return .cell(id)
     }
     if let hudFrame, hudFrame.contains(point) {
