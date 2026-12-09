@@ -187,9 +187,11 @@ extension Measurement where UnitType == UnitDuration {
     let limit = 100 * 3600
     guard seconds.isFinite, seconds >= 0, seconds < Double(1000 * 86_400) else { return nil }
     let total = Int(seconds.rounded())
-    if total >= limit {
+    // Coarse forms round up: an arrival announced too early is the dangerous error (e.g. racing nightfall).
+    let hoursRoundedUp = (total + 3599) / 3600
+    if total >= limit || (total >= 10 * 3600 && hoursRoundedUp >= 100) {
       return TelemetryDisplayValue(segments: [
-        .init(text: String(total / 86_400), isUnit: false), .init(text: "d", isUnit: true)
+        .init(text: String((total + 86_399) / 86_400), isUnit: false), .init(text: "d", isUnit: true)
       ])
     }
     let hours = total / 3600
@@ -197,7 +199,9 @@ extension Measurement where UnitType == UnitDuration {
     // Same units as `marineTimeToGoFormatted`: explicit, so "1:30" is never ambiguous.
     // From 10 h, minutes are noise on a passage ETA and the widest case ("99h 59m") would not fit a HUD cell.
     if hours >= 10 {
-      return TelemetryDisplayValue(segments: [.init(text: String(hours), isUnit: false), .init(text: "h", isUnit: true)])
+      return TelemetryDisplayValue(segments: [
+        .init(text: String(hoursRoundedUp), isUnit: false), .init(text: "h", isUnit: true)
+      ])
     }
     if hours > 0 {
       return TelemetryDisplayValue(segments: [

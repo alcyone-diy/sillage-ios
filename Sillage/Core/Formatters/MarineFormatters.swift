@@ -254,7 +254,7 @@ extension Date {
 
 extension Measurement where UnitType == UnitDuration {
   /// Time to go with explicit units, so "1:30" can never be read as minutes or hours: `2m 05s` under an hour,
-  /// `2h 05m` beyond, whole days from 100 h (`4d`). `---` from 1000 days, where it carries no navigational meaning.
+  /// `2h 05m` beyond, days rounded up from 100 h (`5d`). `---` from 1000 days, where it carries no navigational meaning.
   public var marineTimeToGoFormatted: String {
     let seconds = converted(to: .seconds).value
     let limit = 100 * 3600
@@ -263,7 +263,8 @@ extension Measurement where UnitType == UnitDuration {
     // Rounded before comparing: 359 999.6 s must not slip through as "100h 00m".
     let total = Int(seconds.rounded())
     if total >= limit {
-      return String(format: "%dd", total / 86_400)
+      // Rounded up: never announce an earlier arrival than computed.
+      return String(format: "%dd", (total + 86_399) / 86_400)
     }
     let hours = total / 3600
     let minutes = (total % 3600) / 60

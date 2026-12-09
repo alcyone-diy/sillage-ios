@@ -74,10 +74,13 @@ final class TelemetryDisplayValueTests: XCTestCase {
     ])
     XCTAssertEqual(Measurement<UnitDuration>(value: 125, unit: .seconds).marineTimeToGoDisplayValue?.plainText, "2m05s")
     XCTAssertEqual(Measurement<UnitDuration>(value: 9.99, unit: .hours).marineTimeToGoDisplayValue?.plainText, "9h59m")
-    XCTAssertEqual(Measurement<UnitDuration>(value: 10.5, unit: .hours).marineTimeToGoDisplayValue?.plainText, "10h")
-    XCTAssertEqual(Measurement<UnitDuration>(value: 99.99, unit: .hours).marineTimeToGoDisplayValue?.plainText, "99h")
-    XCTAssertEqual(Measurement<UnitDuration>(value: 200, unit: .hours).marineTimeToGoDisplayValue?.plainText, "8d")
-    XCTAssertEqual(Measurement<UnitDuration>(value: 359_999.6, unit: .seconds).marineTimeToGoDisplayValue?.plainText, "4d")
+    XCTAssertEqual(Measurement<UnitDuration>(value: 10.5, unit: .hours).marineTimeToGoDisplayValue?.plainText, "11h")
+    XCTAssertEqual(Measurement<UnitDuration>(value: 10, unit: .hours).marineTimeToGoDisplayValue?.plainText, "10h")
+    XCTAssertEqual(Measurement<UnitDuration>(value: 98.5, unit: .hours).marineTimeToGoDisplayValue?.plainText, "99h")
+    // Rounding up reaches 100 h: switch to days rather than show "100h".
+    XCTAssertEqual(Measurement<UnitDuration>(value: 99.99, unit: .hours).marineTimeToGoDisplayValue?.plainText, "5d")
+    XCTAssertEqual(Measurement<UnitDuration>(value: 200, unit: .hours).marineTimeToGoDisplayValue?.plainText, "9d")
+    XCTAssertEqual(Measurement<UnitDuration>(value: 359_999.6, unit: .seconds).marineTimeToGoDisplayValue?.plainText, "5d")
     XCTAssertNil(Measurement<UnitDuration>(value: 24_000, unit: .hours).marineTimeToGoDisplayValue)
     XCTAssertNil(Measurement<UnitDuration>(value: .nan, unit: .seconds).marineTimeToGoDisplayValue)
   }
