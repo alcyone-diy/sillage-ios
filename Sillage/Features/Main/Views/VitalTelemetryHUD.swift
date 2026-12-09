@@ -189,6 +189,8 @@ public struct VitalTelemetryHUD: View {
     let id: String
     /// Center of the source cell when the drag started; the copy keeps the finger's grab point on it.
     let sourceCenter: CGPoint
+    /// Width of an HUD cell, fixed for the whole drag: the copy matches the slot it lands in, whatever its text.
+    let width: CGFloat?
     var center: CGPoint
   }
 
@@ -217,8 +219,10 @@ public struct VitalTelemetryHUD: View {
     let isFromTray = !activeMetrics.contains(dragged)
 
     let sourceCenter: CGPoint
+    let width: CGFloat?
     if let dragPreview, dragPreview.id == id {
       sourceCenter = dragPreview.sourceCenter
+      width = dragPreview.width
     } else {
       if isFromTray {
         // Any HUD frame for this id is left over from when it was in the HUD: it would match the finger by mistake.
@@ -226,10 +230,15 @@ public struct VitalTelemetryHUD: View {
       }
       let frames = isFromTray ? dragGeometry.trayCellFrames : dragGeometry.hudCellFrames
       sourceCenter = frames[id].map { CGPoint(x: $0.midX, y: $0.midY) } ?? start
+      // Tray cells are as wide as their text; the copy takes the width of an HUD cell instead.
+      width = isFromTray
+        ? activeMetrics.lazy.compactMap { dragGeometry.hudCellFrames[$0.id]?.width }.first ?? frames[id]?.width
+        : frames[id]?.width
     }
     dragPreview = DragPreview(
       id: id,
       sourceCenter: sourceCenter,
+      width: width,
       center: CGPoint(x: sourceCenter.x + location.x - start.x, y: sourceCenter.y + location.y - start.y)
     )
 
@@ -325,8 +334,11 @@ public struct VitalTelemetryHUD: View {
   @ViewBuilder
   private var dragPreviewView: some View {
     if let dragPreview, let metric = TelemetryMetric(rawValue: dragPreview.id) {
-      MarineTelemetryHUDCard(items: [createTelemetryItem(for: metric)], layout: .horizontal)
-        .fixedSize()
+      // No side padding and the cell's width: the copy has the size of a cell, not of its text
+      // (`fixedSize` made it grow and shrink with the value shown).
+      MarineTelemetryHUDCard(items: [createTelemetryItem(for: metric)], layout: .horizontal, horizontalPadding: 0)
+        .frame(width: dragPreview.width)
+        .fixedSize(horizontal: dragPreview.width == nil, vertical: true)
         .scaleEffect(1.08)
         .shadow(color: Color.black.opacity(0.25), radius: MarineTheme.Metrics.shadowRadius * 2)
         .position(dragPreview.center)
