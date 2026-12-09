@@ -122,8 +122,6 @@ public struct MarineTelemetryHUDCard: View {
   let columnSpacing: CGFloat?
   let dragDrop: TelemetryHUDDragDrop?
   @Environment(\.marineTheme) private var marineTheme
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var isJiggling = false
 
   public init(
     items: [MarineTelemetryItem],
@@ -204,15 +202,8 @@ public struct MarineTelemetryHUDCard: View {
       isEditing ? Color.primary.opacity(0.08) : Color.clear,
       in: RoundedRectangle(cornerRadius: MarineTheme.Spacing.tiny, style: .continuous)
     )
-    // Home-screen idiom: edited cells wiggle to say "drag me". Skipped with Reduce Motion.
-    .rotationEffect(.degrees(isEditing && !reduceMotion ? (isJiggling ? 1.2 : -1.2) : 0))
-    .animation(
-      isEditing && !reduceMotion
-        ? .easeInOut(duration: 0.13 + Double(item.id.utf8.count % 3) * 0.02).repeatForever(autoreverses: true)
-        : .default,
-      value: isJiggling
-    )
-    .onAppear { isJiggling = true }
+    // Home-screen idiom: edited cells wiggle to say "drag me".
+    .modifier(CellJiggleModifier(isActive: isEditing, duration: 0.13 + Double(item.id.utf8.count % 3) * 0.02))
     .contentShape(Rectangle())
     .modifier(CellDragDropModifier(item: item, editMode: editMode, dragDrop: dragDrop))
     .onTapGesture {
@@ -338,6 +329,30 @@ public struct MarineTelemetryHUDCard: View {
   }
   .padding(MarineTheme.Spacing.medium)
   .background(Color.gray.opacity(0.2))
+}
+
+/// Wiggles a cell while editing (Home Screen idiom). Skipped with Reduce Motion.
+/// Per cell and driven by `isActive`: the former card-wide flag, set when a cell appeared, never changed for the HUD
+/// cells already on screen when editing began, so only the tray (shown at that moment) wiggled.
+private struct CellJiggleModifier: ViewModifier {
+  let isActive: Bool
+  let duration: Double
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var isTiltedRight = false
+
+  func body(content: Content) -> some View {
+    let isJiggling = isActive && !reduceMotion
+    content
+      .rotationEffect(.degrees(isJiggling ? (isTiltedRight ? 1.2 : -1.2) : 0))
+      .animation(
+        isJiggling ? .easeInOut(duration: duration).repeatForever(autoreverses: true) : .default,
+        value: isTiltedRight
+      )
+      // `initial`: a cell that appears while editing (tray, landing slot, dropped instrument) wiggles at once.
+      .onChange(of: isJiggling, initial: true) { _, jiggling in
+        isTiltedRight = jiggling
+      }
+  }
 }
 
 /// Makes a cell draggable in edit mode and reports its frame, so the HUD can find the drop target under the finger.
