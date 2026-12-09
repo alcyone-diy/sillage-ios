@@ -341,12 +341,21 @@ struct CommandPanelView: View {
       )
     case .checklistSession(let payload):
       let environment = appEnvironment
+      let panelViewModel = viewModel
       ChecklistSessionView(
         payload: payload,
         catalogService: appEnvironment.checklistCatalogService,
         sessionService: appEnvironment.checklistSessionService,
         locationProvider: { [weak environment] in
           environment?.lastKnownLocation
+        },
+        onEditTemplate: { [weak panelViewModel] templateId in
+          let editor = PanelManagerViewModel.CommandDestination.checklistTemplateDetail(
+            ChecklistTemplateDetailPayload(templateId: templateId, startEditable: true)
+          )
+          // A double tap (wet fingers, rough sea) must not stack two editors.
+          guard panelViewModel?.commandPath.last != editor else { return }
+          panelViewModel?.commandPath.append(editor)
         }
       )
     }

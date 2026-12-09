@@ -309,12 +309,19 @@ struct ContentView: View {
           switch destination {
           case .session(let route):
             let environment = self.appEnvironment
+            let overlayViewModel = self.checklistOverlayViewModel
             ChecklistSessionView(
               payload: route,
               catalogService: appEnvironment.checklistCatalogService,
               sessionService: appEnvironment.checklistSessionService,
               locationProvider: { [weak environment] in
                 environment?.lastKnownLocation
+              },
+              onEditTemplate: { [weak overlayViewModel] templateId in
+                let editor = ChecklistOverlayDestination.templateDetail(templateId: templateId, startEditable: true)
+                // A double tap (wet fingers, rough sea) must not stack two editors.
+                guard overlayViewModel?.navigationPath.last != editor else { return }
+                overlayViewModel?.navigationPath.append(editor)
               }
             )
           case .templateDetail(let templateId, let startEditable):

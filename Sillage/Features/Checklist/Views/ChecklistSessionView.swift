@@ -16,6 +16,9 @@ public struct ChecklistSessionView: View {
   @Environment(\.marineTheme) private var marineTheme
   @Environment(\.dismiss) private var dismiss
   @State private var viewModel: ChecklistSessionViewModel
+  // The host pushes the editor: this view lives in two NavigationStacks with different path types, and a
+  // NavigationLink whose value the current stack does not declare does nothing.
+  private let onEditTemplate: @MainActor (UUID) -> Void
 
   /// Initializes the checklist session view with session parameters and dependencies.
   /// - Parameters:
@@ -24,13 +27,16 @@ public struct ChecklistSessionView: View {
   ///   - catalogService: The checklist catalog service providing parent template and category metadata.
   ///   - sessionService: The checklist session service handling data mutations and observation.
   ///   - locationProvider: Optional provider for auditing GPS coordinates upon step completion.
+  ///   - onEditTemplate: Pushes the template editor onto the hosting navigation stack.
   public init(
     sessionId: UUID,
     session: ChecklistSession? = nil,
     catalogService: any ChecklistCatalogServiceProtocol,
     sessionService: any ChecklistSessionServiceProtocol,
-    locationProvider: (@MainActor () -> NavigationFix?)? = nil
+    locationProvider: (@MainActor () -> NavigationFix?)? = nil,
+    onEditTemplate: @escaping @MainActor (UUID) -> Void
   ) {
+    self.onEditTemplate = onEditTemplate
     _viewModel = State(wrappedValue: ChecklistSessionViewModel(
       sessionId: sessionId,
       session: session,
@@ -45,20 +51,23 @@ public struct ChecklistSessionView: View {
     payload: ChecklistSessionPayload,
     catalogService: any ChecklistCatalogServiceProtocol,
     sessionService: any ChecklistSessionServiceProtocol,
-    locationProvider: (@MainActor () -> NavigationFix?)? = nil
+    locationProvider: (@MainActor () -> NavigationFix?)? = nil,
+    onEditTemplate: @escaping @MainActor (UUID) -> Void
   ) {
     self.init(
       sessionId: payload.id,
       session: payload.snapshot,
       catalogService: catalogService,
       sessionService: sessionService,
-      locationProvider: locationProvider
+      locationProvider: locationProvider,
+      onEditTemplate: onEditTemplate
     )
   }
 
   /// Initializes the checklist session view with an existing ViewModel.
   /// - Parameter viewModel: The observable view model managing session execution.
-  public init(viewModel: ChecklistSessionViewModel) {
+  public init(viewModel: ChecklistSessionViewModel, onEditTemplate: @escaping @MainActor (UUID) -> Void) {
+    self.onEditTemplate = onEditTemplate
     _viewModel = State(wrappedValue: viewModel)
   }
 
@@ -79,7 +88,9 @@ public struct ChecklistSessionView: View {
     .toolbar {
       if !viewModel.isCompleted, let templateId = viewModel.session?.templateId ?? viewModel.template?.id {
         ToolbarItem(placement: .primaryAction) {
-          NavigationLink(value: ChecklistOverlayDestination.templateDetail(templateId: templateId, startEditable: true)) {
+          Button {
+            onEditTemplate(templateId)
+          } label: {
             Text("Edit")
               .marineFont(.body)
               .foregroundStyle(marineTheme.colors.accent)
