@@ -57,6 +57,8 @@ final class TelemetryDisplayValueTests: XCTestCase {
     let portSide = Measurement<UnitLength>(value: -0.05, unit: .marineNauticalMiles).marineCrossTrackDisplay(locale: us)
     XCTAssertEqual(portSide.direction, .starboard)
     XCTAssertEqual(portSide.value.segments.first?.text, "0.05")
+    let small = Measurement<UnitLength>(value: 0.01, unit: .marineNauticalMiles).marineCrossTrackDisplay(locale: fr)
+    XCTAssertEqual(small.value.segments, [.init(text: "0,01", isUnit: false), .init(text: "NM", isUnit: true)])
     let onLine = Measurement<UnitLength>(value: 0.00005, unit: .marineNauticalMiles).marineCrossTrackDisplay(locale: us)
     XCTAssertNil(onLine.direction)
   }

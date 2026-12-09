@@ -277,8 +277,12 @@ public struct MarineTelemetryHUDCard: View {
               Text(verbatim: segment.text)
             }
             .marineFont(.hudUnit)
+            // The unit is laid out first at its full width; the figures shrink in what is left.
+            // With the priority on the figures instead, they took their full width and the unit vanished.
+            .fixedSize()
+            .layoutPriority(2)
           } else {
-            // Figures shrink before anything is cut: a 4-digit distance ("1234 NM") must stay whole
+            // Figures shrink before anything is cut: a long value ("0.01 NM", "1.2k NM") must stay whole
             // and keep its unit visible, never "12…NM".
             Text(verbatim: segment.text)
               .marineFont(.hudValue)
