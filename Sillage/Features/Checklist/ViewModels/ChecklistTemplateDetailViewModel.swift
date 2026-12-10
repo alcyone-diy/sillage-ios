@@ -86,18 +86,15 @@ public final class ChecklistTemplateDetailViewModel {
     templateId != nil && !isSaving
   }
 
+  // Any in-progress session activates the chart overlay FAB even at 0 checked items,
+  // so the template view must consistently report it as active ("Continue Checklist" / 0/N).
   public var hasActiveSession: Bool {
-    activeSession != nil && activeSession?.status == .inProgress && (activeSession?.completedCount ?? 0) > 0
-  }
-
-  /// Active session if currently in progress with at least one item checked.
-  public var activeSessionWithProgress: ChecklistSession? {
-    hasActiveSession ? activeSession : nil
+    activeSession?.status == .inProgress
   }
 
   /// The strongly typed execution/usage status of this checklist template.
   public var usageStatus: ChecklistUsageStatus {
-    if let activeSession = activeSessionWithProgress {
+    if let activeSession, hasActiveSession {
       return .inProgress(activeSession)
     } else if let latestCompletionDate {
       return .completed(latestCompletionDate)

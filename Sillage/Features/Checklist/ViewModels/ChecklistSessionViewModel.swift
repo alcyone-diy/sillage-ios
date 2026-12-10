@@ -102,9 +102,11 @@ public final class ChecklistSessionViewModel {
     return session.status == .inProgress && session.isFullyCompleted
   }
 
+  // Resetting deletes the active session record (clearing the chart's active checklist indicator),
+  // so it must be available even at 0 checked items to let the skipper cancel a session started by mistake.
   public var canReset: Bool {
     guard let session else { return false }
-    return session.completedCount > 0 || session.status == .completed
+    return session.status == .inProgress || session.status == .completed
   }
 
   /// Loads the session and its parent template metadata.

@@ -91,6 +91,7 @@ final class ChecklistSessionViewModelTests: XCTestCase {
     XCTAssertEqual(preloadedVM.items.count, 3)
     XCTAssertFalse(preloadedVM.title.isEmpty)
     XCTAssertNotNil(preloadedVM.session)
+    XCTAssertTrue(preloadedVM.canReset)
   }
 
   func testLoadFetchesSessionAndTemplate() async throws {
@@ -98,6 +99,7 @@ final class ChecklistSessionViewModelTests: XCTestCase {
 
     XCTAssertNil(vm.session)
     XCTAssertNil(vm.template)
+    XCTAssertFalse(vm.canReset)
 
     await vm.load()
 
@@ -112,7 +114,7 @@ final class ChecklistSessionViewModelTests: XCTestCase {
     XCTAssertEqual(vm.progressRatio, 0.0)
     XCTAssertFalse(vm.isCompleted)
     XCTAssertFalse(vm.canComplete)
-    XCTAssertFalse(vm.canReset)
+    XCTAssertTrue(vm.canReset)
   }
 
   // MARK: - Toggle Item & GPS Audit Tests
@@ -200,20 +202,25 @@ final class ChecklistSessionViewModelTests: XCTestCase {
       return
     }
 
-    let item0 = vm.items[0]
-    let item1 = vm.items[1]
+    XCTAssertTrue(vm.canReset)
 
-    XCTAssertFalse(vm.canReset)
-
-    await vm.toggleItem(item0)
+    await vm.toggleItem(vm.items[0])
+    XCTAssertEqual(vm.completedCount, 1)
     XCTAssertTrue(vm.canReset)
     XCTAssertFalse(vm.isPerformingAction)
 
-    await vm.toggleItem(item1)
+    await vm.toggleItem(vm.items[1])
+    XCTAssertEqual(vm.completedCount, 2)
     XCTAssertTrue(vm.canReset)
     XCTAssertFalse(vm.isPerformingAction)
 
-    await vm.toggleItem(item1)
+    await vm.toggleItem(vm.items[1])
+    XCTAssertEqual(vm.completedCount, 1)
+    XCTAssertTrue(vm.canReset)
+    XCTAssertFalse(vm.isPerformingAction)
+
+    await vm.toggleItem(vm.items[0])
+    XCTAssertEqual(vm.completedCount, 0)
     XCTAssertTrue(vm.canReset)
     XCTAssertFalse(vm.isPerformingAction)
   }
@@ -255,6 +262,25 @@ final class ChecklistSessionViewModelTests: XCTestCase {
     await vm.delete()
     XCTAssertNil(vm.session)
     XCTAssertTrue(vm.isSessionDeleted)
+    XCTAssertFalse(vm.canReset)
+  }
+
+  func testDeleteRemovesUncheckedSessionImmediatelyAfterStart() async throws {
+    let vm = try XCTUnwrap(viewModel)
+    let service = try XCTUnwrap(sessionService)
+    let currentSession = try XCTUnwrap(session)
+
+    await vm.load()
+    XCTAssertEqual(vm.completedCount, 0)
+    XCTAssertTrue(vm.canReset)
+
+    await vm.delete()
+    XCTAssertNil(vm.session)
+    XCTAssertTrue(vm.isSessionDeleted)
+    XCTAssertFalse(vm.canReset)
+
+    let persisted = try await service.fetchSession(id: currentSession.id)
+    XCTAssertNil(persisted)
   }
 
   func testTemplateDeletionMarksSessionAsDeleted() async throws {

@@ -205,9 +205,10 @@ final class ChecklistTemplateListViewModelTests: XCTestCase {
 
     try await Task.sleep(nanoseconds: 50_000_000)
 
-    // With 0 items completed, it should not be considered "in progress" to continue (action is "Start")
-    XCTAssertFalse(vm.hasActiveSession(for: template.id))
-    XCTAssertNil(vm.activeSession(for: template.id))
+    // With 0 items completed, the started session is already active (0/1) to match the chart overlay
+    XCTAssertTrue(vm.hasActiveSession(for: template.id))
+    XCTAssertEqual(vm.activeSession(for: template.id)?.id, session.id)
+    XCTAssertEqual(vm.activeSession(for: template.id)?.completedCount, 0)
 
     // Check an item
     guard let firstItem = session.items.first else {

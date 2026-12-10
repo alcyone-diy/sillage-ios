@@ -146,21 +146,17 @@ public final class ChecklistTemplateListViewModel {
     }
   }
 
-  /// Returns whether a template has an active in-progress session with progress.
+  /// Returns whether a template has an active in-progress session.
   public func hasActiveSession(for templateId: UUID) -> Bool {
-    activeSessions.contains {
-      $0.templateId == templateId &&
-      $0.status == .inProgress &&
-      $0.completedCount > 0
-    }
+    activeSession(for: templateId) != nil
   }
 
-  /// Returns the active session for a template if one exists with progress.
+  /// Returns the active in-progress session for a template, including newly started (0/N) sessions
+  /// so the catalog stays consistent with the chart's active checklist indicator.
   public func activeSession(for templateId: UUID) -> ChecklistSession? {
     activeSessions.first {
       $0.templateId == templateId &&
-      $0.status == .inProgress &&
-      $0.completedCount > 0
+      $0.status == .inProgress
     }
   }
 

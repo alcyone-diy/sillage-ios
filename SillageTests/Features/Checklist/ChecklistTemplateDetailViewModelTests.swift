@@ -69,7 +69,6 @@ final class ChecklistTemplateDetailViewModelTests: XCTestCase {
     XCTAssertNil(vm.template)
     XCTAssertNil(vm.activeSession)
     XCTAssertNil(vm.latestCompletionDate)
-    XCTAssertNil(vm.activeSessionWithProgress)
     XCTAssertEqual(vm.usageStatus, .neverUsed)
     XCTAssertTrue(vm.isLoading)
     XCTAssertNil(vm.errorMessage)
@@ -104,6 +103,30 @@ final class ChecklistTemplateDetailViewModelTests: XCTestCase {
     XCTAssertEqual(vm.usageStatusDescription, "Never used")
   }
 
+  func testUsageStatusWithNewlyStartedSessionAtZeroChecked() async throws {
+    let service = try XCTUnwrap(sessionService)
+    let tmpl = try XCTUnwrap(template)
+    let vm = try XCTUnwrap(viewModel)
+
+    let session = try await service.startSession(templateId: tmpl.id)
+    await vm.load()
+
+    XCTAssertTrue(vm.hasActiveSession)
+    XCTAssertEqual(vm.activeSession?.id, session.id)
+    if case .inProgress(let currentSession) = vm.usageStatus {
+      XCTAssertEqual(currentSession.id, session.id)
+      XCTAssertEqual(currentSession.completedCount, 0)
+    } else {
+      XCTFail("Expected usageStatus to be .inProgress at 0/N, got \(vm.usageStatus)")
+    }
+    XCTAssertTrue(vm.usageStatusDescription.contains("0/2"))
+
+    try await service.deleteSession(sessionId: session.id)
+    await vm.load()
+    XCTAssertFalse(vm.hasActiveSession)
+    XCTAssertEqual(vm.usageStatus, .neverUsed)
+  }
+
   func testUsageStatusWithActiveSessionAndProgress() async throws {
     let service = try XCTUnwrap(sessionService)
     let tmpl = try XCTUnwrap(template)
@@ -124,7 +147,7 @@ final class ChecklistTemplateDetailViewModelTests: XCTestCase {
     await vm.load()
 
     XCTAssertTrue(vm.hasActiveSession)
-    XCTAssertNotNil(vm.activeSessionWithProgress)
+    XCTAssertNotNil(vm.activeSession)
     if case .inProgress(let currentSession) = vm.usageStatus {
       XCTAssertEqual(currentSession.id, session.id)
       XCTAssertEqual(currentSession.completedCount, 1)
@@ -153,7 +176,7 @@ final class ChecklistTemplateDetailViewModelTests: XCTestCase {
     await vm.load()
 
     XCTAssertFalse(vm.hasActiveSession)
-    XCTAssertNil(vm.activeSessionWithProgress)
+    XCTAssertNil(vm.activeSession)
     XCTAssertNotNil(vm.latestCompletionDate)
     if case .completed(let date) = vm.usageStatus {
       XCTAssertEqual(date, vm.latestCompletionDate)
@@ -189,7 +212,7 @@ final class ChecklistTemplateDetailViewModelTests: XCTestCase {
     try await Task.sleep(nanoseconds: 100_000_000)
 
     XCTAssertTrue(vm.hasActiveSession)
-    XCTAssertNotNil(vm.activeSessionWithProgress)
+    XCTAssertNotNil(vm.activeSession)
     if case .inProgress(let currentSession) = vm.usageStatus {
       XCTAssertEqual(currentSession.id, session.id)
       XCTAssertEqual(currentSession.completedCount, 1)
@@ -211,7 +234,7 @@ final class ChecklistTemplateDetailViewModelTests: XCTestCase {
     try await Task.sleep(nanoseconds: 100_000_000)
 
     XCTAssertFalse(vm.hasActiveSession)
-    XCTAssertNil(vm.activeSessionWithProgress)
+    XCTAssertNil(vm.activeSession)
     XCTAssertNotNil(vm.latestCompletionDate)
     if case .completed(let date) = vm.usageStatus {
       XCTAssertEqual(date, vm.latestCompletionDate)
