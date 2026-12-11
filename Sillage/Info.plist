@@ -39,7 +39,6 @@
 		<string>location</string>
 		<string>audio</string>
 	</array>
-
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>UTExportedTypeDeclarations</key>

@@ -4,26 +4,12 @@
     "CFBundleDisplayName" : {
       "comment" : "Bundle display name",
       "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Sillage (Dev)"
-          }
-        }
-      }
+      "shouldTranslate" : false
     },
     "CFBundleName" : {
       "comment" : "Bundle name",
       "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Alcyone Sillage"
-          }
-        }
-      }
+      "shouldTranslate" : false
     },
     "GPS Exchange Format (GPX)" : {
 
@@ -44,12 +30,13 @@
       }
     },
     "NSLocationWhenInUseUsageDescription" : {
-      "extractionState" : "manual",
+      "comment" : "Privacy - Location When In Use Usage Description",
+      "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sillage needs your location to display your position and calculate your speed and course."
+            "state" : "new",
+            "value" : "Sillage requires your location to display your vessel on the chart in real-time."
           }
         }
       }

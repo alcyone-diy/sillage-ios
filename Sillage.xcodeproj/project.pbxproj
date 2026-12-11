@@ -461,9 +461,6 @@
 				INFOPLIST_FILE = Sillage/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Sillage$(APP_NAME_SUFFIX)";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.navigation";
-				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
-				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Sillage requires your background location to record your GPS track and maintain navigation alarms while the screen is off.";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Sillage requires your location to display your vessel on the chart in real-time.";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -513,9 +510,6 @@
 				INFOPLIST_FILE = Sillage/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Sillage$(APP_NAME_SUFFIX)";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.navigation";
-				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
-				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Sillage requires your background location to record your GPS track and maintain navigation alarms while the screen is off.";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Sillage requires your location to display your vessel on the chart in real-time.";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
