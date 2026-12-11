@@ -92,15 +92,6 @@ public final class PanelManagerViewModel {
     openPanel(.command)
   }
 
-  /// Opens the command panel directly on a route's screen (from the chart's "WP n/N" badge).
-  public func openRouteDetailPanel(routeID: String) {
-    let destination = CommandDestination.routeDetail(routeID)
-    if commandPath.last != destination {
-      commandPath = [.routes, destination]
-    }
-    openPanel(.command)
-  }
-
   /// Opens the command panel specifically directed to the Offline Charts sub-view.
   public func openOfflineChartsPanel() {
     if commandPath.last != .offlineCharts {

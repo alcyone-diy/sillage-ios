@@ -69,6 +69,30 @@ final class TelemetryDisplayValueTests: XCTestCase {
     XCTAssertNil(Measurement<UnitAngle>(value: .nan, unit: .degrees).marineBearingDisplayValue)
   }
 
+  func testWaypointProgressSplitsActiveIndexAndTotal() {
+    let routeLeg = TelemetryDisplayValue.waypointProgress(target: 2, total: 3)
+    XCTAssertEqual(routeLeg?.segments, [
+      .init(text: "2", isUnit: false),
+      .init(text: "/3", isUnit: true)
+    ])
+    XCTAssertEqual(routeLeg?.plainText, "2/3")
+
+    let twoDigits = TelemetryDisplayValue.waypointProgress(target: 22, total: 25)
+    XCTAssertEqual(twoDigits?.segments, [
+      .init(text: "22", isUnit: false),
+      .init(text: "/25", isUnit: true)
+    ])
+    XCTAssertEqual(twoDigits?.plainText, "22/25")
+
+    let goToLeg = TelemetryDisplayValue.waypointProgress(target: 1, total: 1)
+    XCTAssertEqual(goToLeg?.plainText, "1/1")
+
+    XCTAssertNil(TelemetryDisplayValue.waypointProgress(target: 0, total: 3))
+    XCTAssertNil(TelemetryDisplayValue.waypointProgress(target: 4, total: 3))
+    XCTAssertNil(TelemetryDisplayValue.waypointProgress(target: 1, total: 0))
+    XCTAssertNil(TelemetryDisplayValue.waypointProgress(target: -1, total: 3))
+  }
+
   func testTimeToGoSegments() {
     XCTAssertEqual(Measurement<UnitDuration>(value: 3_900, unit: .seconds).marineTimeToGoDisplayValue?.segments, [
       .init(text: "1", isUnit: false), .init(text: "h", isUnit: true),

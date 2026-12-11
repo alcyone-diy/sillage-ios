@@ -38,6 +38,7 @@ struct MarineTextModifier: ViewModifier {
         content
           .font(.system(settings.size))
           .fontWeight(settings.weight)
+          .monospacedDigit()
           .dynamicTypeSize(.large)
       } else if style == .instrumentLabel {
         content

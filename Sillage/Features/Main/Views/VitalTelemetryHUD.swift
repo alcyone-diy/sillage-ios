@@ -504,6 +504,17 @@ public struct VitalTelemetryHUD: View {
     isRouteActive ? activeRouteService?.timeToGo : activeNavigationService?.timeToGo
   }
 
+  /// Waypoint progress for `WPT`: `n/N` along an active route, `1/1` during a single-waypoint Go To, `nil` when idle.
+  private var waypointProgress: TelemetryDisplayValue? {
+    if let resolved = activeRouteService?.resolved {
+      return TelemetryDisplayValue.waypointProgress(target: resolved.targetPosition, total: resolved.pointCount)
+    }
+    if activeNavigationService?.activeLeg != nil {
+      return TelemetryDisplayValue.waypointProgress(target: 1, total: 1)
+    }
+    return nil
+  }
+
   private var telemetryItems: [MarineTelemetryItem] {
     displayedMetrics.map { createTelemetryItem(for: $0) }
   }
@@ -559,6 +570,13 @@ public struct VitalTelemetryHUD: View {
       return MarineTelemetryItem(
         id: metric.id, label: metric.label, value: value?.marineTimeToGoFormatted ?? "---",
         isPlaceholder: value == nil, displayValue: value?.marineTimeToGoDisplayValue
+      )
+
+    case .wpt:
+      let display = waypointProgress
+      return MarineTelemetryItem(
+        id: metric.id, label: metric.label, value: display?.plainText ?? "---",
+        isPlaceholder: display == nil, displayValue: display
       )
 
     case .battery:

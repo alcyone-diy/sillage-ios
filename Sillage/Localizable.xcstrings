@@ -1632,16 +1632,6 @@
     "Route in progress" : {
 
     },
-    "Route navigation, waypoint %lld of %lld" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Route navigation, waypoint %1$lld of %2$lld"
-          }
-        }
-      }
-    },
     "Route Not Found" : {
 
     },
@@ -2235,15 +2225,8 @@
     "Wintering & Maintenance" : {
 
     },
-    "WP %lld/%lld" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "WP %1$lld/%2$lld"
-          }
-        }
-      }
+    "WPT" : {
+
     },
     "xctest-dynamic-overlay" : {
 

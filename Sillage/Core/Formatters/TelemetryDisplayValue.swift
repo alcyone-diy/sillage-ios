@@ -44,6 +44,18 @@ public struct TelemetryDisplayValue: Sendable, Equatable {
     self.init(segments: [Segment(text: text, isUnit: false)])
   }
 
+  /// Waypoint progress along an active route (e.g. `[2][/3]`) or a single-waypoint Go To leg (`[1][/1]`):
+  /// the active 1-based waypoint index is drawn at full figure size while `/total` uses unit size on the baseline,
+  /// keeping two-digit legs (`22/25`) comfortable inside an 88 pt HUD cell.
+  /// Returns `nil` when either bound is invalid (`target < 1`, `total < 1`, or `target > total`).
+  public static func waypointProgress(target: Int, total: Int) -> TelemetryDisplayValue? {
+    guard target >= 1, total >= 1, target <= total else { return nil }
+    return TelemetryDisplayValue(segments: [
+      Segment(text: String(target), isUnit: false),
+      Segment(text: "/\(total)", isUnit: true)
+    ])
+  }
+
   /// Flat string, used for logs, tests and accessibility.
   public var plainText: String {
     segments.map(\.text).joined()

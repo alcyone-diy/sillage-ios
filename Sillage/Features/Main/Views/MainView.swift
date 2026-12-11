@@ -22,6 +22,7 @@ struct ContentView: View {
   @Environment(AnchorViewModel.self) private var anchorViewModel
   @Environment(PermissionService.self) private var permissionService
   @Environment(ActiveTrackViewModel.self) private var activeTrackViewModel
+  @Environment(ActiveRouteAlertViewModel.self) private var activeRouteAlerts
   @Environment(\.marineTheme) private var marineTheme
   @Environment(AppEnvironment.self) private var appEnvironment
 
@@ -107,8 +108,11 @@ struct ContentView: View {
               .transition(.move(edge: .top).combined(with: .opacity))
             }
 
-            ActiveRouteStatusView()
-              .padding(.horizontal)
+            if activeRouteAlerts.banner != nil {
+              ActiveRouteStatusView()
+                .padding(.horizontal)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
 
             if anchorViewModel.status == .dragging && anchorViewModel.isAlertSilenced {
               AnchoringStatusCapsuleView(anchorViewModel: anchorViewModel) {
@@ -174,6 +178,7 @@ struct ContentView: View {
             }
           }
         }
+        .animation(.easeInOut(duration: 0.25), value: activeRouteAlerts.banner)
 
 
 

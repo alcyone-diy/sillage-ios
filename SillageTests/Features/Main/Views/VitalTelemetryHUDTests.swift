@@ -71,7 +71,7 @@ final class VitalTelemetryHUDTests: XCTestCase {
   func testVitalTelemetryHUD_RendersDirectlyWithDampingAndActiveNavigationServicesWithoutChartViewModel() async throws {
     let defaults = try XCTUnwrap(isolatedDefaults?.defaults)
     let preferences = PreferencesService(defaults: defaults)
-    preferences.activeTelemetryMetrics = [.sog, .cog, .btw, .rng, .xte]
+    preferences.activeTelemetryMetrics = [.sog, .cog, .btw, .rng, .xte, .wpt]
 
     let positioning = MockPositioningService()
     let dampingService = InstrumentDampingService(positioningService: positioning)
@@ -100,6 +100,61 @@ final class VitalTelemetryHUDTests: XCTestCase {
       .environment(preferences)
       .environment(dampingService)
       .environment(activeNavService)
+
+    let host = UIHostingController(rootView: hud)
+    host.view.layoutIfNeeded()
+    XCTAssertNotNil(host.view)
+  }
+
+  func testVitalTelemetryHUD_RendersWPTWithActiveRouteService() async throws {
+    let defaults = try XCTUnwrap(isolatedDefaults?.defaults)
+    let preferences = PreferencesService(defaults: defaults)
+    preferences.activeTelemetryMetrics = [.sog, .cog, .btw, .rng, .wpt]
+
+    let positioning = MockPositioningService()
+    let dampingService = InstrumentDampingService(positioningService: positioning)
+    dampingService.start()
+    defer { dampingService.stop() }
+
+    let db = try DatabaseManager.inMemory()
+    let routeService = RouteService(databaseManager: db)
+    await routeService.start()
+    defer { routeService.stop() }
+
+    let route = try await routeService.createRoute(
+      name: "Coastal Route",
+      points: [
+        RoutePoint(coordinate: CLLocationCoordinate2D(latitude: 46.15, longitude: -1.15)),
+        RoutePoint(coordinate: CLLocationCoordinate2D(latitude: 46.20, longitude: -1.20)),
+        RoutePoint(coordinate: CLLocationCoordinate2D(latitude: 46.25, longitude: -1.25))
+      ]
+    )
+
+    let activeNavService = ActiveNavigationService(
+      databaseManager: db,
+      instrumentDampingService: dampingService
+    )
+    await activeNavService.start()
+    defer { activeNavService.stop() }
+
+    let activeRouteService = ActiveRouteService(
+      databaseManager: db,
+      routeService: routeService,
+      activeNavigationService: activeNavService,
+      instrumentDampingService: dampingService
+    )
+    await activeRouteService.start()
+    defer { activeRouteService.stop() }
+
+    try await activeRouteService.start(routeID: route.id, direction: .forward, startIndex: 1)
+    XCTAssertEqual(activeRouteService.resolved?.targetPosition, 2)
+    XCTAssertEqual(activeRouteService.resolved?.pointCount, 3)
+
+    let hud = VitalTelemetryHUD()
+      .environment(preferences)
+      .environment(dampingService)
+      .environment(activeNavService)
+      .environment(activeRouteService)
 
     let host = UIHostingController(rootView: hud)
     host.view.layoutIfNeeded()

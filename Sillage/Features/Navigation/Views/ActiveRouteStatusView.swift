@@ -10,47 +10,18 @@
 
 import SwiftUI
 
-/// Compact chart overlay for the route being sailed: "WP 3/7" badge with the target name (opens the route screen),
-/// and the banner raised when a waypoint is passed or the route is finished.
+/// Transient chart banner raised when a route waypoint is passed or the route is completed.
+/// Ongoing waypoint progress (`n/N`) lives in the `WPT` telemetry HUD instrument instead of a permanent sub-HUD pill,
+/// keeping the chart ahead of the vessel clear.
 @MainActor
 struct ActiveRouteStatusView: View {
   @Environment(\.marineTheme) private var marineTheme
-  @Environment(ActiveRouteService.self) private var activeRouteService
   @Environment(ActiveRouteAlertViewModel.self) private var alerts
-  @Environment(PanelManagerViewModel.self) private var panelManager
 
   var body: some View {
-    VStack(spacing: MarineTheme.Spacing.small) {
-      if let banner = alerts.banner {
-        bannerView(banner)
-          .transition(.move(edge: .top).combined(with: .opacity))
-      }
-      if let resolved = activeRouteService.resolved {
-        badge(for: resolved)
-      }
+    if let banner = alerts.banner {
+      bannerView(banner)
     }
-    .animation(.easeInOut(duration: 0.25), value: alerts.banner)
-  }
-
-  private func badge(for resolved: ResolvedActiveRoute) -> some View {
-    Button {
-      panelManager.openRouteDetailPanel(routeID: resolved.route.id)
-    } label: {
-      HStack(spacing: MarineTheme.Spacing.small) {
-        Image(marineIcon: .route)
-        Text("WP \(resolved.targetPosition)/\(resolved.pointCount)")
-          .marineFont(.instrumentData)
-        Text(resolved.target.displayName(ordinal: resolved.targetPosition))
-          .marineFont(.body)
-          .lineLimit(1)
-      }
-      .padding(.horizontal, MarineTheme.Spacing.medium)
-      .frame(minHeight: marineTheme.minTouchTarget)
-      .background(.ultraThinMaterial, in: Capsule())
-    }
-    .buttonStyle(.plain)
-    .foregroundStyle(.primary)
-    .accessibilityLabel(Text("Route navigation, waypoint \(resolved.targetPosition) of \(resolved.pointCount)"))
   }
 
   private func bannerView(_ banner: ActiveRouteAlertViewModel.Banner) -> some View {

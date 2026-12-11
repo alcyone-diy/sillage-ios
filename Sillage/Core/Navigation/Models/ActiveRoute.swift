@@ -136,7 +136,7 @@ public struct ResolvedActiveRoute: Sendable, Equatable {
   /// Points in travel order.
   public let travelPoints: [RoutePoint]
 
-  /// 1-based position of the target, for the "WP 3/7" badge.
+  /// 1-based position of the target waypoint in travel order.
   public var targetPosition: Int { progress.targetIndex + 1 }
   public var pointCount: Int { travelPoints.count }
   public var isLastLeg: Bool { progress.targetIndex == travelPoints.count - 1 }
