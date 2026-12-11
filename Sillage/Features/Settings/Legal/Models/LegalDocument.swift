@@ -20,9 +20,6 @@ public enum LegalDocumentID: String, CaseIterable, Hashable, Sendable {
   case geoGarage
   case grdb
   case sqlCipher
-  case swiftClocks
-  case swiftConcurrencyExtras
-  case xctestDynamicOverlay
 }
 
 struct LegalDocument: Identifiable, Sendable {
@@ -46,15 +43,14 @@ struct LegalDocument: Identifiable, Sendable {
     self.fileExtension = fileExtension
   }
 
+  // Only third-party libraries and data sources shipped in the Release application target belong here.
+  // Test-only dependencies linked exclusively to SillageTests (e.g. swift-clocks) are excluded.
   static let thirdPartyDocumentIDs: [LegalDocumentID] = [
     .mapLibre,
     .openSeaMap,
     .geoGarage,
     .grdb,
     .sqlCipher,
-    .swiftClocks,
-    .swiftConcurrencyExtras,
-    .xctestDynamicOverlay,
   ]
 
   static func document(for id: LegalDocumentID) -> LegalDocument {
@@ -105,27 +101,6 @@ struct LegalDocument: Identifiable, Sendable {
         id: .sqlCipher,
         title: "SQLCipher (BSD 3-Clause License)",
         filename: "License_SQLCipher",
-        fileExtension: "txt"
-      )
-    case .swiftClocks:
-      LegalDocument(
-        id: .swiftClocks,
-        title: "swift-clocks",
-        filename: "License_swift-clocks",
-        fileExtension: "txt"
-      )
-    case .swiftConcurrencyExtras:
-      LegalDocument(
-        id: .swiftConcurrencyExtras,
-        title: "swift-concurrency-extras",
-        filename: "License_swift-concurrency-extras",
-        fileExtension: "txt"
-      )
-    case .xctestDynamicOverlay:
-      LegalDocument(
-        id: .xctestDynamicOverlay,
-        title: "xctest-dynamic-overlay",
-        filename: "License_xctest-dynamic-overlay",
         fileExtension: "txt"
       )
     }

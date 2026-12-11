@@ -25,6 +25,27 @@ final class LegalLicenseTests: XCTestCase {
   }
 
   @MainActor
+  func testLegalListViewModelExcludesTestOnlyDependencyLicenses() {
+    let viewModel = LegalListViewModel()
+    let testOnlyFilenames: Set<String> = [
+      "License_swift-clocks",
+      "License_swift-concurrency-extras",
+      "License_xctest-dynamic-overlay",
+    ]
+
+    for filename in testOnlyFilenames {
+      XCTAssertFalse(
+        viewModel.thirdPartyLicenseDocuments.contains { $0.filename == filename },
+        "Test-only dependency license \(filename) should not be exposed in Release UI"
+      )
+      XCTAssertNil(
+        Bundle.main.url(forResource: filename, withExtension: "txt"),
+        "Test-only dependency license \(filename).txt should not be bundled in Release app"
+      )
+    }
+  }
+
+  @MainActor
   func testLegalListViewModelIncludesSQLCipherBSD3ClauseLicense() async {
     let viewModel = LegalListViewModel()
 

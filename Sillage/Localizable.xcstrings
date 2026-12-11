@@ -1793,6 +1793,9 @@
     "South-West Bound" : {
 
     },
+    "SQLCipher (BSD 3-Clause License)" : {
+
+    },
     "Squall Imminent" : {
       "comment" : "Weather alarm"
     },
@@ -1880,12 +1883,6 @@
 
     },
     "Surface Area" : {
-
-    },
-    "swift-clocks" : {
-
-    },
-    "swift-concurrency-extras" : {
 
     },
     "Swinging Room & Depth" : {
@@ -2226,9 +2223,6 @@
 
     },
     "WPT" : {
-
-    },
-    "xctest-dynamic-overlay" : {
 
     },
     "XTE" : {
