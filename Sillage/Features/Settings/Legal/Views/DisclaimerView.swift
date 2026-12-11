@@ -13,7 +13,7 @@ import SwiftUI
 struct DisclaimerView: View {
   @Environment(PreferencesService.self) private var preferencesService
   @Environment(\.marineTheme) private var marineTheme
-  @ScaledMetric(relativeTo: .largeTitle) private var warningIconSize: CGFloat = 56
+  @ScaledMetric(relativeTo: .largeTitle) private var warningIconSize: CGFloat = MarineTheme.Metrics.heroIconSize
 
   var body: some View {
     ScrollView {

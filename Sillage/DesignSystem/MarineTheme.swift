@@ -120,6 +120,7 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     
     static let cornerRadius: CGFloat = 12.0
     static let borderWidth: CGFloat = 1.0
+    static let heroIconSize: CGFloat = 56.0
     static let paginationDotSize: CGFloat = 6.0
     static let shadowRadius: CGFloat = 4.0
     static let shadowOffset: CGFloat = 2.0
