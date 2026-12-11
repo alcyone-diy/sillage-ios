@@ -426,7 +426,496 @@ public final class DatabaseManager: Sendable {
       }
     }
 
+    // Reconciles pre-b10 TestFlight databases whose `grdb_migrations` already contained `"v1"` before
+    // `v1`..`v13` were squashed under identifier `"v1"` (causing GRDB to skip the squashed closure and
+    // prune `"v2"`..`"v13"` without creating or migrating tables introduced in `v2`..`v13`).
+    migrator.registerMigration("v17_reconcile_legacy_v1_schema") { db in
+      try Self.reconcileLegacyV1Schema(in: db)
+    }
+
     return migrator
+  }
+
+  nonisolated private static func reconcileLegacyV1Schema(in db: Database) throws {
+    // 0. Core Navigation Tables & Indexes (track_session, track_point, waypoint)
+    try reconcileCoreNavigationTables(in: db)
+
+    // 1. Barometric Reading (introduced in legacy v2)
+    if try !db.tableExists("barometric_reading") {
+      try db.create(table: "barometric_reading") { t in
+        t.autoIncrementedPrimaryKey("id")
+        t.column("timestamp_unix", .double).notNull()
+        t.column("pressure_hpa", .double).notNull()
+      }
+    }
+    try db.execute(sql: """
+      CREATE INDEX IF NOT EXISTS idx_barometric_reading_timestamp_unix
+      ON barometric_reading (timestamp_unix)
+    """)
+
+    // 2. Checklist Categories (introduced in legacy v9)
+    if try !db.tableExists("checklist_category") {
+      try db.create(table: "checklist_category") { t in
+        t.column("id", .text).primaryKey()
+        t.column("name", .text).notNull()
+        t.column("icon", .text)
+        t.column("sort_order", .integer).notNull().defaults(to: 0)
+        t.column("created_at", .datetime).notNull()
+        t.column("updated_at", .datetime).notNull()
+      }
+      // Seed directly instead of `seedDefaultCategoriesIfNeeded`: `v2_checklist_seeding_state` runs
+      // earlier and already records `default_categories` even when `checklist_category` was missing.
+      try ChecklistSeeder.seedDefaultCategories(in: db)
+      if try db.tableExists("checklist_seeding_state") {
+        try db.execute(
+          sql: "INSERT OR IGNORE INTO checklist_seeding_state (id, seeded_at) VALUES (?, ?)",
+          arguments: [ChecklistSeeder.defaultCategoriesSeedKey, Date()]
+        )
+      }
+    }
+    try db.execute(sql: """
+      CREATE INDEX IF NOT EXISTS idx_checklist_category_sort_order
+      ON checklist_category (sort_order)
+    """)
+
+    // 3. Checklist Templates & Items (introduced in legacy v3, normalized to `category_id` in legacy v9)
+    try reconcileLegacyChecklistTemplates(in: db)
+
+    // 4. Checklist Sessions & Items (introduced as `checklist_execution` in legacy v3, renamed in v4..v8)
+    try reconcileLegacyChecklistSessions(in: db)
+
+    // 5. GeoGarage Download (introduced in legacy v6, extended in v10 & v12..v13)
+    if try !db.tableExists("geogarage_download") {
+      try db.create(table: "geogarage_download") { t in
+        t.column("id", .text).primaryKey()
+        t.column("layer_id", .text).notNull()
+        t.column("layer_name", .text).notNull()
+        t.column("download_timestamp_unix", .double).notNull()
+        t.column("relative_path", .text).notNull()
+        t.column("md5", .text).notNull()
+        t.column("zoom_max", .integer).notNull()
+        t.column("bounds_wkt", .text).notNull()
+        t.column("custom_name", .text)
+        t.column("file_size_bytes", .integer)
+        t.column("requires_v3_compatibility", .boolean).notNull().defaults(to: false)
+
+        t.check(sql: "zoom_max >= 0")
+        t.check(sql: "file_size_bytes IS NULL OR file_size_bytes >= 0")
+      }
+    } else {
+      let downloadColumns = Set(try db.columns(in: "geogarage_download").map(\.name))
+      if !downloadColumns.contains("custom_name") {
+        try db.alter(table: "geogarage_download") { t in
+          t.add(column: "custom_name", .text)
+        }
+      }
+      if !downloadColumns.contains("requires_v3_compatibility") {
+        try db.alter(table: "geogarage_download") { t in
+          t.add(column: "requires_v3_compatibility", .boolean).notNull().defaults(to: false)
+        }
+      }
+    }
+    try db.execute(sql: """
+      CREATE INDEX IF NOT EXISTS idx_geogarage_download_layer_id
+      ON geogarage_download (layer_id)
+    """)
+    try db.execute(sql: """
+      CREATE INDEX IF NOT EXISTS idx_geogarage_download_layer_date
+      ON geogarage_download (layer_id, download_timestamp_unix DESC)
+    """)
+
+    // 6. GeoGarage Layer (introduced in legacy v11)
+    if try !db.tableExists("geogarage_layer") {
+      try db.create(table: "geogarage_layer") { t in
+        t.column("layer", .text).primaryKey()
+        t.column("brand_name", .text).notNull()
+        t.column("version_date", .text).notNull()
+        t.column("valid_until", .text).notNull()
+      }
+    }
+    try db.execute(sql: """
+      CREATE INDEX IF NOT EXISTS idx_geogarage_layer_brand_name
+      ON geogarage_layer (brand_name)
+    """)
+  }
+
+  nonisolated private static func reconcileLegacyChecklistTemplates(in db: Database) throws {
+    if try !db.tableExists("checklist_template") {
+      try db.create(table: "checklist_template") { t in
+        t.column("id", .text).primaryKey()
+        t.column("title", .text).notNull()
+        t.column("description", .text)
+        t.column("category_id", .text)
+          .notNull()
+          .references("checklist_category", column: "id", onDelete: .restrict)
+        t.column("sort_order", .integer).notNull().defaults(to: 0)
+        t.column("created_at", .datetime).notNull()
+        t.column("updated_at", .datetime).notNull()
+      }
+    } else {
+      let templateColumnInfos = try db.columns(in: "checklist_template")
+      let templateColumns = Set(templateColumnInfos.map(\.name))
+      let categoryIdIsNotNull = templateColumnInfos.first(where: { $0.name == "category_id" })?.isNotNull == true
+      let needsTemplateRebuild = !templateColumns.contains("category_id")
+        || !categoryIdIsNotNull
+        || templateColumns.contains("category")
+        || templateColumns.contains("is_system")
+
+      if needsTemplateRebuild {
+        let now = Date()
+
+        if templateColumns.contains("is_system"), try db.tableExists("checklist_seeding_state") {
+          let hadSystemTemplates = try Row.fetchOne(
+            db,
+            sql: "SELECT 1 FROM checklist_template WHERE is_system = 1 LIMIT 1"
+          ) != nil
+          if hadSystemTemplates {
+            try db.execute(
+              sql: "INSERT OR IGNORE INTO checklist_seeding_state (id, seeded_at) VALUES (?, ?)",
+              arguments: [ChecklistSeeder.defaultTemplatesSeedKey, now]
+            )
+          }
+        }
+
+        if templateColumns.contains("category") {
+          let customCategories = try String.fetchAll(
+            db,
+            sql: "SELECT DISTINCT category FROM checklist_template WHERE category IS NOT NULL AND category != ''"
+          )
+          for customCategory in customCategories {
+            try db.execute(
+              sql: """
+              INSERT OR IGNORE INTO checklist_category (id, name, icon, sort_order, created_at, updated_at)
+              VALUES (?, ?, NULL, 999, ?, ?)
+              """,
+              arguments: [customCategory, customCategory.capitalized, now, now]
+            )
+          }
+        }
+
+        let fallbackCategoryId: String
+        if let existingId = try String.fetchOne(
+          db,
+          sql: "SELECT id FROM checklist_category ORDER BY sort_order ASC, created_at ASC LIMIT 1"
+        ) {
+          fallbackCategoryId = existingId
+        } else {
+          fallbackCategoryId = "routine"
+          try db.execute(
+            sql: """
+            INSERT OR IGNORE INTO checklist_category (id, name, icon, sort_order, created_at, updated_at)
+            VALUES ('routine', 'Routine', 'checklist', 2, ?, ?)
+            """,
+            arguments: [now, now]
+          )
+        }
+
+        let tempTable = "checklist_template_reconciled"
+        if try db.tableExists(tempTable) {
+          try db.drop(table: tempTable)
+        }
+        try db.create(table: tempTable) { t in
+          t.column("id", .text).primaryKey()
+          t.column("title", .text).notNull()
+          t.column("description", .text)
+          t.column("category_id", .text)
+            .notNull()
+            .references("checklist_category", column: "id", onDelete: .restrict)
+          t.column("sort_order", .integer).notNull().defaults(to: 0)
+          t.column("created_at", .datetime).notNull()
+          t.column("updated_at", .datetime).notNull()
+        }
+
+        let candidateExpression: String
+        if templateColumns.contains("category_id") && templateColumns.contains("category") {
+          candidateExpression = "COALESCE(NULLIF(category_id, ''), NULLIF(category, ''))"
+        } else if templateColumns.contains("category_id") {
+          candidateExpression = "NULLIF(category_id, '')"
+        } else if templateColumns.contains("category") {
+          candidateExpression = "NULLIF(category, '')"
+        } else {
+          candidateExpression = "NULL"
+        }
+
+        try db.execute(
+          sql: """
+          INSERT INTO \(tempTable) (id, title, description, category_id, sort_order, created_at, updated_at)
+          SELECT
+            id,
+            title,
+            description,
+            CASE
+              WHEN (\(candidateExpression)) IN (SELECT id FROM checklist_category) THEN (\(candidateExpression))
+              ELSE ?
+            END,
+            sort_order,
+            created_at,
+            updated_at
+          FROM checklist_template
+          """,
+          arguments: [fallbackCategoryId]
+        )
+
+        try db.drop(table: "checklist_template")
+        try db.rename(table: tempTable, to: "checklist_template")
+      }
+    }
+
+    try db.execute(sql: """
+      CREATE INDEX IF NOT EXISTS idx_checklist_template_category_id
+      ON checklist_template (category_id)
+    """)
+    try db.execute(sql: """
+      CREATE INDEX IF NOT EXISTS idx_checklist_template_sort_order
+      ON checklist_template (sort_order)
+    """)
+
+    if try !db.tableExists("checklist_template_item") {
+      try db.create(table: "checklist_template_item") { t in
+        t.column("id", .text).primaryKey()
+        t.column("template_id", .text)
+          .notNull()
+          .references("checklist_template", column: "id", onDelete: .cascade)
+        t.column("sort_order", .integer).notNull()
+        t.column("title", .text).notNull()
+        t.column("detail", .text)
+      }
+    } else {
+      let itemColumns = Set(try db.columns(in: "checklist_template_item").map(\.name))
+      if itemColumns.contains("is_mandatory") {
+        try db.alter(table: "checklist_template_item") { t in
+          t.drop(column: "is_mandatory")
+        }
+      }
+    }
+    try db.execute(sql: """
+      CREATE INDEX IF NOT EXISTS idx_checklist_template_item_template_order
+      ON checklist_template_item (template_id, sort_order)
+    """)
+  }
+
+  nonisolated private static func reconcileLegacyChecklistSessions(in db: Database) throws {
+    if try !db.tableExists("checklist_session") {
+      try db.create(table: "checklist_session") { t in
+        t.column("id", .text).primaryKey()
+        t.column("template_id", .text)
+          .notNull()
+          .references("checklist_template", column: "id", onDelete: .cascade)
+        t.column("template_title_snapshot", .text).notNull()
+        t.column("status", .text).notNull()
+        t.column("started_at", .datetime).notNull()
+        t.column("completed_at", .datetime)
+        t.column("notes", .text)
+
+        t.check(sql: "status IN ('in_progress', 'completed', 'abandoned')")
+      }
+    }
+
+    // Create unique active-session index before importing legacy `checklist_execution` rows so
+    // `INSERT OR IGNORE` cleanly skips any duplicate `in_progress` row for the same template.
+    try db.execute(sql: """
+      CREATE INDEX IF NOT EXISTS idx_checklist_session_status
+      ON checklist_session (status)
+    """)
+    try db.execute(sql: """
+      CREATE INDEX IF NOT EXISTS idx_checklist_session_started_at
+      ON checklist_session (started_at)
+    """)
+    try db.execute(sql: """
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_active_session
+      ON checklist_session (template_id)
+      WHERE status = 'in_progress'
+    """)
+
+    if try db.tableExists("checklist_execution") {
+      try db.execute(sql: """
+        INSERT OR IGNORE INTO checklist_session
+        (id, template_id, template_title_snapshot, status, started_at, completed_at, notes)
+        SELECT id, template_id, template_title_snapshot, status, started_at, completed_at, notes
+        FROM checklist_execution
+        WHERE template_id IN (SELECT id FROM checklist_template)
+      """)
+    }
+
+    let hasSessionItemTable = try db.tableExists("checklist_session_item")
+    let hasLegacyExecutionItemTable = try db.tableExists("checklist_execution_item")
+
+    if !hasSessionItemTable && !hasLegacyExecutionItemTable {
+      try createCanonicalChecklistSessionItemTable(named: "checklist_session_item", in: db)
+    } else {
+      let sessionItemColumns: Set<String> = hasSessionItemTable
+        ? Set(try db.columns(in: "checklist_session_item").map(\.name))
+        : []
+      let referencesLegacyExecution: Bool = try {
+        guard hasSessionItemTable else { return false }
+        let rows = try Row.fetchAll(db, sql: "PRAGMA foreign_key_list('checklist_session_item')")
+        return rows.contains { ($0["table"] as? String) == "checklist_execution" }
+      }()
+
+      let needsSessionItemRebuild = !hasSessionItemTable
+        || referencesLegacyExecution
+        || hasLegacyExecutionItemTable
+        || !sessionItemColumns.contains("session_id")
+        || sessionItemColumns.contains("is_mandatory")
+
+      if needsSessionItemRebuild {
+        let tempItemTable = "checklist_session_item_reconciled"
+        if try db.tableExists(tempItemTable) {
+          try db.drop(table: tempItemTable)
+        }
+        try createCanonicalChecklistSessionItemTable(named: tempItemTable, in: db)
+
+        if hasSessionItemTable,
+           sessionItemColumns.contains("session_id") || sessionItemColumns.contains("execution_id") {
+          let fkColumn = sessionItemColumns.contains("session_id") ? "session_id" : "execution_id"
+          try db.execute(sql: """
+            INSERT OR IGNORE INTO \(tempItemTable)
+            (id, session_id, source_template_item_id, sort_order, title, detail, is_checked, checked_at, latitude_deg, longitude_deg)
+            SELECT id, \(fkColumn), source_template_item_id, sort_order, title, detail, is_checked, checked_at, latitude_deg, longitude_deg
+            FROM checklist_session_item
+            WHERE \(fkColumn) IN (SELECT id FROM checklist_session)
+          """)
+        }
+
+        if hasLegacyExecutionItemTable {
+          try db.execute(sql: """
+            INSERT OR IGNORE INTO \(tempItemTable)
+            (id, session_id, source_template_item_id, sort_order, title, detail, is_checked, checked_at, latitude_deg, longitude_deg)
+            SELECT id, execution_id, source_template_item_id, sort_order, title, detail, is_checked, checked_at, latitude_deg, longitude_deg
+            FROM checklist_execution_item
+            WHERE execution_id IN (SELECT id FROM checklist_session)
+          """)
+        }
+
+        if hasSessionItemTable {
+          try db.drop(table: "checklist_session_item")
+        }
+        try db.rename(table: tempItemTable, to: "checklist_session_item")
+      }
+    }
+
+    try db.execute(sql: """
+      CREATE INDEX IF NOT EXISTS idx_checklist_session_item_session_order
+      ON checklist_session_item (session_id, sort_order)
+    """)
+
+    if hasLegacyExecutionItemTable {
+      try db.drop(table: "checklist_execution_item")
+    }
+    if try db.tableExists("checklist_execution") {
+      try db.drop(table: "checklist_execution")
+    }
+  }
+
+  nonisolated private static func reconcileCoreNavigationTables(in db: Database) throws {
+    if try !db.tableExists("track_session") {
+      try db.create(table: "track_session") { t in
+        t.column("id", .text).primaryKey()
+        t.column("startTimestamp_unix", .double).notNull()
+        t.column("endTimestamp_unix", .double)
+        t.column("name", .text)
+        t.column("description", .text)
+        t.column("startLocation", .text)
+        t.column("endLocation", .text)
+        t.column("totalDuration_s", .double)
+        t.column("totalDistanceOverGround_m", .double)
+        t.column("southLatitude_deg", .double)
+        t.column("northLatitude_deg", .double)
+        t.column("westLongitude_deg", .double)
+        t.column("eastLongitude_deg", .double)
+        t.column("maxSpeedOverGround_mps", .double)
+        t.column("segmentCount", .integer).notNull()
+        t.column("totalPointCount", .integer).notNull()
+        t.column("color_hex", .text)
+
+        t.check(sql: "southLatitude_deg BETWEEN -90 AND 90")
+        t.check(sql: "northLatitude_deg BETWEEN -90 AND 90")
+        t.check(sql: "southLatitude_deg <= northLatitude_deg")
+        t.check(sql: "westLongitude_deg BETWEEN -180 AND 180")
+        t.check(sql: "eastLongitude_deg BETWEEN -180 AND 180")
+        t.check(sql: "totalDuration_s >= 0")
+        t.check(sql: "totalDistanceOverGround_m >= 0")
+        t.check(sql: "maxSpeedOverGround_mps >= 0")
+        t.check(sql: "segmentCount >= 0")
+        t.check(sql: "totalPointCount >= 0")
+      }
+    }
+    try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_track_session_startTimestamp ON track_session (startTimestamp_unix)")
+    try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_track_session_name ON track_session (name)")
+    try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_track_session_endTimestamp_unix ON track_session (endTimestamp_unix)")
+
+    if try !db.tableExists("track_point") {
+      try db.create(table: "track_point") { t in
+        t.autoIncrementedPrimaryKey("id")
+        t.column("sessionID", .text)
+          .notNull()
+          .references("track_session", column: "id", onDelete: .cascade)
+        t.column("segmentIndex", .integer).notNull()
+        t.column("timestamp_unix", .double).notNull()
+        t.column("latitude_deg", .double).notNull()
+        t.column("longitude_deg", .double).notNull()
+        t.column("horizontalAccuracy_m", .double).notNull()
+        t.column("speedOverGround_mps", .double)
+        t.column("courseOverGround_deg", .double)
+
+        t.check(sql: "latitude_deg BETWEEN -90 AND 90")
+        t.check(sql: "longitude_deg BETWEEN -180 AND 180")
+        t.check(sql: "horizontalAccuracy_m >= 0")
+        t.check(sql: "(courseOverGround_deg >= 0 AND courseOverGround_deg < 360) OR courseOverGround_deg IS NULL")
+        t.check(sql: "speedOverGround_mps >= 0 OR speedOverGround_mps IS NULL")
+      }
+    }
+    try db.execute(sql: """
+      CREATE INDEX IF NOT EXISTS idx_track_point_sessionId_timestamp_unix
+      ON track_point (sessionID, timestamp_unix)
+    """)
+    try db.execute(sql: """
+      CREATE INDEX IF NOT EXISTS idx_track_point_track_sessionId_segmentIndex_timestamp_unix
+      ON track_point (sessionID, segmentIndex, timestamp_unix)
+    """)
+
+    if try !db.tableExists("waypoint") {
+      try db.create(table: "waypoint") { t in
+        t.column("id", .text).primaryKey()
+        t.column("name", .text).notNull()
+        t.column("description", .text)
+        t.column("symbol", .text)
+        t.column("color_hex", .text)
+        t.column("isVisible", .boolean).notNull().defaults(to: true)
+        t.column("latitude_deg", .double).notNull()
+        t.column("longitude_deg", .double).notNull()
+        t.column("timestamp_unix", .double).notNull()
+
+        t.check(sql: "latitude_deg BETWEEN -90 AND 90")
+        t.check(sql: "longitude_deg BETWEEN -180 AND 180")
+      }
+    }
+    try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_waypoint_name ON waypoint (name)")
+    try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_waypoint_timestamp_unix ON waypoint (timestamp_unix)")
+  }
+
+  nonisolated private static func createCanonicalChecklistSessionItemTable(
+    named tableName: String,
+    in db: Database
+  ) throws {
+    try db.create(table: tableName) { t in
+      t.column("id", .text).primaryKey()
+      t.column("session_id", .text)
+        .notNull()
+        .references("checklist_session", column: "id", onDelete: .cascade)
+      t.column("source_template_item_id", .text)
+      t.column("sort_order", .integer).notNull()
+      t.column("title", .text).notNull()
+      t.column("detail", .text)
+      t.column("is_checked", .boolean).notNull().defaults(to: false)
+      t.column("checked_at", .datetime)
+      t.column("latitude_deg", .double)
+      t.column("longitude_deg", .double)
+
+      t.check(sql: "(latitude_deg IS NULL) = (longitude_deg IS NULL)")
+      t.check(sql: "latitude_deg IS NULL OR (latitude_deg BETWEEN -90 AND 90)")
+      t.check(sql: "longitude_deg IS NULL OR (longitude_deg BETWEEN -180 AND 180)")
+    }
   }
 }
 

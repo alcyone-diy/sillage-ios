@@ -488,6 +488,426 @@ final class DatabaseManagerTests: Sendable {
     }
   }
 
+  @Test("Earliest v1-only database stuck on 1.0b12/b14 reconciles missing tables and seeds checklists")
+  func testMigration_legacyV1OnlyDatabase_reconcilesAllMissingTablesAndSeedsChecklists() async throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("SillageLegacyV1_\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+    let dbURL = tempDir.appendingPathComponent("sillage.sqlite")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+
+    // 1. Build a disk database matching an early v1 install that already ran 1.0b14 migrations up to v16
+    // (where v2_checklist_seeding_state recorded `default_categories` even though `checklist_category` was missing).
+    do {
+      let seedQueue = try DatabaseQueue(path: dbURL.path)
+      try await seedQueue.write { db in
+        try db.execute(sql: "CREATE TABLE grdb_migrations (identifier TEXT NOT NULL PRIMARY KEY)")
+        for id in ["v1", "v2_checklist_seeding_state", "v14_active_navigation", "v15_route", "v16_active_route"] {
+          try db.execute(sql: "INSERT INTO grdb_migrations (identifier) VALUES (?)", arguments: [id])
+        }
+
+        try db.create(table: "track_session") { t in
+          t.column("id", .text).primaryKey()
+          t.column("startTimestamp_unix", .double).notNull()
+          t.column("endTimestamp_unix", .double)
+          t.column("name", .text)
+          t.column("description", .text)
+          t.column("startLocation", .text)
+          t.column("endLocation", .text)
+          t.column("totalDuration_s", .double)
+          t.column("totalDistanceOverGround_m", .double)
+          t.column("southLatitude_deg", .double)
+          t.column("northLatitude_deg", .double)
+          t.column("westLongitude_deg", .double)
+          t.column("eastLongitude_deg", .double)
+          t.column("maxSpeedOverGround_mps", .double)
+          t.column("segmentCount", .integer).notNull()
+          t.column("totalPointCount", .integer).notNull()
+          t.column("color_hex", .text)
+        }
+        try db.create(table: "track_point") { t in
+          t.autoIncrementedPrimaryKey("id")
+          t.column("sessionID", .text).notNull().references("track_session", column: "id", onDelete: .cascade)
+          t.column("segmentIndex", .integer).notNull()
+          t.column("timestamp_unix", .double).notNull()
+          t.column("latitude_deg", .double).notNull()
+          t.column("longitude_deg", .double).notNull()
+          t.column("horizontalAccuracy_m", .double).notNull()
+          t.column("speedOverGround_mps", .double)
+          t.column("courseOverGround_deg", .double)
+        }
+        try db.create(table: "waypoint") { t in
+          t.column("id", .text).primaryKey()
+          t.column("name", .text).notNull()
+          t.column("description", .text)
+          t.column("symbol", .text)
+          t.column("color_hex", .text)
+          t.column("isVisible", .boolean).notNull().defaults(to: true)
+          t.column("latitude_deg", .double).notNull()
+          t.column("longitude_deg", .double).notNull()
+          t.column("timestamp_unix", .double).notNull()
+        }
+        try db.create(table: "checklist_seeding_state") { t in
+          t.column("id", .text).primaryKey()
+          t.column("seeded_at", .datetime).notNull()
+        }
+        try db.execute(
+          sql: "INSERT INTO checklist_seeding_state (id, seeded_at) VALUES (?, ?)",
+          arguments: [ChecklistSeeder.defaultCategoriesSeedKey, Date()]
+        )
+        try WaypointRecord(
+          id: "wpt-legacy-1",
+          name: "Les Minimes",
+          latitude_deg: 46.14,
+          longitude_deg: -1.17,
+          timestamp: Date(timeIntervalSince1970: 1_700_000_000)
+        ).insert(db)
+      }
+    }
+
+    // 2. Boot production DatabaseManager + bootstrap checklist seeding (exact path that failed on 1.0b12)
+    let migratedManager = try DatabaseManager(url: dbURL)
+    let catalogService = await ChecklistCatalogService(databaseManager: migratedManager)
+    try await catalogService.seedDefaultTemplatesIfNeeded()
+
+    // 3. Verify full schema, seeded checklists, and preserved user data
+    try await migratedManager.reader.read { db in
+      #expect(try db.tableExists("barometric_reading"))
+      #expect(try db.tableExists("checklist_category"))
+      #expect(try db.tableExists("checklist_template"))
+      #expect(try db.tableExists("checklist_template_item"))
+      #expect(try db.tableExists("checklist_session"))
+      #expect(try db.tableExists("checklist_session_item"))
+      #expect(try db.tableExists("geogarage_download"))
+      #expect(try db.tableExists("geogarage_layer"))
+
+      let categoryCount = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM checklist_category")
+      #expect(categoryCount == 5)
+
+      let templateCount = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM checklist_template")
+      #expect(templateCount == 4)
+
+      let preservedWaypoint = try WaypointRecord.fetchOne(db, key: "wpt-legacy-1")
+      #expect(preservedWaypoint?.name == "Les Minimes")
+
+      let fkViolations = try Row.fetchAll(db, sql: "PRAGMA foreign_key_check")
+      #expect(fkViolations.isEmpty)
+    }
+  }
+
+  @Test("Pre-v9 database stuck at 1.0b12 migrates legacy checklist tables, executions, and GeoGarage columns")
+  func testMigration_preV9DatabaseStuckAt1_0b12_migratesLegacyChecklistsAndGeoGarage() async throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("SillagePreV9_\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+    let dbURL = tempDir.appendingPathComponent("sillage.sqlite")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+
+    // 1. Simulate a pre-v9 tester database after 1.0b12 pruned v2..v8 down to ["v1"] without running v9..v13
+    do {
+      let seedQueue = try DatabaseQueue(path: dbURL.path)
+      try await seedQueue.write { db in
+        try db.execute(sql: "CREATE TABLE grdb_migrations (identifier TEXT NOT NULL PRIMARY KEY)")
+        try db.execute(sql: "INSERT INTO grdb_migrations (identifier) VALUES ('v1')")
+
+        try db.create(table: "waypoint") { t in
+          t.column("id", .text).primaryKey()
+          t.column("name", .text).notNull()
+          t.column("description", .text)
+          t.column("symbol", .text)
+          t.column("color_hex", .text)
+          t.column("isVisible", .boolean).notNull().defaults(to: true)
+          t.column("latitude_deg", .double).notNull()
+          t.column("longitude_deg", .double).notNull()
+          t.column("timestamp_unix", .double).notNull()
+        }
+
+        // Legacy v3 checklist_template (category + is_system, no category_id, no checklist_category table)
+        try db.create(table: "checklist_template") { t in
+          t.column("id", .text).primaryKey()
+          t.column("title", .text).notNull()
+          t.column("description", .text)
+          t.column("category", .text).notNull()
+          t.column("is_system", .boolean).notNull().defaults(to: false)
+          t.column("sort_order", .integer).notNull().defaults(to: 0)
+          t.column("created_at", .datetime).notNull()
+          t.column("updated_at", .datetime).notNull()
+        }
+        try db.create(index: "idx_checklist_template_category", on: "checklist_template", columns: ["category"])
+
+        try db.create(table: "checklist_template_item") { t in
+          t.column("id", .text).primaryKey()
+          t.column("template_id", .text).notNull().references("checklist_template", column: "id", onDelete: .cascade)
+          t.column("sort_order", .integer).notNull()
+          t.column("title", .text).notNull()
+          t.column("detail", .text)
+          t.column("is_mandatory", .boolean).notNull().defaults(to: false)
+        }
+
+        // Legacy v3 checklist_execution & checklist_execution_item
+        try db.create(table: "checklist_execution") { t in
+          t.column("id", .text).primaryKey()
+          t.column("template_id", .text).notNull().references("checklist_template", column: "id", onDelete: .restrict)
+          t.column("template_title_snapshot", .text).notNull()
+          t.column("status", .text).notNull()
+          t.column("started_at", .datetime).notNull()
+          t.column("completed_at", .datetime)
+          t.column("notes", .text)
+        }
+        try db.create(table: "checklist_execution_item") { t in
+          t.column("id", .text).primaryKey()
+          t.column("execution_id", .text).notNull().references("checklist_execution", column: "id", onDelete: .cascade)
+          t.column("source_template_item_id", .text)
+          t.column("sort_order", .integer).notNull()
+          t.column("title", .text).notNull()
+          t.column("detail", .text)
+          t.column("is_mandatory", .boolean).notNull().defaults(to: false)
+          t.column("is_checked", .boolean).notNull().defaults(to: false)
+          t.column("checked_at", .datetime)
+          t.column("latitude_deg", .double)
+          t.column("longitude_deg", .double)
+        }
+
+        // Legacy v6 geogarage_download (missing custom_name and requires_v3_compatibility)
+        try db.create(table: "geogarage_download") { t in
+          t.column("id", .text).primaryKey()
+          t.column("layer_id", .text).notNull()
+          t.column("layer_name", .text).notNull()
+          t.column("download_timestamp_unix", .double).notNull()
+          t.column("relative_path", .text).notNull()
+          t.column("md5", .text).notNull()
+          t.column("zoom_max", .integer).notNull()
+          t.column("bounds_wkt", .text).notNull()
+          t.column("file_size_bytes", .integer)
+        }
+
+        try db.execute(
+          sql: """
+          INSERT INTO checklist_template (id, title, description, category, is_system, sort_order, created_at, updated_at)
+          VALUES ('tpl-custom-1', 'Rigging Check', 'Standing rigging', 'rigging_custom', 0, 0, ?, ?)
+          """,
+          arguments: [now, now]
+        )
+        try db.execute(
+          sql: """
+          INSERT INTO checklist_template_item (id, template_id, sort_order, title, detail, is_mandatory)
+          VALUES ('item-1', 'tpl-custom-1', 0, 'Check shrouds', 'Inspect split pins', 1)
+          """
+        )
+        try db.execute(
+          sql: """
+          INSERT INTO checklist_execution (id, template_id, template_title_snapshot, status, started_at)
+          VALUES ('exec-1', 'tpl-custom-1', 'Rigging Check', 'in_progress', ?)
+          """,
+          arguments: [now]
+        )
+        try db.execute(
+          sql: """
+          INSERT INTO checklist_execution_item (id, execution_id, source_template_item_id, sort_order, title, detail, is_mandatory, is_checked)
+          VALUES ('exec-item-1', 'exec-1', 'item-1', 0, 'Check shrouds', 'Inspect split pins', 1, 1)
+          """
+        )
+        try db.execute(
+          sql: """
+          INSERT INTO geogarage_download (id, layer_id, layer_name, download_timestamp_unix, relative_path, md5, zoom_max, bounds_wkt, file_size_bytes)
+          VALUES ('dl-1', 'shom', 'SHOM', 1700000000, 'Charts/shom.mbtiles', 'abc123', 14, 'POLYGON((0 0,1 0,1 1,0 1,0 0))', 1024)
+          """
+        )
+      }
+    }
+
+    // 2. Open production DatabaseManager (with PRAGMA foreign_keys = ON) and run bootstrap checklist seeding
+    let migratedManager = try DatabaseManager(url: dbURL)
+    let catalogService = await ChecklistCatalogService(databaseManager: migratedManager)
+    try await catalogService.seedDefaultTemplatesIfNeeded()
+
+    // 3. Verify complete reconciliation and foreign key integrity
+    try await migratedManager.reader.read { db in
+      #expect(try !db.tableExists("checklist_execution"))
+      #expect(try !db.tableExists("checklist_execution_item"))
+      #expect(try db.tableExists("checklist_category"))
+      #expect(try db.tableExists("geogarage_layer"))
+
+      let templateColumns = Set(try db.columns(in: "checklist_template").map(\.name))
+      #expect(templateColumns.contains("category_id"))
+      #expect(!templateColumns.contains("category"))
+      #expect(!templateColumns.contains("is_system"))
+
+      let itemColumns = Set(try db.columns(in: "checklist_template_item").map(\.name))
+      #expect(!itemColumns.contains("is_mandatory"))
+
+      let sessionItemColumns = Set(try db.columns(in: "checklist_session_item").map(\.name))
+      #expect(sessionItemColumns.contains("session_id"))
+      #expect(!sessionItemColumns.contains("execution_id"))
+      #expect(!sessionItemColumns.contains("is_mandatory"))
+
+      let migratedCategoryId = try String.fetchOne(
+        db,
+        sql: "SELECT category_id FROM checklist_template WHERE id = 'tpl-custom-1'"
+      )
+      #expect(migratedCategoryId == "rigging_custom")
+
+      let migratedSessionCount = try Int.fetchOne(
+        db,
+        sql: "SELECT COUNT(*) FROM checklist_session WHERE id = 'exec-1' AND status = 'in_progress'"
+      )
+      #expect(migratedSessionCount == 1)
+
+      let migratedSessionItemChecked = try Bool.fetchOne(
+        db,
+        sql: "SELECT is_checked FROM checklist_session_item WHERE id = 'exec-item-1' AND session_id = 'exec-1'"
+      )
+      #expect(migratedSessionItemChecked == true)
+
+      let requiresV3 = try Bool.fetchOne(
+        db,
+        sql: "SELECT requires_v3_compatibility FROM geogarage_download WHERE id = 'dl-1'"
+      )
+      #expect(requiresV3 == false)
+
+      let fkViolations = try Row.fetchAll(db, sql: "PRAGMA foreign_key_check")
+      #expect(fkViolations.isEmpty)
+    }
+
+    // 4. Verify ON DELETE RESTRICT is enforced on reconciled checklist_template.category_id
+    await #expect(throws: GRDB.DatabaseError.self) {
+      try await migratedManager.write { db in
+        try db.execute(sql: "DELETE FROM checklist_category WHERE id = 'rigging_custom'")
+      }
+    }
+  }
+
+  @Test("Healthy v16 database with intentionally deleted default category does not reinsert it on v17")
+  func testMigration_healthyV16DatabaseWithDeletedDefaultCategory_doesNotReinsertDeletedCategory() async throws {
+    let queue = try DatabaseQueue()
+    try DatabaseManager.migrator.migrate(queue, upTo: "v16_active_route")
+
+    try await queue.write { db in
+      try db.execute(sql: "DELETE FROM checklist_category WHERE id = 'wintering_maintenance'")
+    }
+
+    try DatabaseManager.migrator.migrate(queue)
+
+    try await queue.read { db in
+      let reinsertedCount = try Int.fetchOne(
+        db,
+        sql: "SELECT COUNT(*) FROM checklist_category WHERE id = 'wintering_maintenance'"
+      )
+      #expect(reinsertedCount == 0)
+    }
+  }
+
+  @Test("v8/v9 edge cases: preserves already-seeded templates without duplicating, deduplicates conflicting active executions, and enforces NOT NULL category_id")
+  func testMigration_v8AndV9EdgeCases_preservesTemplatesDeduplicatesActiveExecutionsAndEnforcesNotNull() async throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("SillageV8Edge_\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+    let dbURL = tempDir.appendingPathComponent("sillage.sqlite")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+
+    do {
+      let seedQueue = try DatabaseQueue(path: dbURL.path)
+      try await seedQueue.write { db in
+        try db.execute(sql: "CREATE TABLE grdb_migrations (identifier TEXT NOT NULL PRIMARY KEY)")
+        for v in 1...8 {
+          try db.execute(sql: "INSERT INTO grdb_migrations (identifier) VALUES (?)", arguments: ["v\(v)"])
+        }
+
+        // Simulate v9 nullable category_id column OR v8 database with already-seeded `default_templates`
+        try db.create(table: "checklist_seeding_state") { t in
+          t.column("id", .text).primaryKey()
+          t.column("seeded_at", .datetime).notNull()
+        }
+        try db.execute(
+          sql: "INSERT INTO checklist_seeding_state (id, seeded_at) VALUES (?, ?)",
+          arguments: [ChecklistSeeder.defaultTemplatesSeedKey, now]
+        )
+
+        try db.create(table: "checklist_template") { t in
+          t.column("id", .text).primaryKey()
+          t.column("title", .text).notNull()
+          t.column("description", .text)
+          t.column("category", .text).notNull()
+          t.column("sort_order", .integer).notNull().defaults(to: 0)
+          t.column("created_at", .datetime).notNull()
+          t.column("updated_at", .datetime).notNull()
+        }
+        try db.execute(
+          sql: """
+          INSERT INTO checklist_template (id, title, description, category, sort_order, created_at, updated_at)
+          VALUES ('tpl-seeded-1', 'My Edited Pre-Departure', 'Custom edits', 'routine', 0, ?, ?)
+          """,
+          arguments: [now, now]
+        )
+
+        // Both `checklist_session` (without unique index yet) and leftover `checklist_execution` have an
+        // `in_progress` row for `tpl-seeded-1` with different IDs.
+        try db.create(table: "checklist_session") { t in
+          t.column("id", .text).primaryKey()
+          t.column("template_id", .text).notNull().references("checklist_template", column: "id", onDelete: .cascade)
+          t.column("template_title_snapshot", .text).notNull()
+          t.column("status", .text).notNull()
+          t.column("started_at", .datetime).notNull()
+          t.column("completed_at", .datetime)
+          t.column("notes", .text)
+        }
+        try db.create(table: "checklist_execution") { t in
+          t.column("id", .text).primaryKey()
+          t.column("template_id", .text).notNull().references("checklist_template", column: "id", onDelete: .restrict)
+          t.column("template_title_snapshot", .text).notNull()
+          t.column("status", .text).notNull()
+          t.column("started_at", .datetime).notNull()
+          t.column("completed_at", .datetime)
+          t.column("notes", .text)
+        }
+        try db.execute(
+          sql: "INSERT INTO checklist_session (id, template_id, template_title_snapshot, status, started_at) VALUES ('sess-newer', 'tpl-seeded-1', 'My Edited Pre-Departure', 'in_progress', ?)",
+          arguments: [now]
+        )
+        try db.execute(
+          sql: "INSERT INTO checklist_execution (id, template_id, template_title_snapshot, status, started_at) VALUES ('exec-older', 'tpl-seeded-1', 'My Edited Pre-Departure', 'in_progress', ?)",
+          arguments: [now]
+        )
+      }
+    }
+
+    let migratedManager = try DatabaseManager(url: dbURL)
+    let catalogService = await ChecklistCatalogService(databaseManager: migratedManager)
+    try await catalogService.seedDefaultTemplatesIfNeeded()
+
+    try await migratedManager.reader.read { db in
+      // 1. Existing template was preserved and built-in templates were NOT duplicated (still 1 template)
+      let templateCount = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM checklist_template")
+      #expect(templateCount == 1)
+
+      // 2. category_id column is strictly NOT NULL
+      let categoryIdColumn = try db.columns(in: "checklist_template").first { $0.name == "category_id" }
+      #expect(categoryIdColumn?.isNotNull == true)
+
+      // 3. Newer active session survived and conflicting legacy active execution was safely skipped
+      let activeSessionIds = try String.fetchAll(
+        db,
+        sql: "SELECT id FROM checklist_session WHERE template_id = 'tpl-seeded-1' AND status = 'in_progress'"
+      )
+      #expect(activeSessionIds == ["sess-newer"])
+
+      // 4. All 9 core v1 tables exist and pass foreign key check
+      for table in [
+        "track_session", "track_point", "waypoint", "barometric_reading",
+        "checklist_category", "checklist_template", "checklist_template_item",
+        "checklist_session", "checklist_session_item", "geogarage_download", "geogarage_layer"
+      ] {
+        #expect(try db.tableExists(table), "Expected table \(table) to exist")
+      }
+      let fkViolations = try Row.fetchAll(db, sql: "PRAGMA foreign_key_check")
+      #expect(fkViolations.isEmpty)
+    }
+  }
+
   @Test("active_navigation enforces singleton id = 1, coordinate bounds, and ON DELETE CASCADE with waypoint")
   func testActiveNavigationConstraintsAndCascadeDelete() async throws {
     let waypointRecord = WaypointRecord(
