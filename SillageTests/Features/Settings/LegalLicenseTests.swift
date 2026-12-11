@@ -24,6 +24,24 @@ final class LegalLicenseTests: XCTestCase {
     XCTAssertNil(solarDoc, "Removed Solar SPM dependency license should not be present")
   }
 
+  @MainActor
+  func testLegalListViewModelIncludesSQLCipherBSD3ClauseLicense() async {
+    let viewModel = LegalListViewModel()
+
+    guard let sqlCipherDoc = viewModel.thirdPartyLicenseDocuments.first(where: { $0.id == .sqlCipher }) else {
+      XCTFail("SQLCipher must be exposed in third-party licenses")
+      return
+    }
+
+    let detailVM = LegalDetailViewModel(document: sqlCipherDoc)
+    await detailVM.loadContent()
+    if case .loaded(let text) = detailVM.state {
+      XCTAssertTrue(text.contains("ZETETIC LLC"), "SQLCipher license must reproduce Zetetic LLC copyright notice")
+    } else {
+      XCTFail("Expected SQLCipher license text to load from main bundle")
+    }
+  }
+
   func testAllLegalDocumentIDsResolveToMatchingDocuments() {
     for documentID in LegalDocumentID.allCases {
       let document = LegalDocument.document(for: documentID)

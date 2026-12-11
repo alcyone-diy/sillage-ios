@@ -19,6 +19,7 @@ public enum LegalDocumentID: String, CaseIterable, Hashable, Sendable {
   case openSeaMap
   case geoGarage
   case grdb
+  case sqlCipher
   case swiftClocks
   case swiftConcurrencyExtras
   case xctestDynamicOverlay
@@ -50,6 +51,7 @@ struct LegalDocument: Identifiable, Sendable {
     .openSeaMap,
     .geoGarage,
     .grdb,
+    .sqlCipher,
     .swiftClocks,
     .swiftConcurrencyExtras,
     .xctestDynamicOverlay,
@@ -96,6 +98,13 @@ struct LegalDocument: Identifiable, Sendable {
         id: .grdb,
         title: "GRDB",
         filename: "License_GRDB",
+        fileExtension: "txt"
+      )
+    case .sqlCipher:
+      LegalDocument(
+        id: .sqlCipher,
+        title: "SQLCipher (BSD 3-Clause License)",
+        filename: "License_SQLCipher",
         fileExtension: "txt"
       )
     case .swiftClocks:
