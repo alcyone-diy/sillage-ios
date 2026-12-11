@@ -53,13 +53,16 @@ struct LegalDocument: Identifiable, Sendable {
     .sqlCipher,
   ]
 
+  static let navigationWarningTitle: LocalizedStringResource = "Maritime Navigation Warning"
+  static let navigationWarningText: LocalizedStringResource = "WARNING: \(AppConstants.appName) is an electronic navigational aid designed for situational awareness only. It must not be used as the primary means of navigation. This application does not replace official government charts, official notices to mariners, or prudent seamanship. The captain of the vessel assumes all responsibility and liability for the safety of the ship and its crew. Never rely on a single source of information and always maintain a proper visual lookout."
+
   static func document(for id: LegalDocumentID) -> LegalDocument {
     switch id {
     case .navigationWarning:
       LegalDocument(
         id: .navigationWarning,
-        title: "Maritime Navigation Warning",
-        content: String(localized: "WARNING: \(AppConstants.appName) is an electronic navigational aid designed for situational awareness only. It must not be used as the primary means of navigation. This application does not replace official government charts, official notices to mariners, or prudent seamanship. The captain of the vessel assumes all responsibility and liability for the safety of the ship and its crew. Never rely on a single source of information and always maintain a proper visual lookout.")
+        title: navigationWarningTitle,
+        content: String(localized: navigationWarningText)
       )
     case .sillageLicense:
       LegalDocument(

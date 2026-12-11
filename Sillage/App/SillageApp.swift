@@ -110,16 +110,13 @@ struct MainAppView: View {
     Group {
       if hasAcceptedDisclaimer {
         ContentView()
-          .environment(\.marineTheme, appViewModel.marineTheme)
-          .onOpenURL { url in
-            appViewModel.handleIncomingURL(url)
-          }
       } else {
         DisclaimerView()
-          .onOpenURL { url in
-            appViewModel.handleIncomingURL(url)
-          }
       }
+    }
+    .environment(\.marineTheme, appViewModel.marineTheme)
+    .onOpenURL { url in
+      appViewModel.handleIncomingURL(url)
     }
   }
 }

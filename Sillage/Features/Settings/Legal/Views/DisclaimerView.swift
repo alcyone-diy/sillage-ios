@@ -12,53 +12,62 @@ import SwiftUI
 
 struct DisclaimerView: View {
   @Environment(PreferencesService.self) private var preferencesService
-  private let maritimeNavigationWarning: LocalizedStringResource = "WARNING: Alcyone Sillage is an electronic navigational aid designed for situational awareness only. It must not be used as the primary means of navigation. This application does not replace official government charts, official notices to mariners, or prudent seamanship. The captain of the vessel assumes all responsibility and liability for the safety of the ship and its crew. Never rely on a single source of information and always maintain a proper visual lookout."
+  @Environment(\.marineTheme) private var marineTheme
+  @ScaledMetric(relativeTo: .largeTitle) private var warningIconSize: CGFloat = 56
 
   var body: some View {
-    VStack(spacing: 0) {
-      ScrollView {
-        VStack(spacing: 30) {
-          Image(marineIcon: .warningFill)
-            .font(.system(size: 60))
-            .foregroundColor(.yellow)
-            .padding(.top, 40)
+    ScrollView {
+      VStack(spacing: MarineTheme.Spacing.large) {
+        Image(marineIcon: .warningFill)
+          .resizable()
+          .scaledToFit()
+          .frame(width: warningIconSize, height: warningIconSize)
+          .foregroundStyle(marineTheme.colors.warning)
+          .padding(.top, MarineTheme.Spacing.extraLarge)
+          .accessibilityHidden(true)
 
-          Text("Maritime Navigation Warning")
-            .font(.largeTitle.bold())
-            .multilineTextAlignment(.center)
-            .foregroundColor(.primary)
+        Text(LegalDocument.navigationWarningTitle)
+          .marineFont(.largeTitle)
+          .fontWeight(.bold)
+          .multilineTextAlignment(.center)
+          .foregroundStyle(marineTheme.colors.textPrimary)
 
-          Text(maritimeNavigationWarning)
-            .font(.body)
-            .fontWeight(.medium)
-            .multilineTextAlignment(.leading)
-            .foregroundColor(.primary)
-            .padding()
-            .background(Color.secondary.opacity(0.1))
-            .cornerRadius(12)
-        }
-        .padding()
+        Text(LegalDocument.navigationWarningText)
+          .marineFont(.body)
+          .multilineTextAlignment(.leading)
+          .foregroundStyle(marineTheme.colors.textPrimary)
+          .padding(MarineTheme.Spacing.medium)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .background(
+            marineTheme.colors.surfaceBackground,
+            in: RoundedRectangle(cornerRadius: MarineTheme.Metrics.cornerRadius, style: .continuous)
+          )
+          .overlay(
+            RoundedRectangle(cornerRadius: MarineTheme.Metrics.cornerRadius, style: .continuous)
+              .stroke(marineTheme.colors.border, lineWidth: MarineTheme.Metrics.borderWidth)
+          )
       }
-
-      Spacer(minLength: 0)
-
-      // Bottom Action Area
-      VStack {
-        Button(action: {
-          preferencesService.hasAcceptedDisclaimer = true
-        }) {
-          Text("I Accept")
-            .font(.title2.bold())
-            .foregroundColor(.white)
-            .frame(maxWidth: .infinity)
-            .frame(minHeight: 60)
-            .background(Color.blue)
-            .cornerRadius(12)
-        }
-        .padding()
+      .padding(MarineTheme.Spacing.medium)
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(marineTheme.colors.panelBackground.ignoresSafeArea())
+    .marineBottomActionBar {
+      Button("I Accept") {
+        preferencesService.hasAcceptedDisclaimer = true
       }
-      .background(Color(uiColor: .systemBackground))
-      .shadow(color: Color.black.opacity(0.1), radius: 5, y: -5)
+      .buttonStyle(MarineButtonStyle(.primary))
     }
   }
+}
+
+#Preview("Standard") {
+  DisclaimerView()
+    .environment(PreferencesService())
+    .environment(\.marineTheme, .standard)
+}
+
+#Preview("Glove Mode") {
+  DisclaimerView()
+    .environment(PreferencesService())
+    .environment(\.marineTheme, .gloveMode)
 }
