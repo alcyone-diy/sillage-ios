@@ -231,7 +231,13 @@ struct ContentView: View {
                     .background(Material.thickMaterial)
                     // Use 33% of screen width for the side drawer
                     .containerRelativeFrame(.horizontal, count: 3, span: 1, spacing: 0)
-                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20))
+                    // Why a mask and not `clipShape`: on the iPhone Duo inner screen the drawer's NavigationStack
+                    // draws its back and toolbar buttons in the trailing safe area (under the clock). `clipShape`
+                    // stops at the frame and hides them; this shape reaches the screen edge.
+                    .mask {
+                      UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20)
+                        .ignoresSafeArea(.all, edges: [.top, .bottom, .trailing])
+                    }
                     .ignoresSafeArea(.all, edges: [.top, .bottom, .trailing])
             }
             .transition(.move(edge: .trailing))
