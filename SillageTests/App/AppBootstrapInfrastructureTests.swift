@@ -40,10 +40,12 @@ struct AppBootstrapInfrastructureTests {
     var isDir: ObjCBool = false
     #expect(fm.fileExists(atPath: chartsURL.path, isDirectory: &isDir))
     #expect(isDir.boolValue == true)
+    #expect(try chartsURL.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
 
     // Calling a second time is idempotent.
     try AppBootstrapInfrastructure.prepareChartsDirectory(in: rootDir, fileManager: fm)
     #expect(fm.fileExists(atPath: chartsURL.path))
+    #expect(try chartsURL.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
 
     let readmeURL = rootDir.appendingPathComponent("\(AppConstants.appName)_ReadMe.txt")
     AppBootstrapInfrastructure.writeReadMeIfMissing(at: readmeURL, fileManager: fm)
@@ -96,5 +98,36 @@ struct AppBootstrapInfrastructureTests {
     let countAfterSecond = config.protocolClasses?.filter { $0 == TileProxyURLProtocol.self }.count
     #expect(countAfterSecond == 1)
     #expect(config.protocolClasses?.first == TileProxyURLProtocol.self)
+  }
+
+  @Test("setupFileSystem prepares backup-excluded Charts and GeoGarage folders and migrates legacy GeoGarage charts")
+  func setupFileSystemExcludesChartDirectoriesAndMigratesLegacyGeoGarage() throws {
+    let fm = FileManager.default
+    let docsDir = try makeIsolatedDirectory()
+    let appSupportDir = try makeIsolatedDirectory()
+    let tempDir = try makeIsolatedDirectory()
+    defer {
+      try? fm.removeItem(at: docsDir)
+      try? fm.removeItem(at: appSupportDir)
+      try? fm.removeItem(at: tempDir)
+    }
+
+    let legacyGeoGarageDir = docsDir.appendingPathComponent("GeoGarage", isDirectory: true)
+    try fm.createDirectory(at: legacyGeoGarageDir, withIntermediateDirectories: true)
+    try Data("chart".utf8).write(to: legacyGeoGarageDir.appendingPathComponent("shom_legacy.mbtiles"))
+
+    try AppBootstrapInfrastructure.setupFileSystem(
+      documentsDirectory: docsDir,
+      applicationSupportDirectory: appSupportDir,
+      temporaryDirectory: tempDir,
+      fileManager: fm
+    )
+
+    let chartsURL = docsDir.appendingPathComponent("Charts", isDirectory: true)
+    let geoGarageURL = appSupportDir.appendingPathComponent("GeoGarage", isDirectory: true)
+    #expect(try chartsURL.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+    #expect(try geoGarageURL.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+    #expect(fm.fileExists(atPath: geoGarageURL.appendingPathComponent("shom_legacy.mbtiles").path) == true)
+    #expect(fm.fileExists(atPath: legacyGeoGarageDir.path) == false)
   }
 }

@@ -116,9 +116,14 @@ final class GeoGarageChartDownloaderTests: XCTestCase {
     XCTAssertEqual(record.layerID, "shom")
     XCTAssertEqual(record.md5, expectedMD5)
 
-    // 2. Verify file moved to destination
+    // 2. Verify file moved to destination and directory is excluded from iCloud backup
     let destinationFile = tempDirURL.appendingPathComponent("shom_\(packageUUID.uuidString.lowercased()).mbtiles")
     XCTAssertTrue(FileManager.default.fileExists(atPath: destinationFile.path))
+    XCTAssertEqual(
+      try tempDirURL.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup,
+      true,
+      "GeoGarage chart destination directory must be excluded from iCloud backup"
+    )
 
     // 3. Verify server package was deleted
     XCTAssertEqual(mockPackageService.deletedPackageIDs, [packageUUID])

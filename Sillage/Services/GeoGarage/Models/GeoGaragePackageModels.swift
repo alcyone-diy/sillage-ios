@@ -220,22 +220,12 @@ nonisolated struct OfflineChartDownload: Identifiable, Equatable, Sendable {
 
   // MARK: Helpers
 
-  /// Resolves the relative path into an absolute file URL within the app Documents directory.
-  /// Dynamically reconstructs the absolute URL based on the current sandbox Documents container
+  /// Resolves the relative path into an absolute file URL within `Library/Application Support/`,
+  /// falling back to `Documents/` for legacy downloads that have not yet been migrated.
+  /// Dynamically reconstructs the absolute URL based on the current sandbox container
   /// to ensure persistence survives iOS sandbox container UUID rotations across app updates.
   func resolvedFileURL() -> URL? {
-    guard let documentsURL = FileManager.default.urls(
-      for: .documentDirectory,
-      in: .userDomainMask
-    ).first else { return nil }
-
-    let cleanRelative: String
-    if relativePath.hasPrefix("/") {
-      cleanRelative = (relativePath as NSString).lastPathComponent
-    } else {
-      cleanRelative = relativePath
-    }
-    return documentsURL.appendingPathComponent(cleanRelative)
+    ChartStorageLocations.resolveGeoGarageFileURL(relativePath: relativePath)
   }
 
   /// Geographic bounding box parsed from WKT polygon for map camera framing.

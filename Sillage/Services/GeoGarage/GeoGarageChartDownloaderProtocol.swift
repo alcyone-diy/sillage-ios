@@ -13,7 +13,8 @@ import Foundation
 /// Protocol defining the chart download, streaming MD5 validation, and local storage lifecycle.
 protocol GeoGarageChartDownloaderProtocol: Sendable {
   /// Downloads a generated package archive using background URLSession, validates its MD5 checksum in streaming mode,
-  /// moves it into `Documents/GeoGarage/`, deletes the server package, and records the download in the repository.
+  /// moves it into `Library/Application Support/GeoGarage/` (excluded from iCloud backup), deletes the server package,
+  /// and records the download in the repository.
   func download(
     packageID: UUID,
     downloadURL: URL,

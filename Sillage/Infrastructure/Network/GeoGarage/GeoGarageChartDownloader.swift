@@ -226,28 +226,32 @@ final class GeoGarageChartDownloader: NSObject, GeoGarageChartDownloaderProtocol
     try await StreamingMD5Validator.validateMD5(for: stagedTempLocation, expectedMD5: expectedMD5)
     Logger.caas.info("MD5 checksum successfully verified for package \(packageID.uuidString, privacy: .public)")
 
-    // 2. Prepare Destination in Documents/GeoGarage/
+    // 2. Prepare Destination in Library/Application Support/GeoGarage/ (excluded from iCloud backup)
     let destinationDirectory: URL
     if let customDir = chartsDirectoryURL {
       destinationDirectory = customDir
-    } else if let documentsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
-      destinationDirectory = documentsURL.appendingPathComponent("GeoGarage", isDirectory: true)
-    } else {
-      throw CaasError.fileSystemError(underlying: "Documents directory is inaccessible.")
-    }
-
-    if !FileManager.default.fileExists(atPath: destinationDirectory.path) {
+      if !FileManager.default.fileExists(atPath: destinationDirectory.path) {
+        do {
+          try FileManager.default.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
+        } catch {
+          throw CaasError.fileSystemError(underlying: "Unable to create GeoGarage directory: \(error.localizedDescription)")
+        }
+      }
+      ChartStorageLocations.excludeFromBackup(destinationDirectory)
+    } else if let appSupportURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
       do {
-        try FileManager.default.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
+        destinationDirectory = try ChartStorageLocations.prepareGeoGarageDirectory(in: appSupportURL)
       } catch {
         throw CaasError.fileSystemError(underlying: "Unable to create GeoGarage directory: \(error.localizedDescription)")
       }
+    } else {
+      throw CaasError.fileSystemError(underlying: "Application Support directory is inaccessible.")
     }
 
     let recordID = localID ?? packageID
     let fileName = "\(layerID)_\(recordID.uuidString.lowercased()).mbtiles"
     let destinationFileURL = destinationDirectory.appendingPathComponent(fileName)
-    let relativePath = "GeoGarage/\(fileName)"
+    let relativePath = "\(ChartStorageLocations.geoGarageFolderName)/\(fileName)"
 
     // Remove existing file at destination if present (e.g. retry)
     if FileManager.default.fileExists(atPath: destinationFileURL.path) {

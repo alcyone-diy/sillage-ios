@@ -15,10 +15,13 @@ import OSLog
 /// Stateless low-level filesystem and network-protocol bootstrap helpers invoked by `AppEnvironment`.
 enum AppBootstrapInfrastructure {
 
-  /// Ensures the `Charts/` folder exists in `documentsDirectory`, schedules background creation
-  /// of the user `ReadMe` file if absent, and schedules background cleanup of temporary GPX exports.
+  /// Ensures the `Charts/` and `GeoGarage/` folders exist and are excluded from iCloud backup,
+  /// migrates any legacy `Documents/GeoGarage/` archives into `Application Support/GeoGarage/`,
+  /// schedules background creation of the user `ReadMe` file if absent, and schedules background
+  /// cleanup of temporary GPX exports.
   nonisolated static func setupFileSystem(
     documentsDirectory: URL? = nil,
+    applicationSupportDirectory: URL? = nil,
     temporaryDirectory: URL? = nil,
     fileManager: FileManager = .default
   ) throws {
@@ -31,6 +34,18 @@ enum AppBootstrapInfrastructure {
     }
 
     try prepareChartsDirectory(in: docsURL, fileManager: fileManager)
+
+    if let appSupportURL = applicationSupportDirectory
+      ?? fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+      try prepareGeoGarageDirectory(in: appSupportURL, fileManager: fileManager)
+      ChartStorageLocations.migrateLegacyGeoGarageChartsIfNeeded(
+        fromDocuments: docsURL,
+        toApplicationSupport: appSupportURL,
+        fileManager: fileManager
+      )
+    } else {
+      Logger.storage.error("❌ Application Support directory not found during filesystem bootstrap.")
+    }
 
     let readmeURL = docsURL.appendingPathComponent("\(AppConstants.appName)_ReadMe.txt")
     if !fileManager.fileExists(atPath: readmeURL.path) {
@@ -47,15 +62,22 @@ enum AppBootstrapInfrastructure {
     Logger.storage.debug("⚓️ FileSystem ready: \(docsURL.path)")
   }
 
-  /// Creates `<documentsDirectory>/Charts` synchronously if it does not already exist.
+  /// Creates `<documentsDirectory>/Charts` synchronously if it does not already exist
+  /// and excludes it from iCloud backups.
   nonisolated static func prepareChartsDirectory(
     in documentsDirectory: URL,
     fileManager: FileManager = .default
   ) throws {
-    let chartsURL = documentsDirectory.appendingPathComponent("Charts", isDirectory: true)
-    if !fileManager.fileExists(atPath: chartsURL.path) {
-      try fileManager.createDirectory(at: chartsURL, withIntermediateDirectories: true)
-    }
+    try ChartStorageLocations.prepareChartsDirectory(in: documentsDirectory, fileManager: fileManager)
+  }
+
+  /// Creates `<applicationSupportDirectory>/GeoGarage` synchronously if it does not already exist
+  /// and excludes it from iCloud backups.
+  nonisolated static func prepareGeoGarageDirectory(
+    in applicationSupportDirectory: URL,
+    fileManager: FileManager = .default
+  ) throws {
+    try ChartStorageLocations.prepareGeoGarageDirectory(in: applicationSupportDirectory, fileManager: fileManager)
   }
 
   /// Writes the default `Charts` ReadMe file synchronously if it does not already exist.

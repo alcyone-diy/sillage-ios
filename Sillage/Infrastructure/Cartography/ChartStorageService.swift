@@ -37,8 +37,7 @@ public actor ChartStorageService: ChartStorageServiceProtocol {
     guard let documentsDirectory = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first else {
       throw ChartStorageError.documentsDirectoryNotFound
     }
-    let chartsDirectory = documentsDirectory.appendingPathComponent("Charts")
-    try fileManager.createDirectory(at: chartsDirectory, withIntermediateDirectories: true, attributes: nil)
+    let chartsDirectory = try ChartStorageLocations.prepareChartsDirectory(in: documentsDirectory, fileManager: fileManager)
     return (documentsDirectory, chartsDirectory)
   }
 
@@ -153,10 +152,8 @@ public actor ChartStorageService: ChartStorageServiceProtocol {
         return
       }
       
-      let chartsDirectory = documentsDirectory.appendingPathComponent("Charts")
-      
-      // Ensure the directory exists before observing it.
-      try? FileManager.default.createDirectory(at: chartsDirectory, withIntermediateDirectories: true, attributes: nil)
+      let chartsDirectory = (try? ChartStorageLocations.prepareChartsDirectory(in: documentsDirectory))
+        ?? documentsDirectory.appendingPathComponent(ChartStorageLocations.chartsFolderName, isDirectory: true)
       
       // Open a read-only file descriptor to monitor directory events.
       let fileDescriptor = open(chartsDirectory.path, O_EVTONLY)

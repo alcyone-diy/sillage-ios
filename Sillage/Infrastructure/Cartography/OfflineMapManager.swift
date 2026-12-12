@@ -475,8 +475,14 @@ public final class OfflineMapManager: OfflineMapManagerProtocol, @unchecked Send
       return
     }
 
-    let chartsDirectory = documentsURL.appendingPathComponent("Charts")
-    try? fileManager.createDirectory(at: chartsDirectory, withIntermediateDirectories: true)
+    let chartsDirectory: URL
+    do {
+      chartsDirectory = try ChartStorageLocations.prepareChartsDirectory(in: documentsURL, fileManager: fileManager)
+    } catch {
+      Logger.offline.error("Failed to prepare Charts directory: \(error.localizedDescription, privacy: .public)")
+      self.downloadError = OfflineMapManagerError.unknown
+      return
+    }
 
     let sanitizedName = regionName
       .components(separatedBy: CharacterSet.alphanumerics.inverted)
