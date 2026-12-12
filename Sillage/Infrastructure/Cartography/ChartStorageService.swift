@@ -211,7 +211,7 @@ public actor ChartStorageService: ChartStorageServiceProtocol {
     let fileManager = FileManager.default
     if let documentsDirectory = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first {
       let chartURL = documentsDirectory
-        .appendingPathComponent("Charts")
+        .appendingPathComponent(ChartStorageLocations.chartsFolderName)
         .appendingPathComponent(fileName)
         .appendingPathExtension("mbtiles")
 

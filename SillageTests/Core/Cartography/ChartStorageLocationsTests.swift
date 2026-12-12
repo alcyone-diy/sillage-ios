@@ -167,4 +167,24 @@ struct ChartStorageLocationsTests {
     )
     #expect(primaryResolved == primaryFile)
   }
+
+  @Test("resolveGeoGarageFileURL normalizes legacy absolute paths under the GeoGarage subfolder")
+  func resolveGeoGarageFileURLNormalizesAbsolutePath() throws {
+    let fm = FileManager.default
+    let docsDir = try makeIsolatedDirectory()
+    let appSupportDir = try makeIsolatedDirectory()
+    defer {
+      try? fm.removeItem(at: docsDir)
+      try? fm.removeItem(at: appSupportDir)
+    }
+
+    let legacyAbsolutePath = "/var/mobile/Containers/Data/Application/OLD-UUID/Documents/GeoGarage/shom_abs.mbtiles"
+    let resolved = ChartStorageLocations.resolveGeoGarageFileURL(
+      relativePath: legacyAbsolutePath,
+      applicationSupportDirectory: appSupportDir,
+      documentsDirectory: docsDir,
+      fileManager: fm
+    )
+    #expect(resolved == appSupportDir.appendingPathComponent("GeoGarage/shom_abs.mbtiles"))
+  }
 }

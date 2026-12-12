@@ -50,6 +50,25 @@ public nonisolated enum ChartStorageLocations {
     return chartsURL
   }
 
+  /// Creates a directory with background-compatible file protection if needed and enforces
+  /// `isExcludedFromBackup = true`.
+  @discardableResult
+  public static func prepareProtectedExcludedDirectory(
+    at directoryURL: URL,
+    fileManager: FileManager = .default
+  ) throws -> URL {
+    if !fileManager.fileExists(atPath: directoryURL.path) {
+      // Allow background URLSession downloads to move completed `.mbtiles` packages here while locked.
+      try fileManager.createDirectory(
+        at: directoryURL,
+        withIntermediateDirectories: true,
+        attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
+      )
+    }
+    excludeFromBackup(directoryURL)
+    return directoryURL
+  }
+
   /// Creates `<applicationSupportDirectory>/GeoGarage` if needed with background-compatible file
   /// protection and enforces `isExcludedFromBackup = true`.
   @discardableResult
@@ -58,16 +77,7 @@ public nonisolated enum ChartStorageLocations {
     fileManager: FileManager = .default
   ) throws -> URL {
     let geoGarageURL = applicationSupportDirectory.appendingPathComponent(geoGarageFolderName, isDirectory: true)
-    if !fileManager.fileExists(atPath: geoGarageURL.path) {
-      // Allow background URLSession downloads to move completed `.mbtiles` packages here while locked.
-      try fileManager.createDirectory(
-        at: geoGarageURL,
-        withIntermediateDirectories: true,
-        attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
-      )
-    }
-    excludeFromBackup(geoGarageURL)
-    return geoGarageURL
+    return try prepareProtectedExcludedDirectory(at: geoGarageURL, fileManager: fileManager)
   }
 
   /// Best-effort migration moving legacy GeoGarage `.mbtiles` from `Documents/GeoGarage/` into
@@ -142,7 +152,8 @@ public nonisolated enum ChartStorageLocations {
   ) -> URL? {
     let cleanRelative: String
     if relativePath.hasPrefix("/") {
-      cleanRelative = (relativePath as NSString).lastPathComponent
+      let fileName = (relativePath as NSString).lastPathComponent
+      cleanRelative = "\(geoGarageFolderName)/\(fileName)"
     } else {
       cleanRelative = relativePath
     }

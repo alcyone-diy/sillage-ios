@@ -229,15 +229,11 @@ final class GeoGarageChartDownloader: NSObject, GeoGarageChartDownloaderProtocol
     // 2. Prepare Destination in Library/Application Support/GeoGarage/ (excluded from iCloud backup)
     let destinationDirectory: URL
     if let customDir = chartsDirectoryURL {
-      destinationDirectory = customDir
-      if !FileManager.default.fileExists(atPath: destinationDirectory.path) {
-        do {
-          try FileManager.default.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
-        } catch {
-          throw CaasError.fileSystemError(underlying: "Unable to create GeoGarage directory: \(error.localizedDescription)")
-        }
+      do {
+        destinationDirectory = try ChartStorageLocations.prepareProtectedExcludedDirectory(at: customDir)
+      } catch {
+        throw CaasError.fileSystemError(underlying: "Unable to create GeoGarage directory: \(error.localizedDescription)")
       }
-      ChartStorageLocations.excludeFromBackup(destinationDirectory)
     } else if let appSupportURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
       do {
         destinationDirectory = try ChartStorageLocations.prepareGeoGarageDirectory(in: appSupportURL)
