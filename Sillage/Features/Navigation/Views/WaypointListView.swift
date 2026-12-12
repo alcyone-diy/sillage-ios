@@ -31,6 +31,14 @@ struct WaypointListView: View {
     activeRouteService.activeRoute != nil || viewModel.goToWaypointID != nil
   }
   
+  private var screenActions: [MarineScreenAction] {
+    [
+      MarineScreenAction(role: .primary, title: "New Waypoint", icon: .add, isDisabled: isCreatingDraft) {
+        createDraft()
+      }
+    ]
+  }
+
   var body: some View {
     List {
       Section {
@@ -87,16 +95,7 @@ struct WaypointListView: View {
     .listStyle(.insetGrouped)
     .marineListBackground()
     .marineInlineTitle("Waypoints", icon: .waypoint)
-    .toolbar {
-      ToolbarItem(placement: .primaryAction) {
-        Button {
-          createDraft()
-        } label: {
-          Image(marineIcon: .add)
-        }
-        .disabled(isCreatingDraft)
-      }
-    }
+    .marineScreenActions(screenActions)
     .onDisappear {
       creationTask?.cancel()
     }

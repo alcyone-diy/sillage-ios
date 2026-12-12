@@ -91,6 +91,54 @@ public struct ChecklistTemplateDetailView: View {
     _viewModel = State(wrappedValue: viewModel)
   }
 
+  private var screenActions: [MarineScreenAction] {
+    if viewModel.isEditable {
+      return [
+        MarineScreenAction(
+          role: .cancel,
+          title: "Cancel",
+          icon: .close,
+          tint: marineTheme.colors.textSecondary,
+          isDisabled: viewModel.isSaving
+        ) {
+          if viewModel.isNew || startEditable {
+            dismiss()
+          } else {
+            withAnimation {
+              editMode = .inactive
+              viewModel.revert()
+            }
+          }
+        },
+        MarineScreenAction(
+          role: .confirm,
+          title: "Save",
+          icon: .save,
+          isDisabled: viewModel.isSaving
+            || (!viewModel.isNew && viewModel.template == nil)
+            || viewModel.categoryId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        ) {
+          save()
+        }
+      ]
+    }
+    guard viewModel.template != nil else { return [] }
+    return [
+      MarineScreenAction(
+        role: .primary,
+        title: "Edit",
+        icon: .edit,
+        accessibilityTitle: "Edit Checklist",
+        showsTitleInToolbar: true,
+        tint: marineTheme.colors.accent
+      ) {
+        withAnimation {
+          viewModel.isEditable = true
+        }
+      }
+    ]
+  }
+
   public var body: some View {
     VStack(spacing: 0) {
       ScrollViewReader { proxy in
@@ -115,10 +163,9 @@ public struct ChecklistTemplateDetailView: View {
           }
         }
       }
-
-      if !viewModel.isEditable && viewModel.template != nil {
-        bottomActionBar
-      }
+    }
+    .marineScreenActions(screenActions, isBarPresented: !viewModel.isEditable && viewModel.template != nil) {
+      startButton
     }
     .interactiveDismissDisabled(viewModel.isSaving)
     .environment(\.defaultMinListRowHeight, marineTheme.minTouchTarget)
@@ -129,75 +176,6 @@ public struct ChecklistTemplateDetailView: View {
     )
     .navigationBarTitleDisplayMode(.inline)
     .navigationBarBackButtonHidden(viewModel.isEditable)
-    .toolbar {
-      if viewModel.isEditable {
-        ToolbarItem(placement: .cancellationAction) {
-          Button {
-            if viewModel.isNew || startEditable {
-              dismiss()
-            } else {
-              withAnimation {
-                editMode = .inactive
-                viewModel.revert()
-              }
-            }
-          } label: {
-            Image(marineIcon: .close)
-              .foregroundStyle(marineTheme.colors.textSecondary)
-              .padding(8)
-              .contentShape(Rectangle())
-          }
-          .disabled(viewModel.isSaving)
-          .accessibilityLabel(String(localized: "Cancel"))
-        }
-
-        ToolbarItem(placement: .confirmationAction) {
-          Button {
-            guard viewModel.isValid else {
-              viewModel.alertTitle = String(localized: "Incomplete Checklist")
-              viewModel.errorMessage = viewModel.validationErrorMessage
-              return
-            }
-
-            Task {
-              let wasNew = viewModel.isNew
-              if let saved = await viewModel.save() {
-                onTemplateSaved?(saved)
-                editMode = .inactive
-                if wasNew || startEditable {
-                  dismiss()
-                }
-              }
-            }
-          } label: {
-            Image(marineIcon: .save)
-              .padding(8)
-              .contentShape(Rectangle())
-          }
-          .disabled(
-            viewModel.isSaving
-              || (!viewModel.isNew && viewModel.template == nil)
-              || viewModel.categoryId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-          )
-          .accessibilityLabel(String(localized: "Save"))
-        }
-      } else {
-        if viewModel.template != nil {
-          ToolbarItem(placement: .primaryAction) {
-            Button {
-              withAnimation {
-                viewModel.isEditable = true
-              }
-            } label: {
-              Text("Edit")
-                .marineFont(.body)
-                .foregroundStyle(marineTheme.colors.accent)
-            }
-            .accessibilityLabel(String(localized: "Edit Checklist"))
-          }
-        }
-      }
-    }
     .task(id: templateId) {
       await viewModel.startObserving()
     }
@@ -227,6 +205,25 @@ public struct ChecklistTemplateDetailView: View {
       Button("OK", role: .cancel) { }
     } message: { message in
       Text(message)
+    }
+  }
+
+  private func save() {
+    guard viewModel.isValid else {
+      viewModel.alertTitle = String(localized: "Incomplete Checklist")
+      viewModel.errorMessage = viewModel.validationErrorMessage
+      return
+    }
+
+    Task {
+      let wasNew = viewModel.isNew
+      if let saved = await viewModel.save() {
+        onTemplateSaved?(saved)
+        editMode = .inactive
+        if wasNew || startEditable {
+          dismiss()
+        }
+      }
     }
   }
 
@@ -333,25 +330,20 @@ public struct ChecklistTemplateDetailView: View {
     }
   }
 
-  @ViewBuilder
-  private var bottomActionBar: some View {
-    VStack(spacing: MarineTheme.Spacing.small) {
-      Button {
-        Task {
-          if let sessionId = await viewModel.startOrResumeSession() {
-            onOpenSession(ChecklistSessionPayload(id: sessionId, snapshot: viewModel.activeSession))
-          }
-        }
-      } label: {
-        HStack(spacing: MarineTheme.Spacing.small) {
-          Image(systemName: viewModel.hasActiveSession ? "play.circle.fill" : "play.fill")
-          Text(viewModel.hasActiveSession ? "Continue Checklist" : "Start Checklist")
+  private var startButton: some View {
+    Button {
+      Task {
+        if let sessionId = await viewModel.startOrResumeSession() {
+          onOpenSession(ChecklistSessionPayload(id: sessionId, snapshot: viewModel.activeSession))
         }
       }
-      .buttonStyle(MarineButtonStyle(.primary))
+    } label: {
+      HStack(spacing: MarineTheme.Spacing.small) {
+        Image(systemName: viewModel.hasActiveSession ? "play.circle.fill" : "play.fill")
+        Text(viewModel.hasActiveSession ? "Continue Checklist" : "Start Checklist")
+      }
     }
-    .padding(MarineTheme.Spacing.medium)
-    .background(marineTheme.colors.surfaceBackground)
+    .buttonStyle(MarineButtonStyle(.primary))
   }
 
   // MARK: - Sections (Edit Mode)

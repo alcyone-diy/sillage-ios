@@ -32,6 +32,14 @@ public struct ChecklistTemplateListView: View {
     _viewModel = State(wrappedValue: viewModel)
   }
 
+  private var screenActions: [MarineScreenAction] {
+    [
+      MarineScreenAction(role: .primary, title: "New Checklist", icon: .add, tint: marineTheme.colors.accent) {
+        panelManager?.commandPath.append(.checklistTemplateDetail(ChecklistTemplateDetailPayload(templateId: nil, startEditable: true)))
+      }
+    ]
+  }
+
   public var body: some View {
     List {
       if viewModel.isLoading && viewModel.templates.isEmpty {
@@ -125,17 +133,7 @@ public struct ChecklistTemplateListView: View {
     .environment(\.defaultMinListRowHeight, marineTheme.minTouchTarget)
     .navigationTitle("Checklists")
     .navigationBarTitleDisplayMode(.inline)
-    .toolbar {
-      ToolbarItem(placement: .primaryAction) {
-        Button {
-          panelManager?.commandPath.append(.checklistTemplateDetail(ChecklistTemplateDetailPayload(templateId: nil, startEditable: true)))
-        } label: {
-          Image(marineIcon: .add)
-            .foregroundStyle(marineTheme.colors.accent)
-        }
-        .accessibilityLabel(String(localized: "New Checklist"))
-      }
-    }
+    .marineScreenActions(screenActions)
     .task {
       await viewModel.loadTemplates()
     }

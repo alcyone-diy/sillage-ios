@@ -51,6 +51,30 @@ struct TrackDetailView: View {
     self.onViewRequested = onViewRequested
   }
   
+  private var screenActions: [MarineScreenAction] {
+    guard viewModel.isEditing else {
+      return [
+        MarineScreenAction(
+          role: .primary,
+          title: "Edit",
+          icon: .edit,
+          showsTitleInToolbar: true,
+          isDisabled: viewModel.isExporting
+        ) {
+          viewModel.isEditing = true
+        }
+      ]
+    }
+    return [
+      MarineScreenAction(role: .cancel, title: "Cancel", icon: .close) {
+        viewModel.cancelEditing()
+      },
+      MarineScreenAction(role: .confirm, title: "Save", icon: .save, isDisabled: viewModel.isSaving) {
+        save()
+      }
+    ]
+  }
+
   var body: some View {
     List {
       MarineIdentitySection(
@@ -132,7 +156,7 @@ struct TrackDetailView: View {
       }
     }
     .marineDetailList()
-    .marineBottomActionBar(isPresented: !viewModel.isEditing) {
+    .marineScreenActions(screenActions, isBarPresented: !viewModel.isEditing) {
       Button(action: {
         viewModel.startExport()
       }) {
@@ -180,42 +204,6 @@ struct TrackDetailView: View {
     )
     .navigationBarTitleDisplayMode(.inline)
     .navigationBarBackButtonHidden(viewModel.isEditing || viewModel.isExporting)
-    .toolbar {
-      if viewModel.isEditing {
-        ToolbarItem(placement: .navigationBarLeading) {
-          Button {
-            viewModel.cancelEditing()
-          } label: {
-            Image(marineIcon: .close)
-          }
-          .accessibilityLabel(String(localized: "Cancel"))
-        }
-        
-        ToolbarItem(placement: .navigationBarTrailing) {
-          Button {
-            Task {
-              do {
-                try await viewModel.saveChanges()
-              } catch {
-                errorMessage = String(localized: "Failed to save changes. Please try again.")
-              }
-            }
-          } label: {
-            Image(marineIcon: .save)
-          }
-          .fontWeight(.semibold)
-          .disabled(viewModel.isSaving)
-          .accessibilityLabel(String(localized: "Save"))
-        }
-      } else {
-        ToolbarItem(placement: .navigationBarTrailing) {
-          Button("Edit") {
-            viewModel.isEditing = true
-          }
-          .disabled(viewModel.isExporting)
-        }
-      }
-    }
     .task {
       await viewModel.load()
     }
@@ -238,6 +226,17 @@ struct TrackDetailView: View {
     }
   }
   
+  private func save() {
+    let viewModel = self.viewModel
+    Task {
+      do {
+        try await viewModel.saveChanges()
+      } catch {
+        errorMessage = String(localized: "Failed to save changes. Please try again.")
+      }
+    }
+  }
+
   // MARK: - Chart
 
   private var isDisplayedOnChart: Bool {

@@ -40,6 +40,24 @@ struct OfflineChartDetailView: View {
     _viewModel = State(wrappedValue: viewModel)
   }
 
+  private var screenActions: [MarineScreenAction] {
+    guard viewModel.isEditing else {
+      return [
+        MarineScreenAction(role: .primary, title: "Edit", icon: .edit, showsTitleInToolbar: true) {
+          viewModel.startEditing()
+        }
+      ]
+    }
+    return [
+      MarineScreenAction(role: .cancel, title: "Cancel", icon: .close) {
+        viewModel.cancelEditing()
+      },
+      MarineScreenAction(role: .confirm, title: "Save", icon: .save, isDisabled: viewModel.isSaveDisabled) {
+        performSave()
+      }
+    ]
+  }
+
   var body: some View {
     VStack(spacing: 0) {
       List {
@@ -292,38 +310,7 @@ struct OfflineChartDetailView: View {
     )
     .navigationBarTitleDisplayMode(.inline)
     .navigationBarBackButtonHidden(viewModel.isEditing)
-    .toolbar {
-      if viewModel.isEditing {
-        ToolbarItem(placement: .cancellationAction) {
-          Button {
-            viewModel.cancelEditing()
-          } label: {
-            Image(marineIcon: .close)
-              .padding(8)
-              .contentShape(Rectangle())
-          }
-          .accessibilityLabel(String(localized: "Cancel"))
-        }
-
-        ToolbarItem(placement: .confirmationAction) {
-          Button {
-            performSave()
-          } label: {
-            Image(marineIcon: .save)
-              .padding(8)
-              .contentShape(Rectangle())
-          }
-          .disabled(viewModel.isSaveDisabled)
-          .accessibilityLabel(String(localized: "Save"))
-        }
-      } else {
-        ToolbarItem(placement: .primaryAction) {
-          Button("Edit") {
-            viewModel.startEditing()
-          }
-        }
-      }
-    }
+    .marineScreenActions(screenActions)
     .alert("Error", isPresented: Binding(
       get: { viewModel.errorMessage != nil },
       set: { if !$0 { viewModel.errorMessage = nil } }

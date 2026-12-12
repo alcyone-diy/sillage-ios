@@ -35,6 +35,15 @@ struct OfflineRegionsManagerView: View {
     offlineSelectionViewModel.isSelectionModeActive || !geoGarageSessionService.isOfflineAreaEnabled
   }
 
+  private var screenActions: [MarineScreenAction] {
+    [
+      MarineScreenAction(role: .primary, title: "New Offline Chart", icon: .add, isDisabled: isOfflineAreaDisabled) {
+        offlineSelectionViewModel.startNewSelection()
+        panelManagerViewModel.closePanel()
+      }
+    ]
+  }
+
   var body: some View {
     Group {
       if allChartItems.isEmpty {
@@ -102,17 +111,7 @@ struct OfflineRegionsManagerView: View {
     }
     .marineListBackground()
     .marineInlineTitle("Offline Charts", icon: .offlineChart)
-    .toolbar {
-      ToolbarItem(placement: .primaryAction) {
-        Button {
-          offlineSelectionViewModel.startNewSelection()
-          panelManagerViewModel.closePanel()
-        } label: {
-          Image(systemName: "plus")
-        }
-        .disabled(isOfflineAreaDisabled)
-      }
-    }
+    .marineScreenActions(screenActions)
     .alert(
       "Delete Offline Chart?",
       isPresented: Binding(

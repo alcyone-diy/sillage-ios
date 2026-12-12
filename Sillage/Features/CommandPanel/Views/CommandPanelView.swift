@@ -30,6 +30,17 @@ struct CommandPanelView: View {
 
   @State private var permissionGateType: PermissionGateType? = nil
 
+  private var screenActions: [MarineScreenAction] {
+    // Only the root closes the panel: pushed screens have the system back button.
+    guard viewModel.commandPath.isEmpty else { return [] }
+    let panelViewModel = viewModel
+    return [
+      MarineScreenAction(role: .close, title: "Close", icon: .close) {
+        panelViewModel.closePanel()
+      }
+    ]
+  }
+
   var body: some View {
     @Bindable var bindableViewModel = viewModel
 
@@ -66,15 +77,7 @@ struct CommandPanelView: View {
       } message: { error in
         Text(error.errorDescription ?? "")
       }
-      .toolbar {
-        if bindableViewModel.commandPath.isEmpty {
-          ToolbarItem(placement: .navigationBarTrailing) {
-            MarineCloseButton {
-              bindableViewModel.closePanel()
-            }
-          }
-        }
-      }
+      .marineScreenActions(screenActions)
       .sheet(item: $permissionGateType) { gateType in
         PermissionGateView(type: gateType)
           .presentationDetents([.medium, .large])

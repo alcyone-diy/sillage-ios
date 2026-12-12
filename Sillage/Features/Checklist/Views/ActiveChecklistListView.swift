@@ -71,6 +71,14 @@ public struct ActiveChecklistListView: View {
     self.sessionService = sessionService
   }
 
+  private var screenActions: [MarineScreenAction] {
+    [
+      MarineScreenAction(role: .close, title: "Close", icon: .close) {
+        viewModel.dismiss()
+      }
+    ]
+  }
+
   public var body: some View {
     List {
       if !viewModel.inProgressSessions.isEmpty {
@@ -139,13 +147,7 @@ public struct ActiveChecklistListView: View {
     .environment(\.defaultMinListRowHeight, marineTheme.minTouchTarget)
     .navigationTitle(String(localized: "Checklist Activity"))
     .navigationBarTitleDisplayMode(.inline)
-    .toolbar {
-      ToolbarItem(placement: .navigationBarTrailing) {
-        MarineCloseButton {
-          viewModel.dismiss()
-        }
-      }
-    }
+    .marineScreenActions(screenActions)
     .alert(
       pendingAction?.alertTitle ?? "",
       isPresented: Binding(

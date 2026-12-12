@@ -23,6 +23,14 @@ struct RouteListView: View {
   @State private var showStopConfirmation = false
   @State private var showSailedDeleteAlert = false
 
+  private var screenActions: [MarineScreenAction] {
+    [
+      MarineScreenAction(role: .primary, title: "New Route", icon: .add) {
+        startRouteBuilding()
+      }
+    ]
+  }
+
   var body: some View {
     List {
       Section {
@@ -101,15 +109,7 @@ struct RouteListView: View {
     .listStyle(.insetGrouped)
     .marineListBackground()
     .marineInlineTitle("Routes", icon: .route)
-    .toolbar {
-      ToolbarItem(placement: .primaryAction) {
-        Button {
-          startRouteBuilding()
-        } label: {
-          Image(marineIcon: .add)
-        }
-      }
-    }
+    .marineScreenActions(screenActions)
     .environment(\.defaultMinListRowHeight, marineTheme.minTouchTarget)
     .alert(
       "Delete Route?",

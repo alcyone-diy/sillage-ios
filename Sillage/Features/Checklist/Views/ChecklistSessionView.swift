@@ -71,6 +71,22 @@ public struct ChecklistSessionView: View {
     _viewModel = State(wrappedValue: viewModel)
   }
 
+  private var screenActions: [MarineScreenAction] {
+    guard !viewModel.isCompleted, let templateId = viewModel.session?.templateId ?? viewModel.template?.id else { return [] }
+    return [
+      MarineScreenAction(
+        role: .primary,
+        title: "Edit",
+        icon: .edit,
+        accessibilityTitle: "Edit Checklist",
+        showsTitleInToolbar: true,
+        tint: marineTheme.colors.accent
+      ) {
+        onEditTemplate(templateId)
+      }
+    ]
+  }
+
   public var body: some View {
     List {
       if viewModel.isLoading && viewModel.session == nil {
@@ -85,20 +101,9 @@ public struct ChecklistSessionView: View {
     .environment(\.defaultMinListRowHeight, marineTheme.minTouchTarget)
     .navigationTitle(viewModel.title.isEmpty ? String(localized: "Checklist") : viewModel.title)
     .navigationBarTitleDisplayMode(.inline)
-    .toolbar {
-      if !viewModel.isCompleted, let templateId = viewModel.session?.templateId ?? viewModel.template?.id {
-        ToolbarItem(placement: .primaryAction) {
-          Button {
-            onEditTemplate(templateId)
-          } label: {
-            Text("Edit")
-              .marineFont(.body)
-              .foregroundStyle(marineTheme.colors.accent)
-          }
-          .accessibilityLabel(String(localized: "Edit Checklist"))
-        }
-      }
-    }
+    // Glove Mode: "Edit" goes to the end of the list (see `actionsFooter`), not to a pinned bottom bar, where a wet
+    // thumb would open the editor in the middle of a checklist.
+    .marineScreenActions(marineTheme.isGloveMode ? [] : screenActions)
     .task {
       await viewModel.load()
     }
@@ -298,6 +303,17 @@ public struct ChecklistSessionView: View {
           .buttonStyle(MarineButtonStyle(.destructive))
           .disabled(viewModel.isPerformingAction)
         }
+      }
+
+      if marineTheme.isGloveMode, let edit = screenActions.first {
+        Button(action: edit.perform) {
+          HStack(spacing: MarineTheme.Spacing.small) {
+            Image(marineIcon: edit.icon)
+            Text(edit.title)
+          }
+        }
+        .buttonStyle(MarineButtonStyle(.secondary))
+        .accessibilityLabel(Text(edit.accessibilityTitle ?? edit.title))
       }
     }
     .textCase(nil)

@@ -26,6 +26,18 @@ public struct ChecklistCategoryListView: View {
     _viewModel = State(wrappedValue: viewModel)
   }
 
+  private var screenActions: [MarineScreenAction] {
+    [
+      MarineScreenAction(role: .primary, title: "New Category", icon: .add, tint: marineTheme.colors.accent) {
+        panelManager?.commandPath.append(
+          .checklistCategoryDetail(
+            ChecklistCategoryDetailPayload(categoryId: nil, startEditable: true)
+          )
+        )
+      }
+    ]
+  }
+
   public var body: some View {
     Group {
       if viewModel.isLoading && viewModel.categories.isEmpty {
@@ -128,21 +140,7 @@ public struct ChecklistCategoryListView: View {
     .marineListBackground()
     .navigationTitle("Checklist Categories")
     .navigationBarTitleDisplayMode(.inline)
-    .toolbar {
-      ToolbarItem(placement: .primaryAction) {
-        Button {
-          panelManager?.commandPath.append(
-            .checklistCategoryDetail(
-              ChecklistCategoryDetailPayload(categoryId: nil, startEditable: true)
-            )
-          )
-        } label: {
-          Image(marineIcon: .add)
-            .foregroundStyle(marineTheme.colors.accent)
-        }
-        .accessibilityLabel(String(localized: "New Category"))
-      }
-    }
+    .marineScreenActions(screenActions)
     .task {
       await viewModel.loadCategories()
     }

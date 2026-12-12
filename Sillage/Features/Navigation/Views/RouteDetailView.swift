@@ -39,6 +39,26 @@ struct RouteDetailView: View {
   /// Owned here (not by an `EditButton`) so "Done" can also commit the name.
   @State private var editMode: EditMode = .inactive
 
+  private var screenActions: [MarineScreenAction] {
+    // Edit unlocks the points (reorder handles, delete controls) and the name. Their changes are applied
+    // immediately, so there is deliberately no Cancel: "Done" only closes the edit mode.
+    [
+      MarineScreenAction(
+        role: .primary,
+        title: editMode.isEditing ? "Done" : "Edit",
+        icon: editMode.isEditing ? .save : .edit,
+        showsTitleInToolbar: true
+      ) {
+        if editMode.isEditing {
+          viewModel.commitName()
+        }
+        withAnimation {
+          editMode = editMode.isEditing ? .inactive : .active
+        }
+      }
+    ]
+  }
+
   var body: some View {
     Group {
       if let route = viewModel.route {
@@ -113,22 +133,8 @@ struct RouteDetailView: View {
     }
     .marineDetailList()
     .environment(\.editMode, $editMode)
-    .marineBottomActionBar(isPresented: !editMode.isEditing) {
+    .marineScreenActions(screenActions, isBarPresented: !editMode.isEditing) {
       RouteNavigationPrimaryAction(route: route)
-    }
-    .toolbar {
-      // Edit unlocks the points (reorder handles, delete controls) and the name. Their changes are applied
-      // immediately, so there is deliberately no Cancel: "Done" only closes the edit mode.
-      ToolbarItem(placement: .primaryAction) {
-        Button(editMode.isEditing ? "Done" : "Edit") {
-          if editMode.isEditing {
-            viewModel.commitName()
-          }
-          withAnimation {
-            editMode = editMode.isEditing ? .inactive : .active
-          }
-        }
-      }
     }
   }
 

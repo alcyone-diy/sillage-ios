@@ -28,6 +28,33 @@ struct WaypointDetailView: View {
   @State private var showMoveConfirmation = false
   @State private var showActiveRouteBlock = false
   
+  private var screenActions: [MarineScreenAction] {
+    guard viewModel.isEditable else {
+      return [
+        MarineScreenAction(role: .primary, title: "Edit", icon: .edit, showsTitleInToolbar: true) {
+          withAnimation {
+            viewModel.isEditable = true
+          }
+        }
+      ]
+    }
+    return [
+      MarineScreenAction(role: .cancel, title: "Cancel", icon: .close) {
+        if viewModel.editingWaypointID == nil {
+          viewModel.cancelDraft()
+          dismiss()
+        } else {
+          withAnimation {
+            viewModel.revert()
+          }
+        }
+      },
+      MarineScreenAction(role: .confirm, title: "Save", icon: .save, isDisabled: !viewModel.isValid || viewModel.isSaving) {
+        requestSave()
+      }
+    ]
+  }
+
   var body: some View {
     List {
       MarineIdentitySection(
@@ -177,7 +204,7 @@ struct WaypointDetailView: View {
       }
     }
     .marineDetailList()
-    .marineBottomActionBar(isPresented: viewModel.editingWaypointID != nil && !viewModel.isEditable) {
+    .marineScreenActions(screenActions, isBarPresented: viewModel.editingWaypointID != nil && !viewModel.isEditable) {
       if let waypointID = viewModel.editingWaypointID {
         if viewModel.isGoTo {
           Button(action: {
@@ -242,46 +269,6 @@ struct WaypointDetailView: View {
     )
     .navigationBarTitleDisplayMode(.inline)
     .navigationBarBackButtonHidden(viewModel.isEditable)
-      .toolbar {
-        if viewModel.isEditable {
-          ToolbarItem(placement: .cancellationAction) {
-            Button {
-              if viewModel.editingWaypointID == nil {
-                viewModel.cancelDraft()
-                dismiss()
-              } else {
-                withAnimation {
-                  viewModel.revert()
-                }
-              }
-            } label: {
-              Image(marineIcon: .close)
-                .padding(MarineTheme.Spacing.small)
-                .contentShape(Rectangle())
-            }
-            .accessibilityLabel(String(localized: "Cancel"))
-          }
-          ToolbarItem(placement: .confirmationAction) {
-            Button {
-              requestSave()
-            } label: {
-              Image(marineIcon: .save)
-                .padding(MarineTheme.Spacing.small)
-                .contentShape(Rectangle())
-            }
-            .disabled(!viewModel.isValid || viewModel.isSaving)
-            .accessibilityLabel(String(localized: "Save"))
-          }
-        } else {
-          ToolbarItem(placement: .primaryAction) {
-            Button("Edit") {
-              withAnimation {
-                viewModel.isEditable = true
-              }
-            }
-          }
-        }
-      }
       .alert(
         "Error",
         isPresented: Binding(
