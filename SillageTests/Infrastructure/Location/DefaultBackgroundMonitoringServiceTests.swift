@@ -10,7 +10,6 @@
 
 import XCTest
 import CoreLocation
-import os
 @testable import Sillage
 
 @MainActor
@@ -72,7 +71,7 @@ final class DefaultBackgroundMonitoringServiceTests: XCTestCase {
     }
   }
 
-  func testStartMonitoring_requestsTokens() async throws {
+  func testStartMonitoring_requestsTokens() {
     let mockPositioning = MockPositioningService()
     let service = DefaultBackgroundMonitoringService(positioningService: mockPositioning)
 
@@ -87,21 +86,15 @@ final class DefaultBackgroundMonitoringServiceTests: XCTestCase {
     XCTAssertEqual(mockPositioning.requestLocationUpdatesCallCount, 1)
     XCTAssertNotNil(token)
 
-    // Invalidate
+    // Invalidate (must take effect synchronously on @MainActor)
     token.invalidate()
-
-    // Wait for the async task inside invalidateToken to finish
-    try await waitFor {
-      mockPositioning.lastBackgroundToken?.invalidateCallCount == 1 &&
-      mockPositioning.lastUpdateToken?.invalidateCallCount == 1
-    }
 
     // Assert Cleanup
     XCTAssertEqual(mockPositioning.lastBackgroundToken?.invalidateCallCount, 1)
     XCTAssertEqual(mockPositioning.lastUpdateToken?.invalidateCallCount, 1)
   }
 
-  func testUpdateDistanceFilter_replacesOwnerRequestAndIsReleasedOnInvalidate() async throws {
+  func testUpdateDistanceFilter_replacesOwnerRequestAndIsReleasedOnInvalidate() {
     let mockPositioning = MockPositioningService()
     let service = DefaultBackgroundMonitoringService(positioningService: mockPositioning)
 
@@ -117,10 +110,112 @@ final class DefaultBackgroundMonitoringServiceTests: XCTestCase {
     XCTAssertEqual(mockPositioning.requestBackgroundLocationCallCount, 1)
 
     token.invalidate()
-    try await waitFor { mockPositioning.requestedFilters["AnchorWatch"] == nil }
+    XCTAssertNil(mockPositioning.requestedFilters["AnchorWatch"])
 
     // An invalidated session must not re-request a filter.
     token.update(distanceFilter: .unfiltered)
+    XCTAssertNil(mockPositioning.requestedFilters["AnchorWatch"])
+  }
+
+  func testRapidInvalidateAndRestart_sameOwner_preservesNewSessionFilter() async {
+    let mockPositioning = MockPositioningService()
+    let service = DefaultBackgroundMonitoringService(positioningService: mockPositioning)
+
+    var firstToken: (any BackgroundMonitoringToken)? = service.startMonitoring(
+      ownerIdentifier: "AnchorWatch",
+      distanceFilter: .unfiltered
+    )
+    let firstBackgroundToken = mockPositioning.lastBackgroundToken
+    let firstUpdateToken = mockPositioning.lastUpdateToken
+
+    // Simulate immediate disarm followed by re-arm on the same MainActor turn.
+    firstToken?.invalidate()
+    firstToken = nil
+
+    let secondToken = service.startMonitoring(
+      ownerIdentifier: "AnchorWatch",
+      distanceFilter: .unfiltered
+    )
+    let secondBackgroundToken = mockPositioning.lastBackgroundToken
+    let secondUpdateToken = mockPositioning.lastUpdateToken
+
+    // Drain any deferred MainActor tasks that could have been queued by deinit.
+    await Task.yield()
+
+    XCTAssertEqual(firstBackgroundToken?.invalidateCallCount, 1)
+    XCTAssertEqual(firstUpdateToken?.invalidateCallCount, 1)
+    XCTAssertEqual(secondBackgroundToken?.invalidateCallCount, 0)
+    XCTAssertEqual(secondUpdateToken?.invalidateCallCount, 0)
+    XCTAssertEqual(mockPositioning.requestedFilters["AnchorWatch"], .unfiltered)
+
+    secondToken.invalidate()
+    XCTAssertNil(mockPositioning.requestedFilters["AnchorWatch"])
+  }
+
+  func testDeinitWithoutInvalidate_afterRestartWithSameOwner_preservesNewSessionFilter() async throws {
+    let mockPositioning = MockPositioningService()
+    let service = DefaultBackgroundMonitoringService(positioningService: mockPositioning)
+
+    var firstToken: (any BackgroundMonitoringToken)? = service.startMonitoring(
+      ownerIdentifier: "AnchorWatch",
+      distanceFilter: .distance(Measurement(value: 1, unit: .meters))
+    )
+    let firstBackgroundToken = mockPositioning.lastBackgroundToken
+    let firstUpdateToken = mockPositioning.lastUpdateToken
+
+    // Drop the old token without calling invalidate(), triggering its async deinit cleanup,
+    // and immediately start a new session under the same ownerIdentifier.
+    firstToken = nil
+    let secondToken = service.startMonitoring(
+      ownerIdentifier: "AnchorWatch",
+      distanceFilter: .unfiltered
+    )
+    let secondBackgroundToken = mockPositioning.lastBackgroundToken
+    let secondUpdateToken = mockPositioning.lastUpdateToken
+
+    // Wait for the dropped token's async deinit task to run.
+    try await waitFor {
+      firstBackgroundToken?.invalidateCallCount == 1 &&
+      firstUpdateToken?.invalidateCallCount == 1
+    }
+
+    // The deferred deinit of the old token must NOT clear the active session's filter or tokens.
+    XCTAssertEqual(mockPositioning.requestedFilters["AnchorWatch"], .unfiltered)
+    XCTAssertEqual(secondBackgroundToken?.invalidateCallCount, 0)
+    XCTAssertEqual(secondUpdateToken?.invalidateCallCount, 0)
+
+    secondToken.invalidate()
+    XCTAssertNil(mockPositioning.requestedFilters["AnchorWatch"])
+  }
+
+  func testOverlappingSessionsSameOwner_reconcilesToFinestRemainingFilter() {
+    let mockPositioning = MockPositioningService()
+    let service = DefaultBackgroundMonitoringService(positioningService: mockPositioning)
+
+    let unfilteredToken = service.startMonitoring(
+      ownerIdentifier: "AnchorWatch",
+      distanceFilter: .unfiltered
+    )
+    let coarseToken = service.startMonitoring(
+      ownerIdentifier: "AnchorWatch",
+      distanceFilter: .distance(Measurement(value: 5, unit: .meters))
+    )
+    XCTAssertEqual(mockPositioning.requestedFilters["AnchorWatch"], .unfiltered)
+
+    // Loosening the finest session must reconcile to the finest remaining session (5 m), not 10 m.
+    unfilteredToken.update(distanceFilter: .distance(Measurement(value: 10, unit: .meters)))
+    XCTAssertEqual(
+      mockPositioning.requestedFilters["AnchorWatch"],
+      .distance(Measurement(value: 5, unit: .meters))
+    )
+
+    coarseToken.invalidate()
+    XCTAssertEqual(
+      mockPositioning.requestedFilters["AnchorWatch"],
+      .distance(Measurement(value: 10, unit: .meters))
+    )
+
+    unfilteredToken.invalidate()
     XCTAssertNil(mockPositioning.requestedFilters["AnchorWatch"])
   }
 }
