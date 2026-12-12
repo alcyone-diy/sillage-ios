@@ -261,15 +261,8 @@ final class GeoGarageChartDownloader: NSObject, GeoGarageChartDownloaderProtocol
       throw CaasError.fileSystemError(underlying: "Failed to move downloaded file to destination: \(error.localizedDescription)")
     }
 
-    // 3. Delete remote package from CAAS server to free server storage
-    do {
-      try await packageService.deletePackage(packageID: packageID, accessToken: accessToken)
-      Logger.caas.info("Deleted remote package \(packageID.uuidString, privacy: .public) on CAAS server.")
-    } catch {
-      Logger.caas.warning("Failed to delete remote package on CAAS server (non-fatal): \(error.localizedDescription, privacy: .public)")
-    }
-
-    // 4. Register download record in repository
+    // 3. Register download record in repository before deleting the remote package so a DB failure
+    // or mid-network interruption cannot destroy the CAAS copy or leave an orphaned local MBTiles.
     let fileSize: Measurement<UnitInformationStorage>?
     if let attrs = try? FileManager.default.attributesOfItem(atPath: destinationFileURL.path),
        let bytes = attrs[.size] as? Int64 {
@@ -295,7 +288,24 @@ final class GeoGarageChartDownloader: NSObject, GeoGarageChartDownloaderProtocol
       Logger.caas.info("Successfully registered download record for package \(packageID.uuidString, privacy: .public)")
     } catch {
       Logger.caas.error("Failed to persist download record for package \(packageID.uuidString, privacy: .public): \(error.localizedDescription, privacy: .public)")
+      // Roll back the moved archive so a failed DB commit does not leak an unreferenced file on disk.
+      if FileManager.default.fileExists(atPath: destinationFileURL.path) {
+        do {
+          try FileManager.default.removeItem(at: destinationFileURL)
+          Logger.caas.debug("Rolled back orphaned MBTiles file at \(destinationFileURL.path, privacy: .public)")
+        } catch {
+          Logger.caas.warning("Failed to roll back orphaned MBTiles file at \(destinationFileURL.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
+        }
+      }
       throw CaasError.fileSystemError(underlying: "Failed to persist download repository: \(error.localizedDescription)")
+    }
+
+    // 4. Delete remote package from CAAS server to free server storage (non-fatal, after local commit)
+    do {
+      try await packageService.deletePackage(packageID: packageID, accessToken: accessToken)
+      Logger.caas.info("Deleted remote package \(packageID.uuidString, privacy: .public) on CAAS server.")
+    } catch {
+      Logger.caas.warning("Failed to delete remote package on CAAS server (non-fatal): \(error.localizedDescription, privacy: .public)")
     }
 
     return record

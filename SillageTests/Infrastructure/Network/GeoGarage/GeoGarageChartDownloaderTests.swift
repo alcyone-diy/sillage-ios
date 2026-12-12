@@ -10,6 +10,7 @@
 
 import XCTest
 import CryptoKit
+import os
 @testable import Sillage
 
 @MainActor
@@ -40,6 +41,8 @@ final class GeoGarageChartDownloaderTests: XCTestCase {
 
   private final class MockPackageService: GeoGaragePackageServiceProtocol, @unchecked Sendable {
     var deletedPackageIDs: [UUID] = []
+    var deleteError: CaasError?
+    var onDeletePackage: (@Sendable (UUID) -> Void)?
 
     func requestPackage(_ request: PackageRequest, accessToken: String) async throws(CaasError) -> UUID {
       UUID()
@@ -61,6 +64,10 @@ final class GeoGarageChartDownloaderTests: XCTestCase {
     }
 
     func deletePackage(packageID: UUID, accessToken: String) async throws(CaasError) {
+      onDeletePackage?(packageID)
+      if let deleteError {
+        throw deleteError
+      }
       deletedPackageIDs.append(packageID)
     }
 
@@ -73,6 +80,36 @@ final class GeoGarageChartDownloaderTests: XCTestCase {
       timeout: Duration
     ) async -> AsyncThrowingStream<PackageStatusResponse, Error> {
       AsyncThrowingStream { $0.finish() }
+    }
+  }
+
+  @MainActor
+  private final class SpyDownloadRepository: GeoGarageDownloadRepositoryProtocol {
+    var downloads: [OfflineChartDownload] = []
+    var saveError: Error?
+    var onSave: ((OfflineChartDownload) -> Void)?
+
+    func load() async {}
+
+    func save(_ download: OfflineChartDownload) async throws {
+      onSave?(download)
+      if let saveError {
+        throw saveError
+      }
+      downloads.removeAll { $0.id == download.id }
+      downloads.append(download)
+    }
+
+    func delete(id: UUID) async throws {
+      downloads.removeAll { $0.id == id }
+    }
+
+    func lastDownloadDate(for layerID: String) -> Date? {
+      downloads.filter { $0.layerID == layerID }.map(\.downloadDate).max()
+    }
+
+    func fetchLastDownloadDate(for layerID: String) async throws -> Date? {
+      lastDownloadDate(for: layerID)
     }
   }
 
@@ -478,5 +515,151 @@ final class GeoGarageChartDownloaderTests: XCTestCase {
         return
       }
     }
+  }
+
+  // MARK: - Commit Ordering & Rollback
+
+  func testDownload_persistsRecordBeforeDeletingRemotePackage() async throws {
+    let packageUUID = try XCTUnwrap(UUID(uuidString: "A1B2C3D4-1111-4222-8333-444455556666"))
+    let fileContent = try XCTUnwrap("Ordered Commit MBTiles".data(using: .utf8))
+    let expectedMD5 = Insecure.MD5.hash(data: fileContent).map { String(format: "%02hhx", $0) }.joined()
+
+    let downloadURL = try XCTUnwrap(URL(string: "https://caas.geogarage.com/packages/\(packageUUID.uuidString)/download"))
+    let mockResponse = try XCTUnwrap(HTTPURLResponse(url: downloadURL, statusCode: 200, httpVersion: nil, headerFields: nil))
+
+    MockURLProtocol.setHandler { _ in
+      (mockResponse, fileContent)
+    }
+
+    let eventsLock = OSAllocatedUnfairLock<[String]>(initialState: [])
+    let mockPackageService = MockPackageService()
+    mockPackageService.onDeletePackage = { _ in
+      eventsLock.withLock { $0.append("deleteRemote") }
+    }
+
+    let destinationFile = tempDirURL.appendingPathComponent("shom_\(packageUUID.uuidString.lowercased()).mbtiles")
+    var fileExistedAtSave = false
+    let spyRepository = SpyDownloadRepository()
+    spyRepository.onSave = { _ in
+      fileExistedAtSave = FileManager.default.fileExists(atPath: destinationFile.path)
+      eventsLock.withLock { $0.append("saveDB") }
+    }
+
+    let downloader = GeoGarageChartDownloader(
+      packageService: mockPackageService,
+      downloadRepository: spyRepository,
+      sessionConfiguration: MockURLProtocol.makeMockConfiguration(),
+      chartsDirectoryURL: tempDirURL
+    )
+
+    _ = try await downloader.download(
+      packageID: packageUUID,
+      downloadURL: downloadURL,
+      expectedMD5: expectedMD5,
+      layerID: "shom",
+      layerName: "SHOM France",
+      boundsWKT: "POLYGON((-5 47, 0 47, 0 50, -5 50, -5 47))",
+      zoomMax: 14,
+      accessToken: "test_access_token"
+    )
+
+    let events = eventsLock.withLock { $0 }
+    XCTAssertTrue(fileExistedAtSave, "MBTiles archive must already exist at destination before DB commit notifies observers")
+    XCTAssertEqual(events, ["saveDB", "deleteRemote"])
+    XCTAssertEqual(mockPackageService.deletedPackageIDs, [packageUUID])
+    XCTAssertEqual(spyRepository.downloads.count, 1)
+  }
+
+  func testDownload_repositorySaveFails_rollsBackLocalFileAndKeepsRemotePackage() async throws {
+    let packageUUID = try XCTUnwrap(UUID(uuidString: "B2C3D4E5-1111-4222-8333-444455556666"))
+    let fileContent = try XCTUnwrap("MBTiles Content To Rollback".data(using: .utf8))
+    let expectedMD5 = Insecure.MD5.hash(data: fileContent).map { String(format: "%02hhx", $0) }.joined()
+
+    let downloadURL = try XCTUnwrap(URL(string: "https://caas.geogarage.com/packages/\(packageUUID.uuidString)/download"))
+    let mockResponse = try XCTUnwrap(HTTPURLResponse(url: downloadURL, statusCode: 200, httpVersion: nil, headerFields: nil))
+
+    MockURLProtocol.setHandler { _ in
+      (mockResponse, fileContent)
+    }
+
+    let mockPackageService = MockPackageService()
+    let spyRepository = SpyDownloadRepository()
+    spyRepository.saveError = NSError(domain: "SQLiteTest", code: 13, userInfo: [NSLocalizedDescriptionKey: "database or disk is full"])
+
+    let downloader = GeoGarageChartDownloader(
+      packageService: mockPackageService,
+      downloadRepository: spyRepository,
+      sessionConfiguration: MockURLProtocol.makeMockConfiguration(),
+      chartsDirectoryURL: tempDirURL
+    )
+
+    do {
+      _ = try await downloader.download(
+        packageID: packageUUID,
+        downloadURL: downloadURL,
+        expectedMD5: expectedMD5,
+        layerID: "shom",
+        layerName: "SHOM France",
+        boundsWKT: "POLYGON((-5 47, 0 47, 0 50, -5 50, -5 47))",
+        zoomMax: 14,
+        accessToken: "test_access_token"
+      )
+      XCTFail("Expected CaasError.fileSystemError when repository save fails")
+    } catch {
+      guard case .fileSystemError = error else {
+        XCTFail("Expected CaasError.fileSystemError, got \(error)")
+        return
+      }
+    }
+
+    let destinationFile = tempDirURL.appendingPathComponent("shom_\(packageUUID.uuidString.lowercased()).mbtiles")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: destinationFile.path), "Failed DB commit must remove orphaned local MBTiles")
+    XCTAssertTrue(mockPackageService.deletedPackageIDs.isEmpty, "Failed DB commit must not delete remote CAAS package")
+    XCTAssertTrue(spyRepository.downloads.isEmpty)
+  }
+
+  func testDownload_remoteDeleteFails_keepsCommittedLocalRecordAndFile() async throws {
+    let packageUUID = try XCTUnwrap(UUID(uuidString: "C3D4E5F6-1111-4222-8333-444455556666"))
+    let fileContent = try XCTUnwrap("Committed MBTiles Content".data(using: .utf8))
+    let expectedMD5 = Insecure.MD5.hash(data: fileContent).map { String(format: "%02hhx", $0) }.joined()
+
+    let downloadURL = try XCTUnwrap(URL(string: "https://caas.geogarage.com/packages/\(packageUUID.uuidString)/download"))
+    let mockResponse = try XCTUnwrap(HTTPURLResponse(url: downloadURL, statusCode: 200, httpVersion: nil, headerFields: nil))
+
+    MockURLProtocol.setHandler { _ in
+      (mockResponse, fileContent)
+    }
+
+    let attemptedDeletesLock = OSAllocatedUnfairLock<[UUID]>(initialState: [])
+    let mockPackageService = MockPackageService()
+    mockPackageService.deleteError = .requestFailed(statusCode: 503)
+    mockPackageService.onDeletePackage = { deletedID in
+      attemptedDeletesLock.withLock { $0.append(deletedID) }
+    }
+
+    let spyRepository = SpyDownloadRepository()
+    let downloader = GeoGarageChartDownloader(
+      packageService: mockPackageService,
+      downloadRepository: spyRepository,
+      sessionConfiguration: MockURLProtocol.makeMockConfiguration(),
+      chartsDirectoryURL: tempDirURL
+    )
+
+    let record = try await downloader.download(
+      packageID: packageUUID,
+      downloadURL: downloadURL,
+      expectedMD5: expectedMD5,
+      layerID: "shom",
+      layerName: "SHOM France",
+      boundsWKT: "POLYGON((-5 47, 0 47, 0 50, -5 50, -5 47))",
+      zoomMax: 14,
+      accessToken: "test_access_token"
+    )
+
+    let destinationFile = tempDirURL.appendingPathComponent("shom_\(packageUUID.uuidString.lowercased()).mbtiles")
+    XCTAssertEqual(record.id, packageUUID)
+    XCTAssertEqual(attemptedDeletesLock.withLock { $0 }, [packageUUID], "Remote CAAS deletion must still be attempted after local commit")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: destinationFile.path))
+    XCTAssertEqual(spyRepository.downloads.count, 1)
   }
 }
