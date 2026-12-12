@@ -249,4 +249,18 @@ struct ActiveRouteTests {
     #expect(!ActiveRouteEvaluator.hasArrived(range: inside, state: nil, arrivalRadius: radius))
     #expect(!ActiveRouteEvaluator.hasArrived(range: nil, state: Self.state(), arrivalRadius: radius))
   }
+
+  @Test("Resolved active route progress ratio tracks reached waypoints")
+  func progressRatio() throws {
+    let route = Self.route()
+
+    let first = try #require(Self.progress(target: 0).resolved(in: route))
+    #expect(first.progressRatio == 0.0)
+
+    let second = try #require(Self.progress(target: 1).resolved(in: route))
+    #expect(second.progressRatio == 0.25)
+
+    let last = try #require(Self.progress(target: 3).resolved(in: route))
+    #expect(last.progressRatio == 0.75)
+  }
 }

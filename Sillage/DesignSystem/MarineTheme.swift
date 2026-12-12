@@ -57,6 +57,7 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     // Dedicated tokens prevent Night/Red palettes from inheriting bright blue or pure white glare.
     let trackActive: Color
     let trackSaved: Color
+    let routeActive: Color
     let chartSymbolHalo: Color
 
     // Computed properties for derived colors and aliases
@@ -102,6 +103,7 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     anchorDropped: Color(red: 0.82, green: 0.0, blue: 0.45), // Magenta #D10074
     trackActive: Color(uiColor: .systemRed),
     trackSaved: Color(uiColor: .systemBlue),
+    routeActive: Color(uiColor: .systemPurple),
     chartSymbolHalo: .white
   )
 

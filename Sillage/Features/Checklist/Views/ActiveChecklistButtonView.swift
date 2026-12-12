@@ -25,39 +25,13 @@ struct ActiveChecklistButtonView: View {
     self.action = action
   }
 
-  private var ringLineWidth: CGFloat {
-    marineTheme.isGloveMode ? 3.0 : 2.0
-  }
-
-  private var ringOffset: CGFloat {
-    marineTheme.isGloveMode ? 4.5 : 3.0
-  }
-
   var body: some View {
-    Button(action: action) {
-      Image(marineIcon: .checklist)
-        .marineFont(.title2)
-        .foregroundColor(.white)
-    }
-    .buttonStyle(MarineFABStyle(backgroundColor: marineTheme.colors.caution))
-    .overlay {
-      ZStack {
-        // Track ring (faded white against orange button)
-        Circle()
-          .stroke(Color.white.opacity(0.3), lineWidth: ringLineWidth)
-
-        // Progress ring
-        Circle()
-          .trim(from: 0, to: CGFloat(min(max(progress, 0.0), 1.0)))
-          .stroke(
-            Color.white,
-            style: StrokeStyle(lineWidth: ringLineWidth, lineCap: .round)
-          )
-          .rotationEffect(.degrees(-90))
-          .animation(.easeInOut(duration: 0.25), value: progress)
-      }
-      .padding(ringOffset)
-    }
+    MarineProgressFAB(
+      icon: .checklist,
+      backgroundColor: marineTheme.colors.caution,
+      progress: progress,
+      action: action
+    )
     .accessibilityLabel(String(localized: "Checklists In Progress"))
     .accessibilityValue("\(Int((min(max(progress, 0.0), 1.0) * 100).rounded()))%")
   }

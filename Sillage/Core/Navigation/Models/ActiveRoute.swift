@@ -140,6 +140,12 @@ public struct ResolvedActiveRoute: Sendable, Equatable {
   public var targetPosition: Int { progress.targetIndex + 1 }
   public var pointCount: Int { travelPoints.count }
   public var isLastLeg: Bool { progress.targetIndex == travelPoints.count - 1 }
+
+  /// Proportion of waypoints already reached (0.0 on the first leg, up to `(pointCount - 1) / pointCount` on the last).
+  public var progressRatio: Double {
+    guard pointCount > 0 else { return 0.0 }
+    return Double(progress.targetIndex) / Double(pointCount)
+  }
 }
 
 extension Route {

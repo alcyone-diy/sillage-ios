@@ -251,10 +251,22 @@ struct CommandPanelView: View {
     case .routes:
       RouteListView()
     case .routeDetail(let id):
+      // Opened straight from the active-route FAB on the chart: there is no parent menu to go back to.
+      let isDirectEntry = viewModel.commandPath.first == .routeDetail(id)
       // Keyed by route: when the path swaps one route for another (duplicate), SwiftUI must not reuse the previous
       // screen and its ViewModel, or the new route would keep showing the old one.
       RouteDetailContainer(routeID: id, routeService: routeService)
         .id(id)
+        .navigationBarBackButtonHidden(isDirectEntry)
+        .toolbar {
+          if isDirectEntry {
+            ToolbarItem(placement: .cancellationAction) {
+              MarineCloseButton {
+                viewModel.closePanel()
+              }
+            }
+          }
+        }
     case .routeStart(let id):
       RouteStartView(routeID: id)
     case .trackSessionDetail(let sessionID, let session):

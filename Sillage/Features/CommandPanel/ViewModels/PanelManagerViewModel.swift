@@ -86,16 +86,26 @@ public final class PanelManagerViewModel {
 
   /// Opens the command panel specifically directed to the Anchor Alarm sub-view.
   public func openAnchorAlarmPanel() {
-    if commandPath.last != .anchorAlarm {
-      commandPath.append(.anchorAlarm)
-    }
-    openPanel(.command)
+    openCommandDestination(.anchorAlarm)
   }
 
   /// Opens the command panel specifically directed to the Offline Charts sub-view.
   public func openOfflineChartsPanel() {
-    if commandPath.last != .offlineCharts {
-      commandPath.append(.offlineCharts)
+    openCommandDestination(.offlineCharts)
+  }
+
+  private func openCommandDestination(_ destination: CommandDestination) {
+    if commandPath.last != destination {
+      commandPath.append(destination)
+    }
+    openPanel(.command)
+  }
+
+  /// Opens the command panel directly on a route's detail screen as a standalone entry (no back stack).
+  public func openRouteDetailPanel(routeID: String) {
+    let directPath: [CommandDestination] = [.routeDetail(routeID)]
+    if commandPath != directPath {
+      commandPath = directPath
     }
     openPanel(.command)
   }

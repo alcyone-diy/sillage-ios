@@ -22,6 +22,7 @@ struct ContentView: View {
   @Environment(AnchorViewModel.self) private var anchorViewModel
   @Environment(PermissionService.self) private var permissionService
   @Environment(ActiveTrackViewModel.self) private var activeTrackViewModel
+  @Environment(ActiveRouteService.self) private var activeRouteService
   @Environment(ActiveRouteAlertViewModel.self) private var activeRouteAlerts
   @Environment(\.marineTheme) private var marineTheme
   @Environment(AppEnvironment.self) private var appEnvironment
@@ -161,6 +162,7 @@ struct ContentView: View {
             Spacer()
 
             if !chartViewModel.isActionConfirmationCardActive {
+              let resolvedRoute = activeRouteService.resolved
               VStack(spacing: MarineTheme.Spacing.extraLarge) {
                 if checklistOverlayViewModel.hasActiveChecklists {
                   ActiveChecklistButtonView(progress: checklistOverlayViewModel.progressRatio) {
@@ -169,10 +171,22 @@ struct ContentView: View {
                   .transition(.scale.combined(with: .opacity))
                 }
 
+                if let resolvedRoute {
+                  ActiveRouteButtonView(
+                    progress: resolvedRoute.progressRatio,
+                    targetPosition: resolvedRoute.targetPosition,
+                    pointCount: resolvedRoute.pointCount
+                  ) {
+                    panelManagerViewModel.openRouteDetailPanel(routeID: resolvedRoute.route.id)
+                  }
+                  .transition(.scale.combined(with: .opacity))
+                }
+
                 // Command Panel Button (NEVER DISPLAYED when an action confirmation card is active)
                 CommandButtonView()
               }
               .animation(.easeInOut(duration: 0.25), value: checklistOverlayViewModel.hasActiveChecklists)
+              .animation(.easeInOut(duration: 0.25), value: resolvedRoute != nil)
               .padding()
               .padding(.bottom, MarineTheme.Spacing.fabBottomDefault)
             }

@@ -124,6 +124,22 @@ final class PanelManagerViewModelTests: XCTestCase {
     XCTAssertEqual(viewModel.commandPath, [.offlineCharts])
   }
 
+  func testOpenRouteDetailPanelSetsDirectDestination() {
+    viewModel.commandPath = [.settings]
+    viewModel.openRouteDetailPanel(routeID: "route-1")
+
+    XCTAssertEqual(viewModel.activePanel, .command)
+    XCTAssertEqual(viewModel.commandPath, [.routeDetail("route-1")])
+
+    // Re-calling for the same route keeps the path unchanged
+    viewModel.openRouteDetailPanel(routeID: "route-1")
+    XCTAssertEqual(viewModel.commandPath, [.routeDetail("route-1")])
+
+    // Opening a different route replaces the direct destination without stacking
+    viewModel.openRouteDetailPanel(routeID: "route-2")
+    XCTAssertEqual(viewModel.commandPath, [.routeDetail("route-2")])
+  }
+
   // MARK: - Intent Routing
 
   func testHandleIntentOpenSettingsGeoGarage() {
