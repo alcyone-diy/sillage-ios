@@ -4,6 +4,7 @@
 //
 //  Created by Alcyone on 2026-11-27.
 //  Copyright © 2026 Alcyone.
+//  This file is released under the MIT License.
 //  See LICENSE file in the project root for full license information.
 //
 
