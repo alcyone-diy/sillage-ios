@@ -1479,6 +1479,9 @@
     "Pin B" : {
 
     },
+    "Pin instrument" : {
+
+    },
     "Please add at least one step with a title to your checklist." : {
 
     },
@@ -2104,6 +2107,9 @@
 
     },
     "Unnamed Waypoint" : {
+
+    },
+    "Unpin instrument" : {
 
     },
     "Used in routes: %@." : {

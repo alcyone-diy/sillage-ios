@@ -32,6 +32,15 @@ final class MarineThemeTests: XCTestCase {
       case .hudUnit:
         XCTAssertEqual(settings.size, .subheadline)
         XCTAssertEqual(settings.weight, .semibold)
+      case .spotlightValue:
+        XCTAssertEqual(settings.size, .largeTitle)
+        XCTAssertEqual(settings.weight, .bold)
+      case .spotlightUnit:
+        XCTAssertEqual(settings.size, .title)
+        XCTAssertEqual(settings.weight, .semibold)
+      case .spotlightLabel:
+        XCTAssertEqual(settings.size, .title3)
+        XCTAssertEqual(settings.weight, .bold)
       case .largeTitle:
         XCTAssertEqual(settings.size, .largeTitle)
         XCTAssertNil(settings.weight)

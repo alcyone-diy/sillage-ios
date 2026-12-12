@@ -123,6 +123,7 @@ public struct MarineTelemetryHUDCard: View {
   /// Fixed cell width in the horizontal layout; `nil` lets each cell take the width of its text.
   let cellWidth: CGFloat?
   let dragDrop: TelemetryHUDDragDrop?
+  let onCellFrameChanged: ((String, CGRect) -> Void)?
   @Environment(\.marineTheme) private var marineTheme
 
   public init(
@@ -133,6 +134,7 @@ public struct MarineTelemetryHUDCard: View {
     columnSpacing: CGFloat? = nil,
     cellWidth: CGFloat? = nil,
     dragDrop: TelemetryHUDDragDrop? = nil,
+    onCellFrameChanged: ((String, CGRect) -> Void)? = nil,
     onItemTapped: ((String) -> Void)? = nil
   ) {
     self.items = items
@@ -142,6 +144,7 @@ public struct MarineTelemetryHUDCard: View {
     self.columnSpacing = columnSpacing
     self.cellWidth = cellWidth
     self.dragDrop = dragDrop
+    self.onCellFrameChanged = onCellFrameChanged
     self.onItemTapped = onItemTapped
   }
 
@@ -210,12 +213,9 @@ public struct MarineTelemetryHUDCard: View {
     // Home-screen idiom: edited cells wiggle to say "drag me".
     .modifier(CellJiggleModifier(isActive: isEditing, duration: 0.13 + Double(item.id.utf8.count % 3) * 0.02))
     .contentShape(Rectangle())
+    .modifier(CellFrameReporterModifier(itemID: item.id, onFrameChanged: onCellFrameChanged ?? dragDrop?.frameChanged))
     .modifier(CellDragDropModifier(item: item, editMode: editMode, dragDrop: dragDrop))
-    .onTapGesture {
-      if isEditing {
-        onItemTapped?(item.id)
-      }
-    }
+    .modifier(CellAccessibilityTapModifier(itemID: item.id, onItemTapped: onItemTapped))
     .modifier(CellLargeContentModifier(item: item, isEnabled: !isEditing))
   }
 
@@ -390,9 +390,6 @@ private struct CellDragDropModifier: ViewModifier {
               )
           }
         }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: TelemetryHUDDragDrop.coordinateSpace) } action: { frame in
-          dragDrop.frameChanged(item.id, frame)
-        }
         .gesture(
           TelemetryCellDragGesture(
             requiresVerticalStart: editMode == .add,
@@ -400,6 +397,42 @@ private struct CellDragDropModifier: ViewModifier {
             onEnded: { location, isCancelled in dragDrop.ended(item.id, location, isCancelled) }
           )
         )
+    } else {
+      content
+    }
+  }
+}
+
+/// Reports a cell's frame in `TelemetryHUDDragDrop.coordinateSpace` for both drag-and-drop and tap hit-testing.
+private struct CellFrameReporterModifier: ViewModifier {
+  let itemID: String
+  let onFrameChanged: ((String, CGRect) -> Void)?
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if let onFrameChanged {
+      content.onGeometryChange(for: CGRect.self) { $0.frame(in: TelemetryHUDDragDrop.coordinateSpace) } action: { frame in
+        onFrameChanged(itemID, frame)
+      }
+    } else {
+      content
+    }
+  }
+}
+
+/// Exposes cell activation to VoiceOver without attaching an inner `.onTapGesture` that `.contextMenu` would swallow.
+private struct CellAccessibilityTapModifier: ViewModifier {
+  let itemID: String
+  let onItemTapped: ((String) -> Void)?
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if let onItemTapped {
+      content
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction {
+          onItemTapped(itemID)
+        }
     } else {
       content
     }

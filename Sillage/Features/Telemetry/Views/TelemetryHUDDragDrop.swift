@@ -81,6 +81,24 @@ final class TelemetryHUDDragGeometry {
     }
     return nil
   }
+
+  /// Closest active HUD cell to `point` (by squared distance to its frame center).
+  /// Used so a tap landing on a divider gap or inner margin still opens the intended instrument.
+  func nearestHUDCell(to point: CGPoint, hudCellIDs: [String]) -> String? {
+    var bestID: String?
+    var bestDistanceSquared = CGFloat.greatestFiniteMagnitude
+    for id in hudCellIDs {
+      guard let frame = hudCellFrames[id] else { continue }
+      let dx = point.x - frame.midX
+      let dy = point.y - frame.midY
+      let distanceSquared = dx * dx + dy * dy
+      if distanceSquared < bestDistanceSquared {
+        bestDistanceSquared = distanceSquared
+        bestID = id
+      }
+    }
+    return bestID
+  }
 }
 
 /// Pan that drags a cell while editing, reported in `TelemetryHUDDragDrop.coordinateSpace`.

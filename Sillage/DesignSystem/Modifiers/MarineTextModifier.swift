@@ -45,6 +45,22 @@ struct MarineTextModifier: ViewModifier {
           .font(.system(settings.size))
           .fontWeight(settings.weight)
           .dynamicTypeSize(.large)
+      } else if style == .spotlightValue {
+        content
+          .font(.system(size: MarineTheme.Metrics.spotlightValueFontSize, weight: settings.weight ?? .bold))
+          .monospacedDigit()
+          .dynamicTypeSize(.large)
+      } else if style == .spotlightUnit {
+        content
+          .font(.system(settings.size))
+          .fontWeight(settings.weight)
+          .monospacedDigit()
+          .dynamicTypeSize(.large)
+      } else if style == .spotlightLabel {
+        content
+          .font(.system(settings.size))
+          .fontWeight(settings.weight)
+          .dynamicTypeSize(.large)
       } else {
         content
           .font(.system(settings.size))

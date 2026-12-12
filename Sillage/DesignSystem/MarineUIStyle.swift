@@ -55,4 +55,13 @@ enum MarineTextStyle: CaseIterable {
 
   /// Telemetry HUD unit (e.g., the "kts" of "6.4 kts"), smaller than `hudValue` and on the same baseline.
   case hudUnit
+
+  /// Enlarged temporary spotlight value for at-a-glance cockpit reading. Fixed size, tabular digits.
+  case spotlightValue
+
+  /// Enlarged temporary spotlight unit, aligned on the baseline with `spotlightValue`.
+  case spotlightUnit
+
+  /// Enlarged temporary spotlight label (e.g., "SOG", "◀ XTE ▶").
+  case spotlightLabel
 }

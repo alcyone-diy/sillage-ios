@@ -156,6 +156,14 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     static let hudFigureMinScaleFactor: CGFloat = 0.5
     /// Minimum text scale factor for action row labels
     static let actionTextScaleFactor: CGFloat = 0.85
+    /// Large cockpit-repeater font size for the temporary telemetry spotlight overlay
+    static let spotlightValueFontSize: CGFloat = 88.0
+    /// Minimum text scale factor for spotlight figures so long strings ("1.2k NM") never truncate
+    static let spotlightFigureMinScaleFactor: CGFloat = 0.45
+    /// Maximum width of the floating spotlight card on wide displays (landscape / iPad)
+    static let spotlightCardMaxWidth: CGFloat = 460.0
+    /// Height of the auto-dismiss countdown progress bar on the spotlight card
+    static let spotlightProgressHeight: CGFloat = 3.0
   }
 
   var metrics: Metrics {
@@ -328,6 +336,9 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     case .instrumentLabel: return (.caption2, .bold)
     case .hudValue: return (.title, .semibold)
     case .hudUnit: return (.subheadline, .semibold)
+    case .spotlightValue: return (.largeTitle, .bold)
+    case .spotlightUnit: return (.title, .semibold)
+    case .spotlightLabel: return (.title3, .bold)
     }
   }
 

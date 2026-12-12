@@ -31,6 +31,7 @@ struct ContentView: View {
   @State private var panelManagerViewModel = PanelManagerViewModel()
   @State private var localSheetPresented: Bool = false
   @State private var permissionGateType: PermissionGateType? = nil
+  @State private var spotlightMetric: TelemetryMetric? = nil
   // Same diameter as the FAB buttons (shared with `MarineFABStyle`), needed to line the native compass up with them.
   @MarineFABDiameter private var fabSide: CGFloat
 
@@ -67,6 +68,17 @@ struct ContentView: View {
           if newPanel != .none {
             chartViewModel.calloutViewModel.dismiss()
             chartViewModel.measureToolViewModel.stop()
+            spotlightMetric = nil
+          }
+        }
+        .onChange(of: chartViewModel.isActionConfirmationCardActive) { _, isActive in
+          if isActive {
+            spotlightMetric = nil
+          }
+        }
+        .onChange(of: anchorViewModel.status) { _, status in
+          if status == .dragging {
+            spotlightMetric = nil
           }
         }
 
@@ -194,7 +206,8 @@ struct ContentView: View {
         }
         .animation(.easeInOut(duration: 0.25), value: activeRouteAlerts.banner)
 
-
+        // Temporary enlarged telemetry readout; rendered outside `marineDashboard` so it never shifts `hudBottomEdge`.
+        TelemetrySpotlightOverlay(selectedMetric: $spotlightMetric)
 
         // 2. Custom Drawers (For iPad and iPhone Landscape)
         if !useNativeSheet && panelManagerViewModel.activePanel != .none {
@@ -518,7 +531,16 @@ struct ContentView: View {
   // Marine Dashboard View
   private var marineDashboard: some View {
     // No horizontal padding here: the HUD computes its own adaptive margins.
-    VitalTelemetryHUD()
+    VitalTelemetryHUD(
+      onMetricTapped: { metric in
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+          spotlightMetric = metric
+        }
+      },
+      onEditModeOpened: {
+        spotlightMetric = nil
+      }
+    )
       .padding(.top, MarineTheme.Spacing.hudCardTopPadding)
       // Measured so camera framings keep content clear of the HUD whatever its height.
       .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { bottomEdge in

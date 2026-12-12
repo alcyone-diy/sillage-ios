@@ -55,4 +55,17 @@ final class TelemetryHUDDragGeometryTests: XCTestCase {
   func testTarget_WithoutAnyFrame_ReturnsNil() {
     XCTAssertNil(TelemetryHUDDragGeometry().target(at: .zero, hudCellIDs: ["SOG"]))
   }
+
+  func testNearestHUDCell_InGapBetweenCells_ReturnsClosestActiveCell() {
+    let geometry = makeGeometry()
+    // SOG center is x=44, COG center is x=140; x=90 is closer to SOG, x=94 is closer to COG.
+    XCTAssertEqual(geometry.nearestHUDCell(to: CGPoint(x: 90, y: 30), hudCellIDs: ["SOG", "COG"]), "SOG")
+    XCTAssertEqual(geometry.nearestHUDCell(to: CGPoint(x: 94, y: 30), hudCellIDs: ["SOG", "COG"]), "COG")
+  }
+
+  func testNearestHUDCell_IgnoresStaleFramesNotInActiveIDs() {
+    let geometry = makeGeometry()
+    // XTE frame is at x=192..280, but XTE is not active so COG must win.
+    XCTAssertEqual(geometry.nearestHUDCell(to: CGPoint(x: 220, y: 30), hudCellIDs: ["SOG", "COG"]), "COG")
+  }
 }

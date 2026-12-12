@@ -42,7 +42,16 @@ public struct VitalTelemetryHUD: View {
   @State private var hintTask: Task<Void, Never>? = nil
   @State private var containerWidth: CGFloat = 0
 
-  public init() {}
+  private let onMetricTapped: ((TelemetryMetric) -> Void)?
+  private let onEditModeOpened: (() -> Void)?
+
+  public init(
+    onMetricTapped: ((TelemetryMetric) -> Void)? = nil,
+    onEditModeOpened: (() -> Void)? = nil
+  ) {
+    self.onMetricTapped = onMetricTapped
+    self.onEditModeOpened = onEditModeOpened
+  }
 
   /// Technical Design Choice: Speculative-Free Layout Adaptation
   /// Replaces multi-pass `ViewThatFits` measuring wrappers with explicit environment size class checks.
@@ -134,7 +143,11 @@ public struct VitalTelemetryHUD: View {
       editMode: isEditingHUD ? .remove : .none,
       horizontalPadding: margins.inner,
       columnSpacing: MarineTheme.Spacing.hudColumnSpacing(containerWidth: containerWidth),
-      dragDrop: isEditingHUD ? dragDrop(isTray: false) : nil
+      dragDrop: isEditingHUD ? dragDrop(isTray: false) : nil,
+      onCellFrameChanged: { id, frame in
+        dragGeometry.hudCellFrames[id] = frame
+      },
+      onItemTapped: isEditingHUD ? nil : { handleCellTap($0) }
     )
     // Dropping on the card background (not on a cell) appends an instrument coming from the tray.
     .onGeometryChange(for: CGRect.self) { $0.frame(in: TelemetryHUDDragDrop.coordinateSpace) } action: { frame in
@@ -151,11 +164,35 @@ public struct VitalTelemetryHUD: View {
         }
       }
     }
+    // Placed AFTER `.contextMenu`: SwiftUI's `.contextMenu` wrapper swallows inner `.onTapGesture`s on cells,
+    // whereas a simultaneous `SpatialTapGesture` after `.contextMenu` receives taps reliably while keeping long-press intact.
     .simultaneousGesture(
-      TapGesture().onEnded {
-        showHintAfterTap()
-      }
+      SpatialTapGesture(coordinateSpace: TelemetryHUDDragDrop.coordinateSpace)
+        .onEnded { value in
+          guard !isEditingHUD else { return }
+          handleHUDTap(at: value.location)
+        }
     )
+  }
+
+  private func handleHUDTap(at point: CGPoint) {
+    let ids = displayedMetrics.map(\.id)
+    if case .cell(let id) = dragGeometry.target(at: point, hudCellIDs: ids) {
+      handleCellTap(id)
+    } else if let nearestID = dragGeometry.nearestHUDCell(to: point, hudCellIDs: ids) {
+      handleCellTap(nearestID)
+    } else {
+      showHintAfterTap()
+    }
+  }
+
+  private func handleCellTap(_ id: String) {
+    if let onMetricTapped, let metric = TelemetryMetric(rawValue: id) {
+      showEditHint = false
+      onMetricTapped(metric)
+    } else {
+      showHintAfterTap()
+    }
   }
 
   /// Ephemeral hint, shown after a tap on the HUD for the first two edit sessions only.
@@ -394,6 +431,7 @@ public struct VitalTelemetryHUD: View {
 
   private func openEditMode() {
     guard !isEditingHUD else { return }
+    onEditModeOpened?()
     withAnimation(.spring()) {
       isEditingHUD = true
       showEditHint = false
@@ -483,36 +521,14 @@ public struct VitalTelemetryHUD: View {
     }
   }
 
-  /// The route being sailed drives BTW / RNG / XTE; otherwise the Go To leg does (only one of them is ever active).
-  private var isRouteActive: Bool {
-    activeRouteService?.activeRoute != nil
-  }
-
-  private var bearingToWaypoint: Measurement<UnitAngle>? {
-    isRouteActive ? activeRouteService?.bearingToWaypoint : activeNavigationService?.bearingToWaypoint
-  }
-
-  private var rangeToWaypoint: Measurement<UnitLength>? {
-    isRouteActive ? activeRouteService?.rangeToWaypoint : activeNavigationService?.rangeToWaypoint
-  }
-
-  private var crossTrackError: Measurement<UnitLength>? {
-    isRouteActive ? activeRouteService?.crossTrackError : activeNavigationService?.crossTrackError
-  }
-
-  private var timeToGo: Measurement<UnitDuration>? {
-    isRouteActive ? activeRouteService?.timeToGo : activeNavigationService?.timeToGo
-  }
-
-  /// Waypoint progress for `WPT`: `n/N` along an active route, `1/1` during a single-waypoint Go To, `nil` when idle.
-  private var waypointProgress: TelemetryDisplayValue? {
-    if let resolved = activeRouteService?.resolved {
-      return TelemetryDisplayValue.waypointProgress(target: resolved.targetPosition, total: resolved.pointCount)
-    }
-    if activeNavigationService?.activeLeg != nil {
-      return TelemetryDisplayValue.waypointProgress(target: 1, total: 1)
-    }
-    return nil
+  private var itemFactory: TelemetryItemFactory {
+    TelemetryItemFactory(
+      instrumentDampingService: instrumentDampingService,
+      activeNavigationService: activeNavigationService,
+      activeRouteService: activeRouteService,
+      secondaryViewModel: secondaryViewModel,
+      locale: locale
+    )
   }
 
   private var telemetryItems: [MarineTelemetryItem] {
@@ -524,67 +540,8 @@ public struct VitalTelemetryHUD: View {
     return inactiveMetrics.map { createTelemetryItem(for: $0) }
   }
 
-  /// Utility function (DRY) encapsulating individual metric extraction and formatting logic.
-  /// Strictly enforces "No Data" formatting ("---" for speed/distance/battery metrics, "---°" for bearings) when values are missing.
   private func createTelemetryItem(for metric: TelemetryMetric) -> MarineTelemetryItem {
-    switch metric {
-    case .sog:
-      let value = instrumentDampingService?.state?.smoothedSOG
-      return MarineTelemetryItem(
-        id: metric.id, label: metric.label, value: value?.marineFormatted(locale: locale) ?? "---",
-        isPlaceholder: value == nil, displayValue: value?.marineDisplayValue(locale: locale)
-      )
-
-    case .cog:
-      let value = instrumentDampingService?.state?.smoothedCOG
-      return MarineTelemetryItem(
-        id: metric.id, label: metric.label, value: value?.marineBearingFormatted ?? "---",
-        isPlaceholder: value == nil, displayValue: value?.marineBearingDisplayValue
-      )
-
-    case .btw:
-      let value = bearingToWaypoint
-      return MarineTelemetryItem(
-        id: metric.id, label: metric.label, value: value?.marineBearingFormatted ?? "---",
-        isPlaceholder: value == nil, displayValue: value?.marineBearingDisplayValue
-      )
-
-    case .rng:
-      let value = rangeToWaypoint
-      return MarineTelemetryItem(
-        id: metric.id, label: metric.label, value: value?.marineContextualDistanceFormatted(locale: locale) ?? "---",
-        isPlaceholder: value == nil, displayValue: value?.marineContextualDistanceDisplayValue(locale: locale)
-      )
-
-    case .xte:
-      let value = crossTrackError
-      let cross = value?.marineCrossTrackDisplay(locale: locale)
-      return MarineTelemetryItem(
-        id: metric.id, label: metric.label, value: value?.marineCrossTrackFormatted(locale: locale) ?? "---",
-        isPlaceholder: value == nil, displayValue: cross?.value,
-        showsSteerDirection: true, steerDirection: cross?.direction
-      )
-
-    case .ttg:
-      let value = timeToGo
-      return MarineTelemetryItem(
-        id: metric.id, label: metric.label, value: value?.marineTimeToGoFormatted ?? "---",
-        isPlaceholder: value == nil, displayValue: value?.marineTimeToGoDisplayValue
-      )
-
-    case .wpt:
-      let display = waypointProgress
-      return MarineTelemetryItem(
-        id: metric.id, label: metric.label, value: display?.plainText ?? "---",
-        isPlaceholder: display == nil, displayValue: display
-      )
-
-    case .battery:
-      let batteryItem = secondaryViewModel?.items.first(where: { $0.id == "BATTERY" })
-      let string = batteryItem?.value ?? "---"
-      let isPlaceholder = batteryItem?.isPlaceholder ?? true
-      return MarineTelemetryItem(id: metric.id, label: metric.label, value: string, isPlaceholder: isPlaceholder)
-    }
+    itemFactory.item(for: metric)
   }
 }
 
