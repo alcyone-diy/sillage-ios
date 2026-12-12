@@ -21,6 +21,7 @@ struct MapCalloutView: View {
   @Environment(\.marineTheme) private var marineTheme
   @Environment(WaypointService.self) private var waypointService
   @Environment(ActiveNavigationService.self) private var activeNavigationService
+  @Environment(ActiveRouteService.self) private var activeRouteService
   @Environment(PanelManagerViewModel.self) private var panelManager
   @Environment(AppViewModel.self) private var appViewModel
   @Environment(\.locale) private var locale
@@ -31,6 +32,11 @@ struct MapCalloutView: View {
   @State private var measuredHeight: CGFloat = 220
   @State private var hasMeasuredInitialHeight: Bool = false
   @State private var selectedDetent: PresentationDetent = .height(220)
+  @State private var pendingGoToWaypointID: String?
+
+  private var replacesCurrentNavigation: Bool {
+    activeRouteService.activeRoute != nil || activeNavigationService.activeLeg != nil
+  }
   
   private var activeDetents: Set<PresentationDetent> {
     if calloutViewModel.isPointInfoPresented {
@@ -192,6 +198,24 @@ struct MapCalloutView: View {
       }
     }
     .containerBackground(marineTheme.colors.panelBackground, for: .navigation)
+    .alert(
+      "Replace Current Navigation?",
+      isPresented: Binding(
+        get: { pendingGoToWaypointID != nil },
+        set: { if !$0 { pendingGoToWaypointID = nil } }
+      ),
+      presenting: pendingGoToWaypointID
+    ) { waypointID in
+      Button("Replace", role: .destructive) {
+        activeRouteService.stopRoute()
+        performDestinationToggle(waypointID: waypointID, isCurrentTarget: false)
+      }
+      Button("Cancel", role: .cancel) {
+        pendingGoToWaypointID = nil
+      }
+    } message: { _ in
+      Text("Starting Go To stops the navigation in progress.")
+    }
     .alert(
       "Error",
       isPresented: Binding(
@@ -502,6 +526,14 @@ struct MapCalloutView: View {
   }
 
   private func toggleDestination(waypointID: String, isCurrentTarget: Bool) {
+    if !isCurrentTarget && replacesCurrentNavigation {
+      pendingGoToWaypointID = waypointID
+      return
+    }
+    performDestinationToggle(waypointID: waypointID, isCurrentTarget: isCurrentTarget)
+  }
+
+  private func performDestinationToggle(waypointID: String, isCurrentTarget: Bool) {
     let activeNavigationService = self.activeNavigationService
     let calloutViewModel = self.calloutViewModel
     Task { @MainActor [weak activeNavigationService, weak calloutViewModel] in

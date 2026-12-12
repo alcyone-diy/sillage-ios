@@ -20,10 +20,16 @@ struct WaypointListView: View {
   @Environment(AppViewModel.self) private var appViewModel
   @Environment(PanelManagerViewModel.self) private var panelManager
   @Environment(RouteService.self) private var routeService
+  @Environment(ActiveRouteService.self) private var activeRouteService
   @Bindable var viewModel: WaypointListViewModel
   @State private var waypointToDelete: Waypoint?
+  @State private var pendingGoToWaypointID: String?
   @State private var isCreatingDraft = false
   @State private var creationTask: Task<Void, Never>?
+
+  private var replacesCurrentNavigation: Bool {
+    activeRouteService.activeRoute != nil || viewModel.goToWaypointID != nil
+  }
   
   var body: some View {
     List {
@@ -45,15 +51,18 @@ struct WaypointListView: View {
               .swipeActions(edge: .leading) {
                 if viewModel.goToWaypointID == waypoint.id {
                   Button {
-                    viewModel.setDestination(waypointID: nil)
+                    requestDestination(waypointID: nil, closePanelOnSuccess: false)
                   } label: {
                     Label("Stop", systemImage: MarineIcon.stop.rawValue)
                   }
                   .tint(marineTheme.colors.cancelAction)
                 } else {
                   Button {
-                    viewModel.setDestination(waypointID: waypoint.id)
-                    panelManager.closePanel()
+                    if replacesCurrentNavigation {
+                      pendingGoToWaypointID = waypoint.id
+                    } else {
+                      requestDestination(waypointID: waypoint.id, closePanelOnSuccess: true)
+                    }
                   } label: {
                     Label("Go To", systemImage: MarineIcon.waypoint.rawValue)
                   }
@@ -110,6 +119,24 @@ struct WaypointListView: View {
       Text(routeService.waypointDeletionMessage(forWaypointID: waypoint.id))
     }
     .alert(
+      "Replace Current Navigation?",
+      isPresented: Binding(
+        get: { pendingGoToWaypointID != nil },
+        set: { if !$0 { pendingGoToWaypointID = nil } }
+      ),
+      presenting: pendingGoToWaypointID
+    ) { waypointID in
+      Button("Replace", role: .destructive) {
+        activeRouteService.stopRoute()
+        requestDestination(waypointID: waypointID, closePanelOnSuccess: true)
+      }
+      Button("Cancel", role: .cancel) {
+        pendingGoToWaypointID = nil
+      }
+    } message: { _ in
+      Text("Starting Go To stops the navigation in progress.")
+    }
+    .alert(
       "Error",
       isPresented: Binding(
         get: { viewModel.activeError != nil },
@@ -120,6 +147,19 @@ struct WaypointListView: View {
       Button("OK", role: .cancel) { }
     } message: { error in
       Text(error.localizedDescription)
+    }
+  }
+
+  private func requestDestination(waypointID: String?, closePanelOnSuccess: Bool) {
+    let viewModel = self.viewModel
+    let panelManager = self.panelManager
+    Task { @MainActor [weak viewModel, weak panelManager] in
+      guard let viewModel else { return }
+      // Close the panel only after setDestination succeeds; otherwise the error alert is dismissed with the panel.
+      let succeeded = await viewModel.setDestination(waypointID: waypointID)
+      if succeeded && closePanelOnSuccess {
+        panelManager?.closePanel()
+      }
     }
   }
 
@@ -180,11 +220,17 @@ struct WaypointDetailContainer: View {
   let initialWaypoint: Waypoint?
   @Environment(WaypointService.self) private var waypointService
   @Environment(ActiveNavigationService.self) private var activeNavigationService
+  @Environment(ActiveRouteService.self) private var activeRouteService
   @Environment(ChartViewModel.self) private var chartViewModel
   @Environment(AppViewModel.self) private var appViewModel
   @Environment(PanelManagerViewModel.self) private var panelManager
   @State private var state: LoadState = .loading
   @State private var reloadTrigger = 0
+  @State private var pendingGoToWaypointID: String?
+
+  private var replacesCurrentNavigation: Bool {
+    activeRouteService.activeRoute != nil || activeNavigationService.activeLeg != nil
+  }
 
   private struct LoadTaskTrigger: Equatable {
     let waypointID: String
@@ -210,7 +256,11 @@ struct WaypointDetailContainer: View {
         WaypointDetailView(
           viewModel: viewModel,
           onGoToRequested: { waypointID in
-            requestGoTo(waypointID: waypointID, viewModel: viewModel)
+            if replacesCurrentNavigation {
+              pendingGoToWaypointID = waypointID
+            } else {
+              requestGoTo(waypointID: waypointID, viewModel: viewModel)
+            }
           },
           onCancelNavigationRequested: {
             requestCancelNavigation(viewModel: viewModel)
@@ -254,6 +304,26 @@ struct WaypointDetailContainer: View {
     }
     .task(id: LoadTaskTrigger(waypointID: waypointID, reloadTrigger: reloadTrigger)) {
       await loadData()
+    }
+    .alert(
+      "Replace Current Navigation?",
+      isPresented: Binding(
+        get: { pendingGoToWaypointID != nil },
+        set: { if !$0 { pendingGoToWaypointID = nil } }
+      ),
+      presenting: pendingGoToWaypointID
+    ) { pendingWaypointID in
+      Button("Replace", role: .destructive) {
+        if case .loaded(let viewModel) = state {
+          activeRouteService.stopRoute()
+          requestGoTo(waypointID: pendingWaypointID, viewModel: viewModel)
+        }
+      }
+      Button("Cancel", role: .cancel) {
+        pendingGoToWaypointID = nil
+      }
+    } message: { _ in
+      Text("Starting Go To stops the navigation in progress.")
     }
   }
 

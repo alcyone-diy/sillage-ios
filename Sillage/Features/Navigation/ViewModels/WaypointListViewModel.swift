@@ -44,13 +44,14 @@ public final class WaypointListViewModel {
     }
   }
   
-  public func setDestination(waypointID: String?) {
-    Task { [weak self] in
-      do {
-        try await self?.activeNavigationService.setDestination(waypointID: waypointID)
-      } catch {
-        self?.activeError = error
-      }
+  @discardableResult
+  public func setDestination(waypointID: String?) async -> Bool {
+    do {
+      try await activeNavigationService.setDestination(waypointID: waypointID)
+      return true
+    } catch {
+      activeError = error
+      return false
     }
   }
 }
