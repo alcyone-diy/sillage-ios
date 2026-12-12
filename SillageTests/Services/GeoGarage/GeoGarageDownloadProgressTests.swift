@@ -144,10 +144,15 @@ final class GeoGarageDownloadProgressTests: XCTestCase {
     }
 
     private var continuation: AsyncStream<Bool>.Continuation?
+    var onStreamTerminated: (@Sendable () -> Void)?
 
     func connectionStream() -> AsyncStream<Bool> {
-      AsyncStream { cont in
+      let terminationCallback = onStreamTerminated
+      return AsyncStream { cont in
         self.continuation = cont
+        cont.onTermination = { _ in
+          terminationCallback?()
+        }
         cont.yield(self.isConnected)
       }
     }
@@ -811,5 +816,80 @@ final class GeoGarageDownloadProgressTests: XCTestCase {
     } else {
       XCTFail("Expected .failed on non-connectivity CaasError.networkError, got \(service.downloadPhase)")
     }
+  }
+
+  func testLifecycle_deallocatesAndCancelsNetworkObservationTaskWhenReleased() async throws {
+    let packageService = MockPackageService()
+    let downloader = MockChartDownloader()
+    let dbManager = try DatabaseManager.inMemory()
+    let repository = GeoGarageDownloadRepository(databaseManager: dbManager)
+    let preferences = makePreferencesService()
+    let networkMonitor = MockNetworkMonitor()
+    let messageService = MessageService()
+
+    let streamTerminated = expectation(description: "Network observation stream terminated on service deinit")
+    networkMonitor.onStreamTerminated = {
+      streamTerminated.fulfill()
+    }
+
+    let stateStreamStarted = expectation(description: "State stream yielded initial value")
+    let stateStreamFinished = expectation(description: "State stream finished on service deinit")
+    let progressStreamStarted = expectation(description: "Progress stream yielded initial value")
+    let progressStreamFinished = expectation(description: "Progress stream finished on service deinit")
+
+    var stateObserverTask: Task<Void, Never>?
+    var progressObserverTask: Task<Void, Never>?
+    defer {
+      stateObserverTask?.cancel()
+      progressObserverTask?.cancel()
+    }
+
+    weak var weakService: GeoGarageDownloadService?
+    do {
+      let service = GeoGarageDownloadService(
+        packageService: packageService,
+        downloader: downloader,
+        downloadRepository: repository,
+        preferencesService: preferences,
+        networkMonitor: networkMonitor,
+        messageService: messageService,
+        keychainManager: makeKeychainManager()
+      )
+      weakService = service
+
+      let stateStream = service.downloadStateStream()
+      let progressStream = service.downloadProgressStream()
+
+      stateObserverTask = Task {
+        var yieldedInitial = false
+        for await _ in stateStream {
+          if !yieldedInitial {
+            yieldedInitial = true
+            stateStreamStarted.fulfill()
+          }
+        }
+        stateStreamFinished.fulfill()
+      }
+
+      progressObserverTask = Task {
+        var yieldedInitial = false
+        for await _ in progressStream {
+          if !yieldedInitial {
+            yieldedInitial = true
+            progressStreamStarted.fulfill()
+          }
+        }
+        progressStreamFinished.fulfill()
+      }
+
+      // Wait until both observers and networkObservationTask have entered their `for await` loops
+      await fulfillment(of: [stateStreamStarted, progressStreamStarted], timeout: 2.0)
+      await Task.yield()
+      XCTAssertNotNil(weakService)
+    }
+
+    // Releasing the last strong reference must trigger deinit, cancel network observation, and finish active streams
+    XCTAssertNil(weakService, "GeoGarageDownloadService must not be retained by networkObservationTask")
+    await fulfillment(of: [streamTerminated, stateStreamFinished, progressStreamFinished], timeout: 2.0)
   }
 }

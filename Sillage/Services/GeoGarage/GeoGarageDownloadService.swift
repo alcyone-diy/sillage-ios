@@ -244,11 +244,12 @@ final class GeoGarageDownloadService: GeoGarageDownloadServiceProtocol {
     self.sessionTotalDownloadsCount = self.activeDownloads.count
     self.sessionCompletedDownloadsCount = 0
 
-    // Technical Design: Listen to modern AsyncStream from NetworkMonitorService to auto-resume queued requests
+    // Obtain the stream synchronously so connectivity transitions immediately after `init` are not missed,
+    // and re-acquire `self` only inside the loop so the suspended `for await` frame never blocks `deinit`.
+    let connectionStream = networkMonitor.connectionStream()
     self.networkObservationTask = Task { @MainActor [weak self] in
-      guard let self = self else { return }
-      for await isConnected in self.networkMonitor.connectionStream() {
-        guard !Task.isCancelled else { break }
+      for await isConnected in connectionStream {
+        guard !Task.isCancelled, let self else { break }
         if isConnected {
           for i in 0..<self.activeDownloads.count {
             if case .waitingForNetwork = self.activeDownloads[i].phase {
@@ -265,6 +266,22 @@ final class GeoGarageDownloadService: GeoGarageDownloadServiceProtocol {
     networkObservationTask?.cancel()
     for entry in downloadTasks.values {
       entry.task.cancel()
+    }
+    let stateContinuations = stateContinuationsLock.withLock { state -> [AsyncStream<GeoGarageDownloadPhaseState>.Continuation] in
+      let all = Array(state.values)
+      state.removeAll()
+      return all
+    }
+    for continuation in stateContinuations {
+      continuation.finish()
+    }
+    let progressContinuations = progressContinuationsLock.withLock { state -> [AsyncStream<Double?>.Continuation] in
+      let all = Array(state.values)
+      state.removeAll()
+      return all
+    }
+    for continuation in progressContinuations {
+      continuation.finish()
     }
   }
 
