@@ -35,7 +35,8 @@ struct MarineScreenAction {
 ///
 /// Why: iOS caps navigation bar buttons at about 48 pt high, whatever frame their label asks for, which is below
 /// the 66 pt Glove Mode target. In Glove Mode the actions therefore move to the bottom bar; otherwise they stay
-/// in the navigation bar. The system back button is left alone, so swipe back keeps working.
+/// in the navigation bar. The system back button is left alone, so swipe back keeps working, and so is "Close"
+/// (see its toolbar item below).
 /// A screen declares at most one action per role.
 struct MarineScreenActionsModifier<Bar: View>: ViewModifier {
   @Environment(\.marineTheme) private var marineTheme
@@ -44,19 +45,32 @@ struct MarineScreenActionsModifier<Bar: View>: ViewModifier {
   let isBarPresented: Bool
   let bar: () -> Bar
 
+  private var barActions: [MarineScreenAction] {
+    actions.filter { $0.role != .close }
+  }
+
   private var movesToBar: Bool {
-    marineTheme.isGloveMode && !actions.isEmpty
+    marineTheme.isGloveMode && !barActions.isEmpty
   }
 
   func body(content: Content) -> some View {
     content
       .toolbar {
-        if !marineTheme.isGloveMode {
-          if let action = action(.close) {
-            ToolbarItem(placement: .topBarTrailing) {
-              MarineCloseButton(action: action.perform)
+        // "Close" keeps the system size even in Glove Mode, below the 66 pt target. Why: the larger substitutes tried
+        // (a full width bottom bar, a floating round button) were too heavy for a half-height sheet and hid content.
+        // Accepted trade-off: do not move it back to the bottom bar.
+        // Why the system button: the bar draws its own glass shape, so a custom disc shows as a button inside a
+        // button, and iOS never moves a custom view into the iPhone Duo side column.
+        if let action = action(.close) {
+          ToolbarItem(placement: .cancellationAction) {
+            if #available(iOS 26.0, *) {
+              Button(role: .close, action: action.perform)
+            } else {
+              toolbarButton(for: action)
             }
           }
+        }
+        if !marineTheme.isGloveMode {
           if let action = action(.cancel) {
             ToolbarItem(placement: .cancellationAction) {
               toolbarButton(for: action)
@@ -83,14 +97,14 @@ struct MarineScreenActionsModifier<Bar: View>: ViewModifier {
             VStack(spacing: MarineTheme.Spacing.small) {
               bar()
             }
-            ForEach(actions, id: \.role) { action in
+            ForEach(barActions, id: \.role) { action in
               barButton(for: action)
                 .fixedSize(horizontal: true, vertical: false)
             }
           }
         } else {
           HStack(spacing: MarineTheme.Spacing.small) {
-            ForEach(actions, id: \.role) { action in
+            ForEach(barActions, id: \.role) { action in
               barButton(for: action)
             }
           }
