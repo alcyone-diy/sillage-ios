@@ -31,6 +31,7 @@ struct ContentView: View {
   @State private var panelManagerViewModel = PanelManagerViewModel()
   @State private var localSheetPresented: Bool = false
   @State private var permissionGateType: PermissionGateType? = nil
+  @State private var screenRegions: ScreenRegions? = nil
   @State private var spotlightMetric: TelemetryMetric? = nil
   // Same diameter as the FAB buttons (shared with `MarineFABStyle`), needed to line the native compass up with them.
   @MarineFABDiameter private var fabSide: CGFloat
@@ -41,13 +42,19 @@ struct ContentView: View {
       let isPhone = horizontalSizeClass == .compact || verticalSizeClass == .compact
       // Only use the native sheet if it's a Phone AND it's physically in portrait orientation.
       let useNativeSheet = isPhone && isPortrait
+      // `nil` on every screen without a side column or a fold: the two bottom corners are used, as before.
+      let controlsLayout = mapControlsLayout(safeArea: geo.safeAreaInsets)
 
       // ZStack so the map occupies the entire space (ignoring safe areas)
       ZStack {
 
         // Conditional display of the map (if the current map source was successfully found)
         if chartViewModel.currentChartSource != nil {
-          MapLibreView(viewModel: chartViewModel, compassMargins: compassMargins, compassScale: fabSide / MarineTheme.Spacing.compassSize)
+          MapLibreView(
+            viewModel: chartViewModel,
+            compassMargins: compassMargins(for: controlsLayout, safeArea: geo.safeAreaInsets),
+            compassScale: fabSide / MarineTheme.Spacing.compassSize
+          )
             .ignoresSafeArea() // Essential for full-screen immersion
         } else {
           // Fallback view if MBTiles data cannot be loaded
@@ -139,68 +146,54 @@ struct ContentView: View {
           Spacer()
 
           // Bottom Floating Action Buttons
-          HStack(alignment: .bottom) {
-            VStack(alignment: .leading, spacing: 16) {
-              MapScaleView(mapScale: chartViewModel.mapScale, zoomLevel: chartViewModel.zoomLevel)
-                .padding(.leading, 8)
+          if controlsLayout == nil {
+            HStack(alignment: .bottom) {
+              VStack(alignment: .leading, spacing: 16) {
+                mapScale
 
-              // Reserves the second button row, taken by the native MapLibre compass floating above the locate button
-              Color.clear
-                .frame(width: MarineTheme.Spacing.compassSize, height: fabSide)
-                .accessibilityHidden(true)
+                // Reserves the second button row, taken by the native MapLibre compass floating above the locate button
+                Color.clear
+                  .frame(width: MarineTheme.Spacing.compassSize, height: fabSide)
+                  .accessibilityHidden(true)
 
-              // Location / Recenter Button (ALWAYS DISPLAYED)
-              Button(action: {
-                if let gate = panelManagerViewModel.executeOrRequestPermission(
-                    type: .location(trigger: .mapTracking),
-                    in: permissionService,
-                    action: { [weak chartViewModel = chartViewModel] in
-                        chartViewModel?.toggleTrackingMode()
-                    }
-                ) {
-                    permissionGateType = gate
-                }
-              }) {
-                Image(marineIcon: trackingIconName(for: chartViewModel.trackingMode))
-                  .marineFont(.title3)
-                  .foregroundColor(.white)
+                // Location / Recenter Button (ALWAYS DISPLAYED)
+                locationButton
+                  .padding()
+                  .padding(.bottom, locationButtonBottomPadding)
+                  .animation(.easeInOut(duration: 0.25), value: chartViewModel.isActionConfirmationCardActive)
               }
-              .buttonStyle(MarineFABStyle(backgroundColor: trackingBackgroundColor(for: chartViewModel.trackingMode)))
-              .padding()
-              .padding(.bottom, locationButtonBottomPadding)
-              .animation(.easeInOut(duration: 0.25), value: chartViewModel.isActionConfirmationCardActive)
+
+              Spacer()
+
+              if !chartViewModel.isActionConfirmationCardActive {
+                let resolvedRoute = activeRouteService.resolved
+                VStack(spacing: MarineTheme.Spacing.extraLarge) {
+                  if checklistOverlayViewModel.hasActiveChecklists {
+                    checklistButton
+                      .transition(.scale.combined(with: .opacity))
+                  }
+
+                  if resolvedRoute != nil {
+                    routeButton
+                      .transition(.scale.combined(with: .opacity))
+                  }
+
+                  // Command Panel Button (NEVER DISPLAYED when an action confirmation card is active)
+                  CommandButtonView()
+                }
+                .animation(.easeInOut(duration: 0.25), value: checklistOverlayViewModel.hasActiveChecklists)
+                .animation(.easeInOut(duration: 0.25), value: resolvedRoute != nil)
+                .padding()
+                .padding(.bottom, MarineTheme.Spacing.fabBottomDefault)
+              }
             }
-
-            Spacer()
-
-            if !chartViewModel.isActionConfirmationCardActive {
-              let resolvedRoute = activeRouteService.resolved
-              VStack(spacing: MarineTheme.Spacing.extraLarge) {
-                if checklistOverlayViewModel.hasActiveChecklists {
-                  ActiveChecklistButtonView(progress: checklistOverlayViewModel.progressRatio) {
-                    checklistOverlayViewModel.openActiveChecklists()
-                  }
-                  .transition(.scale.combined(with: .opacity))
-                }
-
-                if let resolvedRoute {
-                  ActiveRouteButtonView(
-                    progress: resolvedRoute.progressRatio,
-                    targetPosition: resolvedRoute.targetPosition,
-                    pointCount: resolvedRoute.pointCount
-                  ) {
-                    panelManagerViewModel.openRouteDetailPanel(routeID: resolvedRoute.route.id)
-                  }
-                  .transition(.scale.combined(with: .opacity))
-                }
-
-                // Command Panel Button (NEVER DISPLAYED when an action confirmation card is active)
-                CommandButtonView()
-              }
-              .animation(.easeInOut(duration: 0.25), value: checklistOverlayViewModel.hasActiveChecklists)
-              .animation(.easeInOut(duration: 0.25), value: resolvedRoute != nil)
-              .padding()
-              .padding(.bottom, MarineTheme.Spacing.fabBottomDefault)
+          } else {
+            // The buttons live in `sideControls`; only the scale stays in its corner.
+            HStack {
+              mapScale
+                .padding(.vertical)
+                .padding(.bottom, locationButtonBottomPadding)
+              Spacer()
             }
           }
         }
@@ -208,6 +201,10 @@ struct ContentView: View {
 
         // Temporary enlarged telemetry readout; rendered outside `marineDashboard` so it never shifts `hudBottomEdge`.
         TelemetrySpotlightOverlay(selectedMetric: $spotlightMetric)
+
+        if let controlsLayout {
+          sideControls(controlsLayout)
+        }
 
         // 2. Custom Drawers (For iPad and iPhone Landscape)
         if !useNativeSheet && panelManagerViewModel.activePanel != .none {
@@ -246,6 +243,9 @@ struct ContentView: View {
         }
       }
       .environment(\.physicalSafeArea, geo.safeAreaInsets)
+      .background {
+        ScreenRegionsReader { screenRegions = $0 }
+      }
       .onChange(of: panelManagerViewModel.activePanel, initial: true) { _, newPanel in
         if useNativeSheet { localSheetPresented = (newPanel != .none) }
       }
@@ -509,7 +509,16 @@ struct ContentView: View {
   /// Horizontally it shares the locate button's center axis; vertically its center lines up with the center
   /// of the checklist button stacked above the command panel button (same size, same `extraLarge` spacing).
   /// Why: the compass is 40 pt while FABs are 44 pt (66 pt in Glove Mode), so both centers are derived from the FAB side.
-  private var compassMargins: CGPoint {
+  private func compassMargins(for layout: MapControlsLayout?, safeArea: EdgeInsets) -> CGPoint {
+    // MapLibre counts from the bottom-left corner of the safe area; a negative or oversized margin reaches into the side column.
+    if let center = layout?.centers[.compass], let screenSize = screenRegions?.size {
+      let half = MarineTheme.Spacing.compassSize / 2
+      return CGPoint(
+        x: center.x - safeArea.leading - half,
+        y: screenSize.height - safeArea.bottom - center.y - half
+      )
+    }
+
     let buttonPadding = MarineTheme.Spacing.medium
     let sideInset = (fabSide - MarineTheme.Spacing.compassSize) / 2
     return CGPoint(
@@ -532,6 +541,107 @@ struct ContentView: View {
     case .free: return marineTheme.colors.inactive
     case .northUp, .courseUp: return marineTheme.colors.primary
     }
+  }
+
+  // MARK: - Floating controls
+
+  private var mapScale: some View {
+    MapScaleView(mapScale: chartViewModel.mapScale, zoomLevel: chartViewModel.zoomLevel)
+      .padding(.leading, 8)
+  }
+
+  private var locationButton: some View {
+    Button(action: {
+      if let gate = panelManagerViewModel.executeOrRequestPermission(
+          type: .location(trigger: .mapTracking),
+          in: permissionService,
+          action: { [weak chartViewModel = chartViewModel] in
+              chartViewModel?.toggleTrackingMode()
+          }
+      ) {
+          permissionGateType = gate
+      }
+    }) {
+      Image(marineIcon: trackingIconName(for: chartViewModel.trackingMode))
+        .marineFont(.title3)
+        .foregroundColor(.white)
+    }
+    .buttonStyle(MarineFABStyle(backgroundColor: trackingBackgroundColor(for: chartViewModel.trackingMode)))
+  }
+
+  private var checklistButton: some View {
+    ActiveChecklistButtonView(progress: checklistOverlayViewModel.progressRatio) {
+      checklistOverlayViewModel.openActiveChecklists()
+    }
+  }
+
+  @ViewBuilder
+  private var routeButton: some View {
+    if let resolvedRoute = activeRouteService.resolved {
+      ActiveRouteButtonView(
+        progress: resolvedRoute.progressRatio,
+        targetPosition: resolvedRoute.targetPosition,
+        pointCount: resolvedRoute.pointCount
+      ) {
+        panelManagerViewModel.openRouteDetailPanel(routeID: resolvedRoute.route.id)
+      }
+    }
+  }
+
+  /// Controls currently on screen. An action card leaves only the ones that drive the map (focus mode).
+  private var visibleControls: Set<MapControl> {
+    var controls: Set<MapControl> = [.location, .compass]
+    guard !chartViewModel.isActionConfirmationCardActive else { return controls }
+    controls.insert(.command)
+    if activeRouteService.resolved != nil { controls.insert(.route) }
+    if checklistOverlayViewModel.hasActiveChecklists { controls.insert(.checklist) }
+    return controls
+  }
+
+  private func mapControlsLayout(safeArea: EdgeInsets) -> MapControlsLayout? {
+    guard let screenRegions else { return nil }
+    let cardHeight = panelManagerViewModel.actionConfirmationCardHeight
+    let isCardShown = chartViewModel.isActionConfirmationCardActive && cardHeight > 0
+    return MapControlsLayout(
+      screen: MapControlsLayout.Screen(
+        size: screenRegions.size,
+        leadingInset: safeArea.leading,
+        trailingInset: safeArea.trailing,
+        bottomInset: safeArea.bottom,
+        occlusions: screenRegions.occlusions,
+        folds: screenRegions.folds,
+        isFoldable: screenRegions.isFoldable
+      ),
+      controls: visibleControls,
+      diameter: fabSide,
+      spacing: MarineTheme.Spacing.medium,
+      topLimit: chartViewModel.hudBottomEdge ?? safeArea.top,
+      bottomClearance: isCardShown ? cardHeight + panelManagerViewModel.actionConfirmationCardBottomPadding : 0
+    )
+  }
+
+  /// Buttons placed one by one in full-screen coordinates. The compass slot is filled by the native MapLibre view.
+  private func sideControls(_ layout: MapControlsLayout) -> some View {
+    ZStack {
+      if let center = layout.centers[.command] {
+        CommandButtonView()
+          .position(center)
+      }
+      if let center = layout.centers[.location] {
+        locationButton
+          .position(center)
+      }
+      if let center = layout.centers[.route] {
+        routeButton
+          .position(center)
+      }
+      if let center = layout.centers[.checklist] {
+        checklistButton
+          .position(center)
+      }
+    }
+    .ignoresSafeArea()
+    .animation(.easeInOut(duration: 0.25), value: layout)
   }
 
   // Marine Dashboard View
