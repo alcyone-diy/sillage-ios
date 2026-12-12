@@ -69,7 +69,7 @@ actor GeoGaragePackageService: GeoGaragePackageServiceProtocol {
       (data, response) = try await session.data(for: urlRequest)
     } catch {
       Logger.caas.error("Failed to execute package request: \(error.localizedDescription, privacy: .public)")
-      throw CaasError.networkError(underlying: error.localizedDescription)
+      throw CaasError.fromTransportError(error)
     }
 
     guard let httpResponse = response as? HTTPURLResponse else {
@@ -123,7 +123,7 @@ actor GeoGaragePackageService: GeoGaragePackageServiceProtocol {
     do {
       (data, response) = try await session.data(for: urlRequest)
     } catch {
-      throw CaasError.networkError(underlying: error.localizedDescription)
+      throw CaasError.fromTransportError(error)
     }
 
     guard let httpResponse = response as? HTTPURLResponse else {
@@ -168,7 +168,7 @@ actor GeoGaragePackageService: GeoGaragePackageServiceProtocol {
     do {
       (data, response) = try await session.data(for: urlRequest)
     } catch {
-      throw CaasError.networkError(underlying: error.localizedDescription)
+      throw CaasError.fromTransportError(error)
     }
 
     guard let httpResponse = response as? HTTPURLResponse else {

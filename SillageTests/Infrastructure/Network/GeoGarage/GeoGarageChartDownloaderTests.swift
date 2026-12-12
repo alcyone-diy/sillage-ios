@@ -404,4 +404,79 @@ final class GeoGarageChartDownloaderTests: XCTestCase {
     try? await Task.sleep(for: .milliseconds(50))
     XCTAssertEqual(callCount, 1)
   }
+
+  func testDownload_networkConnectionLost_throwsConnectivityUnavailable() async throws {
+    let packageUUID = try XCTUnwrap(UUID(uuidString: "7B1E2A91-62C1-4D87-A66A-1F539A27B0F1"))
+    let localizedOutage = NSError(
+      domain: NSURLErrorDomain,
+      code: NSURLErrorNetworkConnectionLost,
+      userInfo: [NSLocalizedDescriptionKey: "La connexion réseau a été perdue."]
+    )
+    MockURLProtocol.setErrorHandler { _ in localizedOutage }
+
+    let mockPackageService = MockPackageService()
+    let dbManager = try DatabaseManager.inMemory()
+    let repository = GeoGarageDownloadRepository(databaseManager: dbManager)
+    let downloader = GeoGarageChartDownloader(
+      packageService: mockPackageService,
+      downloadRepository: repository,
+      sessionConfiguration: MockURLProtocol.makeMockConfiguration(),
+      chartsDirectoryURL: tempDirURL
+    )
+
+    let downloadURL = try XCTUnwrap(URL(string: "https://caas.geogarage.com/packages/\(packageUUID.uuidString)/download"))
+    do {
+      _ = try await downloader.download(
+        packageID: packageUUID,
+        downloadURL: downloadURL,
+        expectedMD5: "d41d8cd98f00b204e9800998ecf8427e",
+        layerID: "shom",
+        layerName: "SHOM France",
+        boundsWKT: "POLYGON((-5 47, 0 47, 0 50, -5 50, -5 47))",
+        zoomMax: 14,
+        accessToken: "test_access_token"
+      )
+      XCTFail("Expected CaasError.connectivityUnavailable")
+    } catch {
+      guard case .connectivityUnavailable = error else {
+        XCTFail("Expected CaasError.connectivityUnavailable, got \(error)")
+        return
+      }
+    }
+  }
+
+  func testDownload_nonConnectivityTransportError_throwsDownloadFailed() async throws {
+    let packageUUID = try XCTUnwrap(UUID(uuidString: "9C4A1B20-2E51-4C9A-B203-08C7E2D45A10"))
+    MockURLProtocol.setErrorHandler { _ in URLError(.cannotDecodeRawData) }
+
+    let mockPackageService = MockPackageService()
+    let dbManager = try DatabaseManager.inMemory()
+    let repository = GeoGarageDownloadRepository(databaseManager: dbManager)
+    let downloader = GeoGarageChartDownloader(
+      packageService: mockPackageService,
+      downloadRepository: repository,
+      sessionConfiguration: MockURLProtocol.makeMockConfiguration(),
+      chartsDirectoryURL: tempDirURL
+    )
+
+    let downloadURL = try XCTUnwrap(URL(string: "https://caas.geogarage.com/packages/\(packageUUID.uuidString)/download"))
+    do {
+      _ = try await downloader.download(
+        packageID: packageUUID,
+        downloadURL: downloadURL,
+        expectedMD5: "d41d8cd98f00b204e9800998ecf8427e",
+        layerID: "shom",
+        layerName: "SHOM France",
+        boundsWKT: "POLYGON((-5 47, 0 47, 0 50, -5 50, -5 47))",
+        zoomMax: 14,
+        accessToken: "test_access_token"
+      )
+      XCTFail("Expected CaasError.downloadFailed")
+    } catch {
+      guard case .downloadFailed = error else {
+        XCTFail("Expected CaasError.downloadFailed, got \(error)")
+        return
+      }
+    }
+  }
 }

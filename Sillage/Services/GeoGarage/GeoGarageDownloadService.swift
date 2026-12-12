@@ -596,7 +596,7 @@ final class GeoGarageDownloadService: GeoGarageDownloadServiceProtocol {
     } catch is CancellationError {
       handlePipelineCancellation(id: localID)
     } catch {
-      if isConnectivityError(error) {
+      if CaasError.isLocalConnectivityError(error) {
         Logger.offline.info("Network connectivity error during CAAS download: \(error.localizedDescription, privacy: .public). Queued in pending state.")
         updateDownloadPhase(id: localID, to: .waitingForNetwork(message: String(localized: "Waiting for network connection…")))
       } else {
@@ -647,51 +647,6 @@ final class GeoGarageDownloadService: GeoGarageDownloadServiceProtocol {
     }
     notifyProgressObservers()
     processQueue()
-  }
-
-  // MARK: - Error Classification Helper
-
-  private func isConnectivityError(_ error: Error) -> Bool {
-    if let caasError = error as? CaasError {
-      switch caasError {
-      case .networkError(let underlying):
-        let lower = underlying.lowercased()
-        return lower.contains("offline") ||
-               lower.contains("internet") ||
-               lower.contains("connection") ||
-               lower.contains("network") ||
-               lower.contains("unreachable")
-      default:
-        return false
-      }
-    }
-
-    if let urlError = error as? URLError {
-      switch urlError.code {
-      case .notConnectedToInternet,
-           .networkConnectionLost,
-           .dataNotAllowed,
-           .internationalRoamingOff:
-        return true
-      default:
-        return false
-      }
-    }
-
-    let nsError = error as NSError
-    if nsError.domain == NSURLErrorDomain {
-      switch nsError.code {
-      case NSURLErrorNotConnectedToInternet,
-           NSURLErrorNetworkConnectionLost,
-           NSURLErrorDataNotAllowed,
-           NSURLErrorInternationalRoamingOff:
-        return true
-      default:
-        return false
-      }
-    }
-
-    return false
   }
 
   private func postFailureMessage(_ errorMessage: String, isAuthenticationError: Bool = false) {

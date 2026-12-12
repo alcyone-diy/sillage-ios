@@ -763,4 +763,53 @@ final class GeoGarageDownloadProgressTests: XCTestCase {
       XCTFail("Expected .failed on CaasError.authenticationRequired, got \(service.downloadPhase)")
     }
   }
+
+  func testErrorClassification_nonEnglishConnectivityUnavailableQueuesWaiting_whileGenericNetworkErrorFails() async throws {
+    let packageService = MockPackageService()
+    packageService.customRequestError = CaasError.connectivityUnavailable(underlying: "La connexion réseau a été perdue.")
+    let downloader = MockChartDownloader()
+    let dbManager = try DatabaseManager.inMemory()
+    let repository = GeoGarageDownloadRepository(databaseManager: dbManager)
+    let preferences = makePreferencesService()
+    let networkMonitor = MockNetworkMonitor()
+    let messageService = MessageService()
+
+    let service = GeoGarageDownloadService(
+      packageService: packageService,
+      downloader: downloader,
+      downloadRepository: repository,
+      preferencesService: preferences,
+      networkMonitor: networkMonitor,
+      messageService: messageService,
+      keychainManager: makeKeychainManager()
+    )
+
+    // 1. CaasError.connectivityUnavailable with French description -> .waitingForNetwork, pending retained
+    service.startDownload(layerID: "shom", layerName: "SHOM", zoneWKT: "POLYGON(())", zoomMax: 12)
+    for _ in 0..<100 {
+      if case .waitingForNetwork = service.downloadPhase { break }
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    if case .waitingForNetwork = service.downloadPhase {
+      XCTAssertEqual(preferences.pendingCAASDownloads.count, 1)
+      XCTAssertTrue(messageService.messages.isEmpty)
+    } else {
+      XCTFail("Expected .waitingForNetwork on localized connectivity outage, got \(service.downloadPhase)")
+    }
+
+    service.cancelDownload()
+
+    // 2. Non-connectivity CaasError.networkError -> .failed and purged even if message contains English keywords
+    packageService.customRequestError = CaasError.networkError(underlying: "The Internet connection appears to be offline.")
+    service.startDownload(layerID: "shom", layerName: "SHOM", zoneWKT: "POLYGON(())", zoomMax: 12)
+    for _ in 0..<100 {
+      if case .failed = service.downloadPhase { break }
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    if case .failed = service.downloadPhase {
+      XCTAssertTrue(preferences.pendingCAASDownloads.isEmpty)
+    } else {
+      XCTFail("Expected .failed on non-connectivity CaasError.networkError, got \(service.downloadPhase)")
+    }
+  }
 }

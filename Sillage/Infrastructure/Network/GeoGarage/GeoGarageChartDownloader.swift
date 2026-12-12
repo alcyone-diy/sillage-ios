@@ -208,7 +208,7 @@ final class GeoGarageChartDownloader: NSObject, GeoGarageChartDownloaderProtocol
         } catch {
           tasksLock.withLock { _ = $0.removeValue(forKey: taskID) }
           Logger.caas.error("Download failed for package \(packageID.uuidString, privacy: .public): \(error.localizedDescription, privacy: .public)")
-          throw CaasError.downloadFailed(underlying: error.localizedDescription)
+          throw CaasError.fromTransportError(error) { .downloadFailed(underlying: $0) }
         }
       }
     }

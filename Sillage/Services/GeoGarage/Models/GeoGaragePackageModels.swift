@@ -300,6 +300,7 @@ nonisolated enum CaasError: Error, LocalizedError, Sendable, Equatable {
   case downloadFailed(underlying: String)
   case md5Mismatch(expected: String, actual: String)
   case pollingTimeout
+  case connectivityUnavailable(underlying: String)
   case networkError(underlying: String)
   case invalidDownloadURL(raw: String)
   case fileSystemError(underlying: String)
@@ -323,6 +324,8 @@ nonisolated enum CaasError: Error, LocalizedError, Sendable, Equatable {
       return String(localized: "File integrity check failed. Expected \(expected), got \(actual).")
     case .pollingTimeout:
       return String(localized: "Package generation timed out. Please try again later.")
+    case .connectivityUnavailable(let msg):
+      return String(localized: "Network connection unavailable: \(msg).")
     case .networkError(let msg):
       return String(localized: "Network error: \(msg).")
     case .invalidDownloadURL(let raw):
@@ -340,5 +343,45 @@ nonisolated enum CaasError: Error, LocalizedError, Sendable, Equatable {
     case .diskSpaceUnavailable:
       return String(localized: "Unable to verify available storage space. Download cancelled to protect existing offline charts.")
     }
+  }
+
+  /// Classifies local connectivity outages strictly by typed error code rather than parsing
+  /// `localizedDescription`, which is localized by iOS and breaks on non-English devices at sea.
+  static func isLocalConnectivityError(_ error: Error) -> Bool {
+    if let caasError = error as? CaasError {
+      if case .connectivityUnavailable = caasError {
+        return true
+      }
+      return false
+    }
+
+    if let urlError = error as? URLError {
+      switch urlError.code {
+      case .notConnectedToInternet,
+           .networkConnectionLost,
+           .dataNotAllowed,
+           .internationalRoamingOff:
+        return true
+      default:
+        return false
+      }
+    }
+
+    return false
+  }
+
+  /// Maps a raw transport error to `.connectivityUnavailable` when it represents a local outage,
+  /// preserving typed connectivity classification before flattening the description for logging/UI.
+  static func fromTransportError(
+    _ error: Error,
+    fallback: (String) -> CaasError = { .networkError(underlying: $0) }
+  ) -> CaasError {
+    if let caasError = error as? CaasError {
+      return caasError
+    }
+    if isLocalConnectivityError(error) {
+      return .connectivityUnavailable(underlying: error.localizedDescription)
+    }
+    return fallback(error.localizedDescription)
   }
 }

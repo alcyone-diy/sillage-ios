@@ -257,6 +257,58 @@ final class GeoGaragePackageModelsTests: XCTestCase {
     XCTAssertFalse(error.errorDescription?.isEmpty ?? true)
   }
 
+  func testCaasError_connectivityUnavailableHasDescription() {
+    let error = CaasError.connectivityUnavailable(underlying: "La connexion réseau a été perdue.")
+    XCTAssertFalse(error.errorDescription?.isEmpty ?? true)
+  }
+
+  func testCaasError_isLocalConnectivityError_classifiesTypedErrorsRegardlessOfLocale() {
+    XCTAssertTrue(CaasError.isLocalConnectivityError(CaasError.connectivityUnavailable(underlying: "La connexion réseau a été perdue.")))
+    XCTAssertTrue(CaasError.isLocalConnectivityError(URLError(.notConnectedToInternet)))
+    XCTAssertTrue(CaasError.isLocalConnectivityError(URLError(.networkConnectionLost)))
+    XCTAssertTrue(CaasError.isLocalConnectivityError(URLError(.dataNotAllowed)))
+    XCTAssertTrue(CaasError.isLocalConnectivityError(URLError(.internationalRoamingOff)))
+
+    let frenchNSURLError = NSError(
+      domain: NSURLErrorDomain,
+      code: NSURLErrorNetworkConnectionLost,
+      userInfo: [NSLocalizedDescriptionKey: "La connexion réseau a été perdue."]
+    )
+    XCTAssertTrue(CaasError.isLocalConnectivityError(frenchNSURLError))
+
+    // String-based heuristics must no longer classify arbitrary errors as connectivity outages
+    XCTAssertFalse(CaasError.isLocalConnectivityError(CaasError.networkError(underlying: "The Internet connection appears to be offline.")))
+    XCTAssertFalse(CaasError.isLocalConnectivityError(CaasError.downloadFailed(underlying: "The Internet connection appears to be offline.")))
+    XCTAssertFalse(CaasError.isLocalConnectivityError(CaasError.requestFailed(statusCode: 500)))
+    XCTAssertFalse(CaasError.isLocalConnectivityError(URLError(.badServerResponse)))
+    XCTAssertFalse(CaasError.isLocalConnectivityError(URLError(.cancelled)))
+    XCTAssertFalse(CaasError.isLocalConnectivityError(NSError(domain: "CustomDomain", code: NSURLErrorNotConnectedToInternet)))
+  }
+
+  func testCaasError_fromTransportError_preservesConnectivityClassification() {
+    let frenchOutage = NSError(
+      domain: NSURLErrorDomain,
+      code: NSURLErrorNetworkConnectionLost,
+      userInfo: [NSLocalizedDescriptionKey: "La connexion réseau a été perdue."]
+    )
+    XCTAssertEqual(
+      CaasError.fromTransportError(frenchOutage),
+      .connectivityUnavailable(underlying: "La connexion réseau a été perdue.")
+    )
+
+    let tlsFailure = URLError(.secureConnectionFailed)
+    if case .networkError = CaasError.fromTransportError(tlsFailure) {
+      // Expected
+    } else {
+      XCTFail("Expected .networkError for non-connectivity transport failure")
+    }
+
+    // Existing CaasError values must pass through unchanged (idempotent)
+    let existingOutage = CaasError.connectivityUnavailable(underlying: "La connexion réseau a été perdue.")
+    XCTAssertEqual(CaasError.fromTransportError(existingOutage), existingOutage)
+    XCTAssertEqual(CaasError.fromTransportError(CaasError.authenticationRequired), .authenticationRequired)
+  }
+
   // MARK: - GeoGarageDownloadPhaseState Equatable
 
   func testDownloadPhaseState_equatable() {

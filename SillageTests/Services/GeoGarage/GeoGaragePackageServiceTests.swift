@@ -455,4 +455,54 @@ final class GeoGaragePackageServiceTests: XCTestCase {
       XCTAssertEqual(error, .authenticationRequired)
     }
   }
+
+  func testRequestPackage_networkConnectionLost_throwsConnectivityUnavailable() async throws {
+    let localizedError = NSError(
+      domain: NSURLErrorDomain,
+      code: NSURLErrorNetworkConnectionLost,
+      userInfo: [NSLocalizedDescriptionKey: "La connexion réseau a été perdue."]
+    )
+    MockURLProtocol.setErrorHandler { _ in localizedError }
+
+    let service = GeoGaragePackageService(
+      baseURL: try XCTUnwrap(URL(string: "https://caas.geogarage.com")),
+      session: session
+    )
+    let request = PackageRequest(
+      layerID: "shom",
+      zoneWKT: "POLYGON((-5 47, 0 47, 0 50, -5 50, -5 47))",
+      zoomMax: 14,
+      format: .mbtiles,
+      cipher: .v4
+    )
+
+    do {
+      _ = try await service.requestPackage(request, accessToken: "token")
+      XCTFail("Expected CaasError.connectivityUnavailable")
+    } catch {
+      guard case .connectivityUnavailable = error else {
+        XCTFail("Expected CaasError.connectivityUnavailable, got \(error)")
+        return
+      }
+    }
+  }
+
+  func testFetchStatus_nonConnectivityURLError_throwsNetworkError() async throws {
+    MockURLProtocol.setErrorHandler { _ in URLError(.secureConnectionFailed) }
+
+    let service = GeoGaragePackageService(
+      baseURL: try XCTUnwrap(URL(string: "https://caas.geogarage.com")),
+      session: session
+    )
+
+    do {
+      _ = try await service.fetchStatus(packageID: UUID(), accessToken: "token")
+      XCTFail("Expected CaasError.networkError")
+    } catch {
+      guard case .networkError = error else {
+        XCTFail("Expected CaasError.networkError, got \(error)")
+        return
+      }
+    }
+  }
 }

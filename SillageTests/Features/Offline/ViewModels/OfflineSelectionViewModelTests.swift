@@ -620,7 +620,7 @@ final class OfflineSelectionViewModelTests: XCTestCase {
 
   func testStartDownload_whenConnectivityErrorOccurs_entersWaitingState_andRetainsPendingState() async throws {
     let packageService = MockPackageService()
-    packageService.shouldThrowOnRequest = CaasError.networkError(underlying: "The Internet connection appears to be offline.")
+    packageService.shouldThrowOnRequest = CaasError.connectivityUnavailable(underlying: "La connexion réseau a été perdue.")
 
     let (sut, _, _, _, _, _, _, prefs) = makeSUT(packageService: packageService)
 
