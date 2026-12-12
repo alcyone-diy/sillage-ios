@@ -101,13 +101,9 @@ public final class PanelManagerViewModel {
     openPanel(.command)
   }
 
-  /// Opens the command panel directly on a route's detail screen as a standalone entry (no back stack).
+  /// Opens the command panel specifically directed to a route's detail screen.
   public func openRouteDetailPanel(routeID: String) {
-    let directPath: [CommandDestination] = [.routeDetail(routeID)]
-    if commandPath != directPath {
-      commandPath = directPath
-    }
-    openPanel(.command)
+    openCommandDestination(.routeDetail(routeID))
   }
 
   /// Closes any active panel and resets the UI path state after the dismiss animation completes.

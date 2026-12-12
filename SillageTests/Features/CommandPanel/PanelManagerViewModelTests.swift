@@ -124,20 +124,19 @@ final class PanelManagerViewModelTests: XCTestCase {
     XCTAssertEqual(viewModel.commandPath, [.offlineCharts])
   }
 
-  func testOpenRouteDetailPanelSetsDirectDestination() {
-    viewModel.commandPath = [.settings]
+  func testOpenRouteDetailPanelAppendsDestination() {
     viewModel.openRouteDetailPanel(routeID: "route-1")
 
     XCTAssertEqual(viewModel.activePanel, .command)
     XCTAssertEqual(viewModel.commandPath, [.routeDetail("route-1")])
 
-    // Re-calling for the same route keeps the path unchanged
+    // Re-calling for the same route should not duplicate the destination
     viewModel.openRouteDetailPanel(routeID: "route-1")
     XCTAssertEqual(viewModel.commandPath, [.routeDetail("route-1")])
 
-    // Opening a different route replaces the direct destination without stacking
+    // Opening a different route appends it on top
     viewModel.openRouteDetailPanel(routeID: "route-2")
-    XCTAssertEqual(viewModel.commandPath, [.routeDetail("route-2")])
+    XCTAssertEqual(viewModel.commandPath, [.routeDetail("route-1"), .routeDetail("route-2")])
   }
 
   // MARK: - Intent Routing
