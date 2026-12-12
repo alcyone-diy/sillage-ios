@@ -76,7 +76,19 @@ public final class RouteDetailViewModel {
     }
   }
 
+  /// The route being sailed is always drawn on the chart, so its visibility toggle is locked to ON
+  /// without overwriting the saved preference (which takes effect again once navigation stops).
+  public var isVisibilityLocked: Bool {
+    routeService.lockedRouteID == routeID
+  }
+
+  /// Effective visibility on the chart: always `true` while the route is being sailed.
+  public var isShownOnChart: Bool {
+    isVisibilityLocked || (route?.isVisible ?? false)
+  }
+
   public func setVisibility(_ isVisible: Bool) {
+    guard !isVisibilityLocked else { return }
     let routeID = self.routeID
     let routeService = self.routeService
     Task { [weak self] in

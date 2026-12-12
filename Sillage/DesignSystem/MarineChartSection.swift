@@ -16,6 +16,8 @@ struct MarineChartSection: View {
   @Environment(\.marineTheme) private var marineTheme
 
   @Binding var isVisible: Bool
+  /// Disables only the visibility toggle while keeping the center button active (e.g. when visibility is forced on).
+  var isVisibilityDisabled: Bool = false
   /// Disables both controls while the caller is loading something (e.g. a track's points).
   var isBusy: Bool = false
   /// Optional explanation shown under the section (e.g. only one track can be displayed at a time).
@@ -29,7 +31,7 @@ struct MarineChartSection: View {
         .marineFont(.body)
         .marineListCell()
         .tint(marineTheme.colors.primary)
-        .disabled(isBusy)
+        .disabled(isBusy || isVisibilityDisabled)
 
       if let onCenter {
         Button(action: onCenter) {

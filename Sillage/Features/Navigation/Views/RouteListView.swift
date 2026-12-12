@@ -62,12 +62,13 @@ struct RouteListView: View {
 
               // Declared after Start/Stop on purpose: the first button is the one a full swipe triggers, and hiding
               // a route is secondary (reversible, no confirmation needed).
+              let isShown = isSailed || route.isVisible
               Button {
                 setVisibility(!route.isVisible, for: route)
               } label: {
                 Label(
-                  route.isVisible ? "Hide" : "Show",
-                  systemImage: (route.isVisible ? MarineIcon.visibilityOff : MarineIcon.visibilityOn).rawValue
+                  isShown ? "Hide" : "Show",
+                  systemImage: (isShown ? MarineIcon.visibilityOff : MarineIcon.visibilityOn).rawValue
                 )
               }
               // Hiding the route being sailed would blank the line the boat is steering along.

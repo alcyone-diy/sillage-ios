@@ -169,4 +169,26 @@ struct RouteDetailViewModelTests {
     let recreated = RouteDetailViewModel(routeID: route.id, routeService: service)
     #expect((recreated.displayedError as? RouteError) == .consecutiveDuplicatePoints)
   }
+
+  @Test("Locked route reports shown on chart and ignores visibility toggles without overwriting the saved preference")
+  func lockedRouteVisibilityIsForcedOnWithoutMutatingPreference() async throws {
+    let (sut, service, route) = try await makeSUT()
+    try await service.setRouteVisibility(id: route.id, isVisible: false)
+    #expect(!sut.isShownOnChart)
+    #expect(!sut.isVisibilityLocked)
+
+    service.setLockedRoute(id: route.id)
+    #expect(sut.isShownOnChart)
+    #expect(sut.isVisibilityLocked)
+
+    // Calling setVisibility while locked must not alter the persisted flag.
+    sut.setVisibility(true)
+    sut.setVisibility(false)
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(service.route(id: route.id)?.isVisible == false)
+
+    service.setLockedRoute(id: nil)
+    #expect(!sut.isVisibilityLocked)
+    #expect(!sut.isShownOnChart)
+  }
 }

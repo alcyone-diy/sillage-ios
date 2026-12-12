@@ -92,9 +92,10 @@ struct RouteDetailView: View {
       summarySection(for: route)
       MarineChartSection(
         isVisible: Binding(
-          get: { route.isVisible },
+          get: { viewModel.isShownOnChart },
           set: { viewModel.setVisibility($0) }
         ),
+        isVisibilityDisabled: viewModel.isVisibilityLocked,
         // Same rule as waypoint and track: centering closes the panel, so it is only offered while reading.
         onCenter: editMode.isEditing ? nil : route.boundingBox.map { bounds in
           { centerOnChart(route, bounds: bounds) }
@@ -157,7 +158,7 @@ struct RouteDetailView: View {
   /// Frames the whole route on the chart and gets the panel out of the way.
   private func centerOnChart(_ route: Route, bounds: GeographicBoundingBox) {
     // A hidden route would be framed but invisible: make it visible first.
-    if !route.isVisible {
+    if !viewModel.isShownOnChart {
       viewModel.setVisibility(true)
     }
     // Same insets as the Go To framing: keeps the route clear of the top HUD and the bottom floating buttons.
