@@ -19,35 +19,6 @@ enum MapConstants {
   static let ambientCacheSize: UInt64 = 524_288_000
 }
 
-struct OfflineRegionInfo: Identifiable, Equatable, Sendable {
-  let id: String
-  let name: String
-  let sizeInBytes: UInt64
-  let isComplete: Bool
-  let progress: Double?
-  let expectedResources: UInt64
-  let completedResources: UInt64
-  let estimatedTimeRemaining: TimeInterval?
-}
-
-public enum OfflineMapManagerError: LocalizedError {
-  case encodingFailed
-  case downloadInterrupted
-  case packNotFound(id: String)
-  case unknown
-  case sdkError(Error)
-
-  public var errorDescription: String? {
-    switch self {
-    case .encodingFailed: return String(localized: "Internal error encoding context.")
-    case .downloadInterrupted: return String(localized: "Download interrupted.")
-    case .packNotFound(let id): return String(localized: "Offline chart not found (id: \(id)).")
-    case .unknown: return String(localized: "An unknown error occurred.")
-    case .sdkError(let error): return error.localizedDescription
-    }
-  }
-}
-
 extension MLNOfflinePackState {
   fileprivate var debugDescription: String {
     switch self {
