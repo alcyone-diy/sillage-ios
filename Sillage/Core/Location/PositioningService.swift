@@ -15,6 +15,11 @@ public protocol LocationUpdateToken: AnyObject, Sendable {
   func invalidate()
 }
 
+@MainActor
+public protocol BackgroundLocationToken: AnyObject, Sendable {
+  func invalidate()
+}
+
 protocol PositioningService {
   var currentAuthorizationStatus: PositioningAuthorizationStatus { get }
   var locationUpdates: AsyncStream<PositioningState> { get }

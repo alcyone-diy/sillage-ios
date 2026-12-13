@@ -13,11 +13,6 @@ import CoreLocation
 import OSLog
 import os
 
-@MainActor
-public protocol BackgroundLocationToken: AnyObject {
-  func invalidate()
-}
-
 /// Hardware positioning service bridging Apple CoreLocation with the Sillage positioning domain.
 ///
 /// Architecture & Design Decisions:
@@ -163,7 +158,7 @@ class CoreLocationPositioningService: NSObject, PositioningService, CLLocationMa
 
     // Hardware Accuracy: Configured at the locationManager level so locationd applies it upstream.
     self.locationManager.desiredAccuracy = PositioningConfig.clAccuracy(for: initialAccuracyMode)
-    Logger.telemetry.info("CoreLocationPositioningService initialised with accuracy: \(initialAccuracyMode.displayName, privacy: .public)")
+    Logger.telemetry.info("CoreLocationPositioningService initialised with accuracy: \(initialAccuracyMode.rawValue, privacy: .public)")
 
     // Hardware Throttling: Managed in meters by locationd to prevent unnecessary CPU wakeups (Rule 10).
     self.locationManager.distanceFilter = PositioningConfig.defaultDistanceFilter
@@ -202,7 +197,7 @@ class CoreLocationPositioningService: NSObject, PositioningService, CLLocationMa
   func setDesiredAccuracy(_ mode: GPSAccuracyMode) {
     let accuracy = PositioningConfig.clAccuracy(for: mode)
     locationManager.desiredAccuracy = accuracy
-    Logger.telemetry.info("GPS desiredAccuracy changed to \(mode.displayName, privacy: .public) (\(accuracy, privacy: .public))")
+    Logger.telemetry.info("GPS desiredAccuracy changed to \(mode.rawValue, privacy: .public) (\(accuracy, privacy: .public))")
   }
 
   // MARK: - Pauses Location Updates Automatically (Debug)

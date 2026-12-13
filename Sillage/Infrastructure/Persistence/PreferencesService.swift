@@ -13,26 +13,6 @@ import CoreLocation
 import Observation
 import OSLog
 
-// MARK: - GPS Accuracy Mode
-
-/// Available GPS accuracy levels. Mapped to CLLocationAccuracy exclusively
-/// inside CoreLocationPositioningService, keeping this type free of CoreLocation.
-enum GPSAccuracyMode: String, CaseIterable, Sendable {
-  case bestForNavigation = "bestForNavigation"
-  case best             = "best"
-  case tenMeters        = "tenMeters"
-  case hundredMeters    = "hundredMeters"
-
-  var displayName: String {
-    switch self {
-    case .bestForNavigation: return "Best for Navigation"
-    case .best:              return "Best"
-    case .tenMeters:         return "~10 m"
-    case .hundredMeters:     return "~100 m"
-    }
-  }
-}
-
 // MARK: - Pending CAAS Download State Preservation
 
 /// Persistent record of an in-flight CAAS download to survive iOS app termination or crashes.

@@ -481,4 +481,15 @@ extension COGSOGCalculationSource {
     }
   }
 }
+
+extension GPSAccuracyMode {
+  var displayName: String {
+    switch self {
+    case .bestForNavigation: return "Best for Navigation"
+    case .best:              return "Best"
+    case .tenMeters:         return "~10 m"
+    case .hundredMeters:     return "~100 m"
+    }
+  }
+}
 #endif

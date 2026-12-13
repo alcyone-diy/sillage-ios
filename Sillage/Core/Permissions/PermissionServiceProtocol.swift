@@ -9,54 +9,21 @@
 //
 
 import Foundation
-import UserNotifications
+
+/// Authorization state for a system permission exposed to the domain and UI layers.
+public enum PermissionStatus: Sendable, Equatable {
+  case unknown
+  case notDetermined
+  case authorized
+  case denied
+}
 
 /// Availability of an individual system notification capability (such as Critical Alerts or Time Sensitive alerts).
-public nonisolated enum NotificationAlertCapabilityStatus: Sendable, Equatable {
+public enum NotificationAlertCapabilityStatus: Sendable, Equatable {
   case unknown
   case notSupported
   case disabled
   case enabled
-}
-
-/// Thread-safe snapshot of `UNNotificationSettings` fields needed by the permission layer and tests.
-public nonisolated struct NotificationSettingsSnapshot: Sendable, Equatable {
-  public let authorizationStatus: UNAuthorizationStatus
-  public let criticalAlertSetting: UNNotificationSetting
-  public let timeSensitiveSetting: UNNotificationSetting
-
-  public init(
-    authorizationStatus: UNAuthorizationStatus,
-    criticalAlertSetting: UNNotificationSetting,
-    timeSensitiveSetting: UNNotificationSetting
-  ) {
-    self.authorizationStatus = authorizationStatus
-    self.criticalAlertSetting = criticalAlertSetting
-    self.timeSensitiveSetting = timeSensitiveSetting
-  }
-}
-
-/// Abstraction over `UNUserNotificationCenter` permission APIs so authorization flows remain testable without system XPC calls.
-public nonisolated protocol NotificationAuthorizationProviding: Sendable {
-  func notificationSettings() async -> NotificationSettingsSnapshot
-  func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool
-}
-
-public nonisolated struct SystemNotificationAuthorizationProvider: NotificationAuthorizationProviding {
-  public init() {}
-
-  public func notificationSettings() async -> NotificationSettingsSnapshot {
-    let settings = await UNUserNotificationCenter.current().notificationSettings()
-    return NotificationSettingsSnapshot(
-      authorizationStatus: settings.authorizationStatus,
-      criticalAlertSetting: settings.criticalAlertSetting,
-      timeSensitiveSetting: settings.timeSensitiveSetting
-    )
-  }
-
-  public func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool {
-    try await UNUserNotificationCenter.current().requestAuthorization(options: options)
-  }
 }
 
 @MainActor

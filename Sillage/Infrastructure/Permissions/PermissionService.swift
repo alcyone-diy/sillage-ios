@@ -15,13 +15,6 @@ import Observation
 import OSLog
 import UIKit
 
-public enum PermissionStatus: Sendable, Equatable {
-    case unknown
-    case notDetermined
-    case authorized
-    case denied
-}
-
 /// `PermissionService` acts as the single source of truth for all system permissions.
 /// **IMPORTANT ARCHITECTURAL RULE:**
 /// This service must NEVER be used to hide or block business logic that could otherwise function in a degraded mode.
