@@ -105,6 +105,9 @@ final class TelemetryHUDDragGeometry {
 /// UIKit rather than a SwiftUI `DragGesture`: only a recognizer can decline to begin, which lets the tray's
 /// horizontal scroll view keep sideways swipes.
 struct TelemetryCellDragGesture: UIGestureRecognizerRepresentable {
+  /// Disabled outside edit mode instead of conditionally detaching the gesture via `if/else`,
+  /// keeping the cell's structural view identity intact across edit-mode transitions.
+  let isEnabled: Bool
   /// Tray cells sit in a horizontal scroll view: they start a drag only on a mostly vertical movement.
   let requiresVerticalStart: Bool
   let onChanged: (_ start: CGPoint, _ location: CGPoint) -> Void
@@ -117,11 +120,14 @@ struct TelemetryCellDragGesture: UIGestureRecognizerRepresentable {
   func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
     let recognizer = UIPanGestureRecognizer()
     recognizer.maximumNumberOfTouches = 1
+    recognizer.isEnabled = isEnabled
+    context.coordinator.requiresVerticalStart = requiresVerticalStart
     recognizer.delegate = context.coordinator
     return recognizer
   }
 
   func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+    recognizer.isEnabled = isEnabled
     context.coordinator.requiresVerticalStart = requiresVerticalStart
   }
 

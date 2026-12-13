@@ -360,100 +360,99 @@ private struct CellJiggleModifier: ViewModifier {
   }
 }
 
-/// Makes a cell draggable in edit mode and reports its frame, so the HUD can find the drop target under the finger.
-/// The HUD draws the copy that follows the finger. In the HUD, the dragged instrument's cell becomes an empty slot:
-/// it is where the value lands on release, and the other values move aside to make room for it. In the tray, the
-/// source cell only fades, since the instrument has not left it yet.
+/// Makes a cell draggable in edit mode. The HUD draws the copy that follows the finger; in the HUD the dragged cell
+/// becomes an empty slot, and in the tray the source cell fades.
+/// Keeps a single structural view branch (disabling the recognizer outside edit mode) so toggling edit mode never
+/// tears down and cross-fades cells via `_ConditionalContent`.
 private struct CellDragDropModifier: ViewModifier {
   let item: MarineTelemetryItem
   let editMode: TelemetryEditMode
   let dragDrop: TelemetryHUDDragDrop?
   @Environment(\.marineTheme) private var marineTheme
 
-  @ViewBuilder
   func body(content: Content) -> some View {
-    if editMode != .none, let dragDrop {
-      let isDragged = dragDrop.draggedID == item.id
-      content
-        // Hidden, not removed: the slot keeps the exact size of a cell.
-        .opacity(isDragged ? (editMode == .remove ? 0 : 0.3) : 1)
-        .overlay {
-          if isDragged, editMode == .remove {
-            let slot = RoundedRectangle(cornerRadius: MarineTheme.Spacing.tiny, style: .continuous)
-            slot
-              .fill(marineTheme.colors.accent.opacity(0.12))
-              .overlay(
-                slot.strokeBorder(
-                  marineTheme.colors.accent,
-                  style: StrokeStyle(lineWidth: MarineTheme.Metrics.borderWidth * 2, dash: [6, 4])
-                )
+    let isActive = editMode != .none && dragDrop != nil
+    let isDragged = isActive && dragDrop?.draggedID == item.id
+    content
+      // Hidden, not removed: the slot keeps the exact size of a cell.
+      .opacity(isDragged ? (editMode == .remove ? 0 : 0.3) : 1)
+      .overlay {
+        if isDragged, editMode == .remove {
+          let slot = RoundedRectangle(cornerRadius: MarineTheme.Spacing.tiny, style: .continuous)
+          slot
+            .fill(marineTheme.colors.accent.opacity(0.12))
+            .overlay(
+              slot.strokeBorder(
+                marineTheme.colors.accent,
+                style: StrokeStyle(lineWidth: MarineTheme.Metrics.borderWidth * 2, dash: [6, 4])
               )
-          }
+            )
         }
-        .gesture(
-          TelemetryCellDragGesture(
-            requiresVerticalStart: editMode == .add,
-            onChanged: { start, location in dragDrop.changed(item.id, start, location) },
-            onEnded: { location, isCancelled in dragDrop.ended(item.id, location, isCancelled) }
-          )
+      }
+      .gesture(
+        TelemetryCellDragGesture(
+          isEnabled: isActive,
+          requiresVerticalStart: editMode == .add,
+          onChanged: { start, location in dragDrop?.changed(item.id, start, location) },
+          onEnded: { location, isCancelled in dragDrop?.ended(item.id, location, isCancelled) }
         )
-    } else {
-      content
-    }
+      )
   }
 }
 
 /// Reports a cell's frame in `TelemetryHUDDragDrop.coordinateSpace` for both drag-and-drop and tap hit-testing.
+/// Keeps a single structural branch and short-circuits geometry reads when `onFrameChanged == nil`
+/// (e.g., `dragPreviewView` moving at 60–120 Hz inside the same coordinate space).
 private struct CellFrameReporterModifier: ViewModifier {
   let itemID: String
   let onFrameChanged: ((String, CGRect) -> Void)?
 
-  @ViewBuilder
   func body(content: Content) -> some View {
-    if let onFrameChanged {
-      content.onGeometryChange(for: CGRect.self) { $0.frame(in: TelemetryHUDDragDrop.coordinateSpace) } action: { frame in
-        onFrameChanged(itemID, frame)
+    let isReporting = onFrameChanged != nil
+    content.onGeometryChange(for: CGRect?.self) { proxy in
+      isReporting ? proxy.frame(in: TelemetryHUDDragDrop.coordinateSpace) : nil
+    } action: { frame in
+      if let frame {
+        onFrameChanged?(itemID, frame)
       }
-    } else {
-      content
     }
   }
 }
 
 /// Exposes cell activation to VoiceOver without attaching an inner `.onTapGesture` that `.contextMenu` would swallow.
+/// Returns the same `ModifiedContent<Content, AccessibilityAttachmentModifier>` type in both branches (no `@ViewBuilder`)
+/// so toggling edit mode updates accessibility traits in place without tearing down the cell subtree.
 private struct CellAccessibilityTapModifier: ViewModifier {
   let itemID: String
   let onItemTapped: ((String) -> Void)?
 
-  @ViewBuilder
   func body(content: Content) -> some View {
     if let onItemTapped {
-      content
+      return content
         .accessibilityAddTraits(.isButton)
         .accessibilityAction {
           onItemTapped(itemID)
         }
     } else {
-      content
+      return content
+        .accessibilityAddTraits([])
     }
   }
 }
 
 /// Low-vision users get the cell enlarged on long press; the HUD itself keeps a fixed text size.
 /// Off while editing: its long press would compete with the drag of the cell.
+/// Keeps the condition inside the viewer builder (not wrapping `content`) so toggling edit mode preserves cell identity.
 private struct CellLargeContentModifier: ViewModifier {
   let item: MarineTelemetryItem
   let isEnabled: Bool
 
-  @ViewBuilder
   func body(content: Content) -> some View {
-    if isEnabled {
-      content.accessibilityShowsLargeContentViewer {
+    content.accessibilityShowsLargeContentViewer {
+      if isEnabled {
         Text(item.label)
         Text(verbatim: item.value)
       }
-    } else {
-      content
     }
   }
 }
