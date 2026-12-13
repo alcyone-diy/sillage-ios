@@ -255,6 +255,7 @@ struct MapLibreView: UIViewRepresentable {
     // Stop observing before the map view is torn down so no callback fires mid-teardown.
     coordinator.compassTransformObservation?.invalidate()
     coordinator.compassTransformObservation = nil
+    coordinator.parent.chartViewModel.isCoordinateVisible = nil
     coordinator.parent.offlineSelectionViewModel.defaultSelectionBoundsProvider = nil
     coordinator.cancelTasks()
   }

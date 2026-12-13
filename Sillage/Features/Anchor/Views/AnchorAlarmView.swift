@@ -440,9 +440,9 @@ public struct AnchorAlarmView: View {
       Logger.anchor.info("User requested to adjust anchor position")
       chartViewModel?.trackingMode = .free
       if let coord = viewModel.anchorCoordinate {
-        chartViewModel?.centerOnAnchor(coordinate: coord)
+        chartViewModel?.centerCamera(on: coord)
       } else if let vesselCoord = instrumentDampingService.state?.coordinate {
-        chartViewModel?.centerOnAnchor(coordinate: vesselCoord)
+        chartViewModel?.centerCamera(on: vesselCoord)
       }
       viewModel.startAdjustingAnchor()
       panelManagerViewModel?.closePanel()

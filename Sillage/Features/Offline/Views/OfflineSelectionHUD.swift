@@ -62,9 +62,7 @@ struct OfflineSelectionHUD: View {
         confirmIcon: "arrow.down.circle",
         isConfirmDisabled: !viewModel.isValidSize,
         onConfirm: {
-          if viewModel.startDownload() {
-            viewModel.isSelectionModeActive = false
-          }
+          viewModel.startDownload()
         },
         onHeightChange: { height in
           panelManagerViewModel?.actionConfirmationCardHeight = height

@@ -22,10 +22,11 @@ enum CameraMoveEvent {
 }
 
 /// Minimal viewport & framing interface for collaborators (such as `OfflineSelectionViewModel`)
-/// that need visible bounds and framing commands without coupling to the concrete `ChartViewModel`.
+/// that need visible bounds, HUD top clearance, and framing commands without coupling to the concrete `ChartViewModel`.
 @MainActor
 protocol ChartCameraControlling: AnyObject {
   var currentVisibleBounds: GeographicBoundingBox? { get }
+  var hudBottomEdge: CGFloat? { get }
   func fitBounds(
     _ bounds: GeographicBoundingBox,
     padding: UIEdgeInsets?,
@@ -496,11 +497,6 @@ final class ChartViewModel: ChartCameraControlling {
     emitCameraMove(.center(coordinate: coordinate, zoom: nil, heading: heading))
   }
 
-  /// Sets `trackingMode` to `.free` and centers the chart camera on `coordinate` while preserving zoom (`zoom: nil`).
-  func centerOnAnchor(coordinate: CLLocationCoordinate2D) {
-    centerCamera(on: coordinate)
-  }
-
   /// Centers the chart camera on the specified coordinate. Preserves the current zoom level when `zoom` is `nil`.
   func centerCamera(on coordinate: CLLocationCoordinate2D, zoom: Double? = nil) {
     self.trackingMode = .free
@@ -601,7 +597,7 @@ final class ChartViewModel: ChartCameraControlling {
 
   // MARK: - Measure Tool
 
-  var isCoordinateVisible: ((CLLocationCoordinate2D) -> Bool)?
+  @ObservationIgnored var isCoordinateVisible: ((CLLocationCoordinate2D) -> Bool)?
 
   /// Activates the 2-point measurement tool starting from `coordinate`, computing an initial end point
   /// positioned at a fixed screen distance independent of the map's zoom level.

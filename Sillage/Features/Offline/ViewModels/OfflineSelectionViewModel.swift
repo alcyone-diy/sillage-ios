@@ -94,7 +94,7 @@ final class OfflineSelectionViewModel {
   var defaultSelectionBoundsProvider: (() -> GeographicBoundingBox?)?
 
   @ObservationIgnored
-  private var calculationTask: Task<Void, Never>?
+  private var calculationTask: TaskCancellable?
 
   @ObservationIgnored
   private var maskCalculationTask: TaskCancellable?
@@ -142,6 +142,10 @@ final class OfflineSelectionViewModel {
     chartCamera.currentVisibleBounds
   }
 
+  var hudBottomEdge: CGFloat? {
+    chartCamera.hudBottomEdge
+  }
+
   private var availableLayers: [GeoGarageLayer] {
     geoGarageSessionService.availableLayers
   }
@@ -182,10 +186,6 @@ final class OfflineSelectionViewModel {
     self.keychainManager = keychainManager
   }
 
-  deinit {
-    calculationTask?.cancel()
-  }
-
   // MARK: - Selection Updates
 
   /// Updates the geographical bounding box linked to the UI selection area.
@@ -197,7 +197,7 @@ final class OfflineSelectionViewModel {
     refreshOfflineMask()
 
     calculationTask?.cancel()
-    calculationTask = Task { @MainActor [weak self] in
+    calculationTask = TaskCancellable(Task { @MainActor [weak self] in
       do {
         try await Task.sleep(for: .milliseconds(300))
         guard let self = self else { return }
@@ -210,7 +210,7 @@ final class OfflineSelectionViewModel {
       } catch {
         // Ignore
       }
-    }
+    })
   }
 
   /// Updates the position and size of the selection crop box.
@@ -233,6 +233,7 @@ final class OfflineSelectionViewModel {
     zoomMax = AppConstants.Cartography.Zoom.defaultOfflineZoomMax
     chartCatalogService.clearOfflineRegionHighlight()
     calculationTask?.cancel()
+    calculationTask = nil
   }
 
   /// Enters region selection mode for creating a new offline chart.
@@ -472,6 +473,7 @@ final class OfflineSelectionViewModel {
     chartToModify = nil
     pendingCustomName = nil
     calculationTask?.cancel()
+    calculationTask = nil
 
     let selectedLayer = availableLayers.first(where: { $0.layer == layerToDownload })
     let layerName = selectedLayer?.brandName ?? layerToDownload.uppercased()
@@ -535,6 +537,7 @@ final class OfflineSelectionViewModel {
     chartToModify = nil
     pendingCustomName = nil
     calculationTask?.cancel()
+    calculationTask = nil
 
     let replacingRegionID = chartBeingReplaced.map {
       URL(fileURLWithPath: $0.relativePath).lastPathComponent
@@ -568,6 +571,7 @@ final class OfflineSelectionViewModel {
     chartToModify = nil
     pendingCustomName = nil
     calculationTask?.cancel()
+    calculationTask = nil
 
     let selectedLayer = availableLayers.first(where: { $0.layer == layerToDownload })
     let layerName = selectedLayer?.brandName ?? layerToDownload.uppercased()

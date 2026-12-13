@@ -2094,6 +2094,7 @@ final class OfflineSelectionViewModelTests: XCTestCase {
     @MainActor
     final class SpyChartCamera: ChartCameraControlling {
       var currentVisibleBounds: GeographicBoundingBox?
+      var hudBottomEdge: CGFloat?
       var fittedBounds: [(bounds: GeographicBoundingBox, padding: UIEdgeInsets?, animated: Bool)] = []
 
       func fitBounds(_ bounds: GeographicBoundingBox, padding: UIEdgeInsets?, animated: Bool) {
@@ -2107,6 +2108,7 @@ final class OfflineSelectionViewModelTests: XCTestCase {
       northEast: CLLocationCoordinate2D(latitude: 47.0, longitude: -1.0)
     )
     spyCamera.currentVisibleBounds = expectedViewport
+    spyCamera.hudBottomEdge = 132.0
 
     let prefs = MockPreferencesService()
     prefs.clearAll()
@@ -2132,6 +2134,7 @@ final class OfflineSelectionViewModelTests: XCTestCase {
     )
 
     XCTAssertEqual(sut.currentViewportBounds, expectedViewport)
+    XCTAssertEqual(sut.hudBottomEdge, 132.0)
 
     let download = OfflineChartDownload(
       id: UUID(),
