@@ -18,11 +18,12 @@ struct MapLibreView: UIViewRepresentable {
   @Environment(\.marineTheme) var marineTheme
   @Environment(ChartCatalogService.self) private var chartCatalogService
   @Environment(TrackRecordingService.self) private var trackRecordingService
+  @Environment(ChartViewModel.self) private var chartViewModel
+  @Environment(ChartOverlayViewModel.self) private var overlayViewModel
   @Environment(SavedTrackDisplayViewModel.self) private var savedTrackDisplayViewModel
   @Environment(RouteService.self) private var routeService
   @Environment(OfflineSelectionViewModel.self) private var offlineSelectionViewModel
   @Environment(NetworkMonitorService.self) private var networkMonitorService
-  var viewModel: ChartViewModel
   /// Leading / bottom margins of the compass. Driven by the SwiftUI overlay so the compass stays centered
   /// above the locate button (which is elevated while an action confirmation card is shown).
   var compassMargins: CGPoint
@@ -31,7 +32,7 @@ struct MapLibreView: UIViewRepresentable {
   var compassScale: CGFloat
 
   var interactionState: ChartInteractionState {
-    viewModel.interactionState(
+    chartViewModel.interactionState(
       isOfflineSelectionActive: offlineSelectionViewModel.isSelectionModeActive
     )
   }
@@ -126,11 +127,11 @@ struct MapLibreView: UIViewRepresentable {
       mapView.styleURL = blankStyleURL
     }
 
-    coordinator.cameraController.applyInitialViewportCamera(from: viewModel, in: mapView)
+    coordinator.cameraController.applyInitialViewportCamera(from: chartViewModel, in: mapView)
     coordinator.setupSubscriptions(for: mapView)
     installGestureRecognizers(on: mapView, coordinator: coordinator)
 
-    viewModel.isCoordinateVisible = { [weak coordinator, weak mapView] coord in
+    chartViewModel.isCoordinateVisible = { [weak coordinator, weak mapView] coord in
       guard let coordinator, let mapView else { return false }
       return coordinator.cameraController.isCoordinateVisible(coord, in: mapView)
     }
@@ -163,22 +164,22 @@ struct MapLibreView: UIViewRepresentable {
       offlineMask: offlineSelectionViewModel.offlineMaskVisualState,
       offlineHighlight: chartCatalogService.highlightedOfflineRegion,
       offlineSelectionBounds: activeSelectionBounds,
-      gpsAccuracy: viewModel.gpsAccuracyVisualState,
+      gpsAccuracy: overlayViewModel.gpsAccuracyVisualState,
       savedTrack: savedTrackDisplayViewModel.savedTrackVisualState,
       activeTrack: ActiveTrackFingerprint(points: activeTrackPoints),
-      bearingLine: viewModel.bearingLineVisualState,
-      measureState: viewModel.measureToolViewModel.state,
-      measureActivePin: viewModel.measureToolViewModel.activePin,
-      visibleWaypoints: viewModel.visibleWaypointVisualStates,
-      goToWaypoint: viewModel.goToWaypointVisualState,
-      anchor: viewModel.anchorVisualState,
-      headingVector: viewModel.headingVectorData,
-      vessel: viewModel.vesselVisualState,
-      isDataStale: viewModel.isDataStale,
-      aimingCoordinate: viewModel.calloutViewModel.aimingCoordinate,
+      bearingLine: overlayViewModel.bearingLineVisualState,
+      measureState: chartViewModel.measureToolViewModel.state,
+      measureActivePin: chartViewModel.measureToolViewModel.activePin,
+      visibleWaypoints: overlayViewModel.visibleWaypointVisualStates,
+      goToWaypoint: overlayViewModel.goToWaypointVisualState,
+      anchor: overlayViewModel.anchorVisualState,
+      headingVector: overlayViewModel.headingVectorData,
+      vessel: overlayViewModel.vesselVisualState,
+      isDataStale: overlayViewModel.isDataStale,
+      aimingCoordinate: chartViewModel.calloutViewModel.aimingCoordinate,
       routes: RouteVisualState.makeStates(
         routes: routeService.currentRoutes,
-        draftPoints: viewModel.routeBuilderViewModel.isActive ? viewModel.routeBuilderViewModel.points : [],
+        draftPoints: chartViewModel.routeBuilderViewModel.isActive ? chartViewModel.routeBuilderViewModel.points : [],
         activeRouteID: routeService.lockedRouteID
       )
     )
@@ -198,7 +199,7 @@ struct MapLibreView: UIViewRepresentable {
     // `activeTrackPoints` is scoped locally and never stored inside `lastSnapshot` to preserve CoW refcount == 1.
     let activeTrackPoints = trackRecordingService.trackPoints
     let snapshot = makeStyleSnapshot(using: coordinator, activeTrackPoints: activeTrackPoints)
-    let trackingMode = viewModel.trackingMode
+    let trackingMode = chartViewModel.trackingMode
 
     if let style = uiView.style {
       let hadPreviousSnapshot = coordinator.styleSynchronizer.lastSnapshot != nil
@@ -222,14 +223,14 @@ struct MapLibreView: UIViewRepresentable {
       }
 
       if hadPreviousSnapshot && dirty.contains(.baseChart) && snapshot.chartSource != nil {
-        coordinator.cameraController.syncCameraAfterChartSourceSwitch(from: viewModel, in: uiView)
+        coordinator.cameraController.syncCameraAfterChartSourceSwitch(from: chartViewModel, in: uiView)
       }
     }
 
     if coordinator.cameraController.consumeBoundsSizeChange(uiView.bounds) {
       coordinator.calloutController.handleViewportResize(
         in: uiView,
-        calloutViewModel: viewModel.calloutViewModel
+        calloutViewModel: chartViewModel.calloutViewModel
       )
     }
 
@@ -320,7 +321,7 @@ struct MapLibreView: UIViewRepresentable {
 
     private var isUserActivelyInteractingWithTools: Bool {
       calloutController.isInteracting ||
-      measureController.isInteracting(measureViewModel: parent.viewModel.measureToolViewModel) ||
+      measureController.isInteracting(measureViewModel: parent.chartViewModel.measureToolViewModel) ||
       offlineSelectionController.isInteracting
     }
 
@@ -342,11 +343,11 @@ struct MapLibreView: UIViewRepresentable {
     }
 
     func setupSubscriptions(for mapView: MLNMapView) {
-      parent.viewModel.measureToolViewModel.onEnsureVisibleRequested = { [weak self, weak mapView] sheetHeight in
+      parent.chartViewModel.measureToolViewModel.onEnsureVisibleRequested = { [weak self, weak mapView] sheetHeight in
         guard let self, let mapView, !self.isUserActivelyInteractingWithTools else { return }
         self.measureController.requestEnsureVisibleIfNeeded(
           in: mapView,
-          measureViewModel: self.parent.viewModel.measureToolViewModel,
+          measureViewModel: self.parent.chartViewModel.measureToolViewModel,
           sheetHeight: sheetHeight,
           onRequestVerticalFraming: { [weak self, weak mapView] request, resolvedSheetHeight in
             guard let self, let mapView else { return }
@@ -373,7 +374,7 @@ struct MapLibreView: UIViewRepresentable {
         }
       )
 
-      cameraController.startCameraStreamSubscription(for: mapView, viewModel: parent.viewModel)
+      cameraController.startCameraStreamSubscription(for: mapView, viewModel: parent.chartViewModel)
     }
 
     /// - Parameter includeGoToTarget: `false` for placing route points: the target of a route being sailed is also a
@@ -382,9 +383,9 @@ struct MapLibreView: UIViewRepresentable {
     private func waypointSnapCandidates(in mapView: MLNMapView, includeGoToTarget: Bool = true) -> [WaypointSnapCandidate] {
       let visibleBounds = mapView.visibleCoordinateBounds
       return WaypointMagneticSnap.makeCandidates(
-        visibleWaypoints: parent.viewModel.visibleWaypointVisualStates,
-        goToWaypoint: includeGoToTarget ? parent.viewModel.goToWaypointVisualState : nil,
-        draftWaypointID: parent.viewModel.draftWaypointID,
+        visibleWaypoints: parent.overlayViewModel.visibleWaypointVisualStates,
+        goToWaypoint: includeGoToTarget ? parent.overlayViewModel.goToWaypointVisualState : nil,
+        draftWaypointID: parent.overlayViewModel.draftWaypointID,
         southWest: visibleBounds.sw,
         northEast: visibleBounds.ne,
         project: { mapView.convert($0, toPointTo: mapView) }
@@ -396,7 +397,7 @@ struct MapLibreView: UIViewRepresentable {
     func syncMagneticPlacementSession(in mapView: MLNMapView) {
       magneticPlacementController.syncSession(
         in: mapView,
-        viewModel: parent.viewModel,
+        chartViewModel: parent.chartViewModel,
         theme: parent.marineTheme,
         snapCandidatesProvider: { @MainActor [weak self] map in
           self?.waypointSnapCandidates(in: map, includeGoToTarget: false) ?? []
@@ -414,11 +415,11 @@ struct MapLibreView: UIViewRepresentable {
         guard let mapView else { return false }
         let touchPoint = gestureRecognizer.location(in: mapView)
         let hitRadius = parent.marineTheme.metrics.mapHandleHitRadius
-        if parent.viewModel.measureToolViewModel.isActive {
+        if parent.chartViewModel.measureToolViewModel.isActive {
           return measureController.shouldBeginPan(
             at: touchPoint,
             in: mapView,
-            measureViewModel: parent.viewModel.measureToolViewModel,
+            measureViewModel: parent.chartViewModel.measureToolViewModel,
             hitRadius: hitRadius
           )
         }
@@ -453,17 +454,17 @@ struct MapLibreView: UIViewRepresentable {
 
     @objc func handleTap(_ sender: UITapGestureRecognizer) {
       guard sender.state == .ended,
-            parent.viewModel.measureToolViewModel.isActive,
+            parent.chartViewModel.measureToolViewModel.isActive,
             let mapView = sender.view as? MLNMapView else {
         return
       }
       measureController.handleTap(
         sender,
         in: mapView,
-        measureViewModel: parent.viewModel.measureToolViewModel,
+        measureViewModel: parent.chartViewModel.measureToolViewModel,
         hitRadius: parent.marineTheme.metrics.mapHandleHitRadius,
         onUserInteraction: { [weak self] in
-          self?.parent.viewModel.chartInteractedByUser()
+          self?.parent.chartViewModel.chartInteractedByUser()
         }
       )
     }
@@ -483,7 +484,7 @@ struct MapLibreView: UIViewRepresentable {
       }
 
       // 2. New drag session: route according to active modal tool
-      if parent.viewModel.measureToolViewModel.isActive {
+      if parent.chartViewModel.measureToolViewModel.isActive {
         routePanToMeasure(sender, in: mapView)
         return
       }
@@ -497,7 +498,7 @@ struct MapLibreView: UIViewRepresentable {
       // never jump across controllers if tool state changes mid-gesture.
       if measureController.isLongPressingPin {
         guard let mapView = sender.view as? MLNMapView else {
-          measureController.cancelActiveInteraction(measureViewModel: parent.viewModel.measureToolViewModel)
+          measureController.cancelActiveInteraction(measureViewModel: parent.chartViewModel.measureToolViewModel)
           return
         }
         routeLongPressToMeasure(sender, in: mapView)
@@ -506,7 +507,7 @@ struct MapLibreView: UIViewRepresentable {
       if calloutController.isLongPressActive {
         guard let mapView = sender.view as? MLNMapView else {
           calloutController.cancelLongPressSession(
-            calloutViewModel: parent.viewModel.calloutViewModel,
+            calloutViewModel: parent.chartViewModel.calloutViewModel,
             style: self.mapView?.style
           )
           return
@@ -516,7 +517,7 @@ struct MapLibreView: UIViewRepresentable {
       }
 
       // 2. New long-press session: route according to active tool state
-      if parent.viewModel.measureToolViewModel.isActive {
+      if parent.chartViewModel.measureToolViewModel.isActive {
         guard let mapView = sender.view as? MLNMapView else { return }
         routeLongPressToMeasure(sender, in: mapView)
         return
@@ -539,14 +540,14 @@ struct MapLibreView: UIViewRepresentable {
       measureController.handlePan(
         sender,
         in: mapView,
-        measureViewModel: parent.viewModel.measureToolViewModel,
+        measureViewModel: parent.chartViewModel.measureToolViewModel,
         hitRadius: parent.marineTheme.metrics.mapHandleHitRadius,
         attachRadius: attachRadius,
         snapCandidatesProvider: { [weak self] map in
           self?.waypointSnapCandidates(in: map) ?? []
         },
         onUserInteraction: { [weak self] in
-          self?.parent.viewModel.chartInteractedByUser()
+          self?.parent.chartViewModel.chartInteractedByUser()
         },
         onRequestVerticalFraming: { [weak self, weak mapView] request, sheetHeight in
           guard let self, let mapView else { return }
@@ -570,7 +571,7 @@ struct MapLibreView: UIViewRepresentable {
         offlineViewModel: parent.offlineSelectionViewModel,
         hitRadius: parent.marineTheme.metrics.mapHandleHitRadius,
         onUserInteraction: { [weak self] in
-          self?.parent.viewModel.chartInteractedByUser()
+          self?.parent.chartViewModel.chartInteractedByUser()
         }
       )
     }
@@ -582,13 +583,13 @@ struct MapLibreView: UIViewRepresentable {
       measureController.handleLongPress(
         sender,
         in: mapView,
-        measureViewModel: parent.viewModel.measureToolViewModel,
+        measureViewModel: parent.chartViewModel.measureToolViewModel,
         attachRadius: attachRadius,
         snapCandidatesProvider: { [weak self] map in
           self?.waypointSnapCandidates(in: map) ?? []
         },
         onUserInteraction: { [weak self] in
-          self?.parent.viewModel.chartInteractedByUser()
+          self?.parent.chartViewModel.chartInteractedByUser()
         },
         onRequestVerticalFraming: { [weak self, weak mapView] request, sheetHeight in
           guard let self, let mapView else { return }
@@ -609,7 +610,8 @@ struct MapLibreView: UIViewRepresentable {
       calloutController.handleLongPress(
         sender,
         in: mapView,
-        viewModel: parent.viewModel,
+        chartViewModel: parent.chartViewModel,
+        draftWaypointID: parent.overlayViewModel.draftWaypointID,
         theme: parent.marineTheme,
         snapCandidatesProvider: { [weak self] map in
           self?.waypointSnapCandidates(in: map) ?? []
@@ -626,7 +628,7 @@ struct MapLibreView: UIViewRepresentable {
       let snapshot = parent.makeStyleSnapshot(using: self, activeTrackPoints: activeTrackPoints)
       styleSynchronizer.apply(snapshot, activeTrackPoints: activeTrackPoints, forceAll: true, to: style)
 
-      cameraController.restoreCameraAfterStyleLoad(from: parent.viewModel, in: mapView)
+      cameraController.restoreCameraAfterStyleLoad(from: parent.chartViewModel, in: mapView)
 
       if snapshot.offlineMask != nil, mapView.bounds.width > 0, mapView.bounds.height > 0 {
         parent.offlineSelectionViewModel.updateOfflineRegionScreenPositions(
@@ -640,20 +642,20 @@ struct MapLibreView: UIViewRepresentable {
       calloutController.regionWillChange(
         in: mapView,
         reason: reason,
-        viewModel: parent.viewModel,
+        chartViewModel: parent.chartViewModel,
         theme: parent.marineTheme,
         snapCandidatesProvider: { [weak self] map in
           self?.waypointSnapCandidates(in: map) ?? []
         }
       )
-      magneticPlacementController.regionWillChange(in: mapView, reason: reason, viewModel: parent.viewModel)
-      cameraController.regionWillChange(in: mapView, reason: reason, viewModel: parent.viewModel)
+      magneticPlacementController.regionWillChange(in: mapView, reason: reason, chartViewModel: parent.chartViewModel)
+      cameraController.regionWillChange(in: mapView, reason: reason, viewModel: parent.chartViewModel)
     }
 
     func mapViewRegionIsChanging(_ mapView: MLNMapView) {
       cameraController.regionIsChanging(
         in: mapView,
-        viewModel: parent.viewModel,
+        viewModel: parent.chartViewModel,
         isGloveMode: parent.marineTheme.isGloveMode
       )
       parent.offlineSelectionViewModel.updateOfflineRegionScreenPositions(
@@ -662,7 +664,7 @@ struct MapLibreView: UIViewRepresentable {
       )
       calloutController.regionIsChanging(
         in: mapView,
-        viewModel: parent.viewModel,
+        chartViewModel: parent.chartViewModel,
         theme: parent.marineTheme,
         excludedGestureRecognizer: pinPanGesture,
         snapCandidatesProvider: { [weak self] map in
@@ -671,7 +673,7 @@ struct MapLibreView: UIViewRepresentable {
       )
       magneticPlacementController.regionIsChanging(
         in: mapView,
-        viewModel: parent.viewModel,
+        chartViewModel: parent.chartViewModel,
         theme: parent.marineTheme,
         snapCandidatesProvider: { [weak self] map in
           self?.waypointSnapCandidates(in: map, includeGoToTarget: false) ?? []
@@ -683,13 +685,13 @@ struct MapLibreView: UIViewRepresentable {
       calloutController.regionDidChange(
         in: mapView,
         reason: reason,
-        viewModel: parent.viewModel,
+        chartViewModel: parent.chartViewModel,
         theme: parent.marineTheme,
         snapCandidatesProvider: { [weak self] map in
           self?.waypointSnapCandidates(in: map) ?? []
         }
       )
-      cameraController.regionDidChange(in: mapView, reason: reason, viewModel: parent.viewModel)
+      cameraController.regionDidChange(in: mapView, reason: reason, viewModel: parent.chartViewModel)
       // Defer projection to next MainActor turn: regionDidChangeWith can fire synchronously during updateUIView.
       Task { @MainActor [weak self, weak mapView] in
         guard let self, let mapView else { return }
@@ -700,7 +702,7 @@ struct MapLibreView: UIViewRepresentable {
       }
       magneticPlacementController.regionDidChange(
         in: mapView,
-        viewModel: parent.viewModel,
+        chartViewModel: parent.chartViewModel,
         theme: parent.marineTheme,
         snapCandidatesProvider: { [weak self] map in
           self?.waypointSnapCandidates(in: map, includeGoToTarget: false) ?? []

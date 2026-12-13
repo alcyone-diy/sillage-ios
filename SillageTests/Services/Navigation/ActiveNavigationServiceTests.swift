@@ -386,7 +386,7 @@ struct ActiveNavigationServiceTests {
     #expect(navService.crossTrackError == nil)
   }
 
-  @Test("ChartViewModel frames camera on explicit GoTo activation but preserves saved camera on cold-start restoration")
+  @Test("ChartViewModel frames camera on explicit GoTo activation while preserving saved camera on cold-start restoration")
   @MainActor
   func testChartViewModelColdStartVsExplicitActivationCameraFraming() async throws {
     let db = try DatabaseManager.inMemory()
@@ -400,7 +400,7 @@ struct ActiveNavigationServiceTests {
       databaseManager: db,
       instrumentDampingService: instrumentDampingService
     )
-    // Pre-persist an active leg BEFORE ChartViewModel is constructed (simulating cold start)
+    // Pre-persist an active leg BEFORE ChartViewModel / ChartOverlayViewModel are constructed (simulating cold start)
     try await activeNavigationService.setDestination(waypointID: target.id)
 
     let preferencesService = MockPreferencesService()
@@ -416,7 +416,13 @@ struct ActiveNavigationServiceTests {
     )
 
     let chartVM = ChartViewModel(
-      positioningService: positioningService,
+      instrumentDampingService: instrumentDampingService,
+      preferencesService: preferencesService,
+      anchorService: anchorService,
+      waypointService: waypointService,
+      activeNavigationService: activeNavigationService
+    )
+    let overlayVM = ChartOverlayViewModel(
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService,
@@ -425,7 +431,7 @@ struct ActiveNavigationServiceTests {
     )
 
     // 1. Cold start: visual state is hydrated, but trackingMode (.courseUp) is preserved!
-    #expect(chartVM.goToWaypointVisualState?.id == target.id)
+    #expect(overlayVM.goToWaypointVisualState?.id == target.id)
     #expect(chartVM.trackingMode == .courseUp)
 
     // 2. Explicit user GoTo activation at runtime: switches trackingMode to .free and emits camera move event
@@ -448,7 +454,7 @@ struct ActiveNavigationServiceTests {
     #expect(preferencesService.lastMapTrackingMode == .free)
   }
 
-  @Test("ChartViewModel ignores cached coordinate when GPS is .lost during GoTo activation and hides bearing line")
+  @Test("ChartViewModel and ChartOverlayViewModel ignore cached coordinate when GPS is .lost during GoTo activation")
   @MainActor
   func testChartViewModelIgnoresDeadGPSCoordinateOnActivationAndBearingLine() async throws {
     let db = try DatabaseManager.inMemory()
@@ -503,7 +509,14 @@ struct ActiveNavigationServiceTests {
     )
 
     let chartVM = ChartViewModel(
-      positioningService: positioningService,
+      instrumentDampingService: instrumentDampingService,
+      preferencesService: preferencesService,
+      anchorService: anchorService,
+      databaseManager: db,
+      waypointService: waypointService,
+      activeNavigationService: activeNavigationService
+    )
+    let overlayVM = ChartOverlayViewModel(
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService,
@@ -536,6 +549,6 @@ struct ActiveNavigationServiceTests {
     } else {
       Issue.record("Expected CameraMoveEvent.center on target waypoint when GPS is .lost, got fitBounds/other")
     }
-    #expect(chartVM.bearingLineVisualState == nil)
+    #expect(overlayVM.bearingLineVisualState == nil)
   }
 }

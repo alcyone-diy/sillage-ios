@@ -18,6 +18,7 @@ final class ChartViewModelLifecycleTests: XCTestCase {
 
   private struct Fixture {
     let chartVM: ChartViewModel
+    let overlayVM: ChartOverlayViewModel
     let anchorService: AnchorService
     let waypointService: WaypointService
     let trackRecordingService: TrackRecordingService
@@ -50,7 +51,14 @@ final class ChartViewModelLifecycleTests: XCTestCase {
       messageService: MessageService()
     )
     let chartVM = ChartViewModel(
-      positioningService: positioningService,
+      instrumentDampingService: instrumentDampingService,
+      preferencesService: preferencesService,
+      anchorService: anchorService,
+      databaseManager: db,
+      waypointService: waypointService,
+      autoStart: autoStart
+    )
+    let overlayVM = ChartOverlayViewModel(
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService,
@@ -60,6 +68,7 @@ final class ChartViewModelLifecycleTests: XCTestCase {
     )
     return Fixture(
       chartVM: chartVM,
+      overlayVM: overlayVM,
       anchorService: anchorService,
       waypointService: waypointService,
       trackRecordingService: trackRecordingService,
@@ -82,34 +91,97 @@ final class ChartViewModelLifecycleTests: XCTestCase {
   func testInitIsPureAndDoesNotObserveBeforeStart() async throws {
     let fixture = try makeFixture(autoStart: false)
 
+    var cameraEvents = 0
+    let stream = fixture.chartVM.cameraMoveStream
+    let collector = Task { @MainActor in
+      for await _ in stream { cameraEvents += 1 }
+    }
+    defer { collector.cancel() }
+
     fixture.waypointService.setDraftWaypoint(draft())
     // Give any (forbidden) init-time observation ample opportunity to run.
     try await Task.sleep(for: .milliseconds(150))
 
     XCTAssertTrue(
-      fixture.chartVM.visibleWaypointVisualStates.isEmpty,
-      "init must not subscribe to waypoint changes: nothing may react before start()"
+      fixture.overlayVM.visibleWaypointVisualStates.isEmpty,
+      "ChartOverlayViewModel.init must not subscribe to waypoint changes before start()"
+    )
+    XCTAssertNil(fixture.overlayVM.draftWaypointID)
+    XCTAssertEqual(
+      cameraEvents,
+      0,
+      "ChartViewModel.init must not emit camera moves before start()"
     )
 
-    fixture.chartVM.start()
+    fixture.overlayVM.start()
     XCTAssertEqual(
-      fixture.chartVM.visibleWaypointVisualStates.map(\.id),
+      fixture.overlayVM.visibleWaypointVisualStates.map(\.id),
       ["draft-1"],
-      "start() must process the initial waypoint state synchronously"
+      "ChartOverlayViewModel.start() must process the initial waypoint state synchronously"
     )
+    XCTAssertEqual(fixture.overlayVM.draftWaypointID, "draft-1")
+
+    fixture.chartVM.start()
+    try await waitFor { cameraEvents == 1 }
+    XCTAssertEqual(cameraEvents, 1, "ChartViewModel.start() must position an existing draft")
   }
 
   func testStopInvalidatesPendingObservationLoops() async throws {
     let fixture = try makeFixture(autoStart: true)
+    fixture.overlayVM.stop()
     fixture.chartVM.stop()
+
+    var cameraEvents = 0
+    let stream = fixture.chartVM.cameraMoveStream
+    let collector = Task { @MainActor in
+      for await _ in stream { cameraEvents += 1 }
+    }
+    defer { collector.cancel() }
 
     fixture.waypointService.setDraftWaypoint(draft())
     try await Task.sleep(for: .milliseconds(150))
 
     XCTAssertTrue(
-      fixture.chartVM.visibleWaypointVisualStates.isEmpty,
-      "A stopped ViewModel must ignore observation callbacks still in flight"
+      fixture.overlayVM.visibleWaypointVisualStates.isEmpty,
+      "A stopped ChartOverlayViewModel must ignore observation callbacks still in flight"
     )
+    XCTAssertEqual(
+      cameraEvents,
+      0,
+      "A stopped ChartViewModel must ignore draft waypoint callbacks still in flight"
+    )
+  }
+
+  func testStopFreezesOverlayIsDataStaleAndVisualStates() async throws {
+    let fixture = try makeFixture(autoStart: true)
+    fixture.instrumentDampingService.start()
+    defer { fixture.instrumentDampingService.stop() }
+    try await waitFor { fixture.positioningService.locationUpdatesAccessCount >= 2 }
+
+    let coord = CLLocationCoordinate2D(latitude: 46.16, longitude: -1.15)
+    fixture.positioningService.yieldLocation(.active(NavigationFix(
+      coordinate: coord,
+      horizontalAccuracy: Measurement(value: 5, unit: .meters),
+      courseOverGround: nil,
+      courseOverGroundAccuracy: nil,
+      speedOverGround: nil,
+      speedOverGroundAccuracy: nil,
+      timestamp: Date()
+    )))
+    try await waitFor { fixture.overlayVM.vesselVisualState != nil && !fixture.overlayVM.isDataStale }
+
+    fixture.overlayVM.stop()
+
+    enum SimulatedError: Error { case lost }
+    fixture.positioningService.yieldLocation(.lost(SimulatedError.lost))
+    try await waitFor { fixture.instrumentDampingService.state?.gpsState == .lost }
+    try await Task.sleep(for: .milliseconds(50))
+
+    XCTAssertFalse(
+      fixture.overlayVM.isDataStale,
+      "A stopped ChartOverlayViewModel must not observe InstrumentDampingService.state directly"
+    )
+    XCTAssertEqual(fixture.overlayVM.vesselVisualState?.isStale, false)
   }
 
   func testStopThenStartResumesWithoutDuplicatingLoops() async throws {
@@ -117,6 +189,10 @@ final class ChartViewModelLifecycleTests: XCTestCase {
     fixture.chartVM.stop()
     fixture.chartVM.start()
     fixture.chartVM.start() // Idempotent
+
+    fixture.overlayVM.stop()
+    fixture.overlayVM.start()
+    fixture.overlayVM.start() // Idempotent
 
     var events = 0
     let stream = fixture.chartVM.cameraMoveStream
@@ -126,10 +202,62 @@ final class ChartViewModelLifecycleTests: XCTestCase {
     defer { collector.cancel() }
 
     fixture.waypointService.setDraftWaypoint(draft())
-    try await waitFor { fixture.chartVM.visibleWaypointVisualStates.count == 1 }
+    try await waitFor { fixture.overlayVM.visibleWaypointVisualStates.count == 1 }
     try await Task.sleep(for: .milliseconds(100))
 
-    XCTAssertEqual(events, 1, "A restarted ViewModel must position the draft exactly once")
+    XCTAssertEqual(events, 1, "A restarted ChartViewModel must position the draft exactly once")
+  }
+
+  func testDeallocationReleasesBothViewModelsWithoutCallingStop() async throws {
+    let db = try DatabaseManager.inMemory()
+    let positioningService = MockPositioningService()
+    let preferencesService = MockPreferencesService()
+    preferencesService.clearAll()
+    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
+    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
+    let anchorService = AnchorService(
+      positioningService: positioningService,
+      preferencesService: preferencesService,
+      notificationService: LocalNotificationService(),
+      permissionService: permissionService,
+      backgroundMonitoringService: backgroundMonitoringService,
+      stateStore: MockAnchorStateStore()
+    )
+    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
+    instrumentDampingService.start()
+    defer { instrumentDampingService.stop() }
+    let waypointService = WaypointService(databaseManager: db)
+
+    weak var weakChartVM: ChartViewModel?
+    weak var weakOverlayVM: ChartOverlayViewModel?
+
+    do {
+      let chartVM = ChartViewModel(
+        instrumentDampingService: instrumentDampingService,
+        preferencesService: preferencesService,
+        anchorService: anchorService,
+        databaseManager: db,
+        waypointService: waypointService,
+        autoStart: true
+      )
+      let overlayVM = ChartOverlayViewModel(
+        instrumentDampingService: instrumentDampingService,
+        preferencesService: preferencesService,
+        anchorService: anchorService,
+        databaseManager: db,
+        waypointService: waypointService,
+        autoStart: true
+      )
+      weakChartVM = chartVM
+      weakOverlayVM = overlayVM
+      // Let all unstructured Tasks and stream loops begin running, then drop references WITHOUT calling `stop()`
+      // so any strong `self` capture inside an active Task would genuinely keep the ViewModel alive.
+      try await Task.sleep(for: .milliseconds(30))
+    }
+
+    try await waitFor { weakChartVM == nil && weakOverlayVM == nil }
+    XCTAssertNil(weakChartVM, "ChartViewModel must deallocate cleanly even without explicit stop()")
+    XCTAssertNil(weakOverlayVM, "ChartOverlayViewModel must deallocate cleanly even without explicit stop()")
   }
 
   // MARK: - 2. Typed track finalization stream
@@ -196,7 +324,7 @@ final class ChartViewModelLifecycleTests: XCTestCase {
     )
     fixture.waypointService.setEditPreview(nil)
     try await fixture.waypointService.saveWaypoint(waypoint)
-    try await waitFor { fixture.chartVM.visibleWaypointVisualStates.count == 1 }
+    try await waitFor { fixture.overlayVM.visibleWaypointVisualStates.count == 1 }
 
     let preview = WaypointEditPreview(
       waypointID: "wp-1",
@@ -206,12 +334,12 @@ final class ChartViewModelLifecycleTests: XCTestCase {
       isVisible: true
     )
     fixture.waypointService.setEditPreview(preview)
-    try await waitFor { fixture.chartVM.visibleWaypointVisualStates.first?.name == "Previewed" }
-    XCTAssertEqual(fixture.chartVM.visibleWaypointVisualStates.first?.coordinate.latitude, 47.5)
+    try await waitFor { fixture.overlayVM.visibleWaypointVisualStates.first?.name == "Previewed" }
+    XCTAssertEqual(fixture.overlayVM.visibleWaypointVisualStates.first?.coordinate.latitude, 47.5)
 
     fixture.waypointService.clearEditPreview(for: "wp-1")
-    try await waitFor { fixture.chartVM.visibleWaypointVisualStates.first?.name == "Persisted" }
-    XCTAssertEqual(fixture.chartVM.visibleWaypointVisualStates.first?.coordinate.latitude, 46.16)
+    try await waitFor { fixture.overlayVM.visibleWaypointVisualStates.first?.name == "Persisted" }
+    XCTAssertEqual(fixture.overlayVM.visibleWaypointVisualStates.first?.coordinate.latitude, 46.16)
   }
 
   // MARK: - 4. Anchor setup preview without ViewModel coupling
@@ -233,8 +361,8 @@ final class ChartViewModelLifecycleTests: XCTestCase {
       speedOverGroundAccuracy: nil,
       timestamp: Date()
     )))
-    try await waitFor { fixture.chartVM.vesselVisualState != nil }
-    XCTAssertNil(fixture.chartVM.anchorVisualState)
+    try await waitFor { fixture.overlayVM.vesselVisualState != nil }
+    XCTAssertNil(fixture.overlayVM.anchorVisualState)
 
     // 1. Publishing a setup preview renders the setup anchor visual at vessel coordinate with preview radius
     // without invalidating `interactionState` when only the radius changes.
@@ -256,9 +384,9 @@ final class ChartViewModelLifecycleTests: XCTestCase {
         isPreparingDropAnchor: false
       )
     )
-    try await waitFor { fixture.chartVM.anchorVisualState?.radius == initialRadius }
-    XCTAssertEqual(fixture.chartVM.anchorVisualState?.status, .setup)
-    XCTAssertEqual(fixture.chartVM.anchorVisualState?.pointCoordinate.latitude, vesselCoord.latitude)
+    try await waitFor { fixture.overlayVM.anchorVisualState?.radius == initialRadius }
+    XCTAssertEqual(fixture.overlayVM.anchorVisualState?.status, .setup)
+    XCTAssertEqual(fixture.overlayVM.anchorVisualState?.pointCoordinate.latitude, vesselCoord.latitude)
     XCTAssertEqual(fixture.chartVM.interactionState, .browsing)
     XCTAssertFalse(fixture.chartVM.interactionState.isActionConfirmationCardActive)
     XCTAssertFalse(radiusOnlyFlag.triggered, "Radius-only preview changes must not invalidate interactionState observers")
@@ -282,7 +410,7 @@ final class ChartViewModelLifecycleTests: XCTestCase {
       )
     )
     try await waitFor {
-      fixture.chartVM.anchorVisualState?.radius == updatedRadius && activateFlag.triggered
+      fixture.overlayVM.anchorVisualState?.radius == updatedRadius && activateFlag.triggered
     }
     XCTAssertEqual(fixture.chartVM.interactionState, .preparingDropAnchor)
     XCTAssertTrue(fixture.chartVM.interactionState.isActionConfirmationCardActive)
@@ -299,7 +427,7 @@ final class ChartViewModelLifecycleTests: XCTestCase {
 
     fixture.anchorService.setSetupPreview(nil)
     try await waitFor {
-      fixture.chartVM.anchorVisualState == nil && clearFlag.triggered
+      fixture.overlayVM.anchorVisualState == nil && clearFlag.triggered
     }
     XCTAssertEqual(fixture.chartVM.interactionState, .browsing)
     XCTAssertFalse(fixture.chartVM.interactionState.isActionConfirmationCardActive)

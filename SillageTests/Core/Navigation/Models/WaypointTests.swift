@@ -182,19 +182,16 @@ final class WaypointTests: XCTestCase {
       stateStore: MockAnchorStateStore()
     )
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let messageService = MessageService()
     
-    let chartVM = ChartViewModel(
-      positioningService: positioningService,
+    let overlayVM = ChartOverlayViewModel(
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService,
-      waypointService: service,
-      messageService: messageService
+      waypointService: service
     )
     
-    XCTAssertTrue(chartVM.visibleWaypointVisualStates.isEmpty)
-    XCTAssertNil(chartVM.draftWaypointID)
+    XCTAssertTrue(overlayVM.visibleWaypointVisualStates.isEmpty)
+    XCTAssertNil(overlayVM.draftWaypointID)
     
     let initialCoord = CLLocationCoordinate2D(latitude: 46.16, longitude: -1.15)
     let vm = WaypointDetailViewModel(
@@ -208,11 +205,11 @@ final class WaypointTests: XCTestCase {
     
     // Verify draft is registered on service
     XCTAssertNotNil(service.draftWaypoint)
-    XCTAssertEqual(chartVM.draftWaypointID, service.draftWaypoint?.id)
+    XCTAssertEqual(overlayVM.draftWaypointID, service.draftWaypoint?.id)
     
     // Observation updates chart visual states
-    XCTAssertEqual(chartVM.visibleWaypointVisualStates.count, 1)
-    let visualState = chartVM.visibleWaypointVisualStates.first
+    XCTAssertEqual(overlayVM.visibleWaypointVisualStates.count, 1)
+    let visualState = overlayVM.visibleWaypointVisualStates.first
     XCTAssertEqual(visualState?.name, "Live Draft")
     XCTAssertTrue(visualState?.isDraft == true)
     
@@ -220,8 +217,8 @@ final class WaypointTests: XCTestCase {
     vm.cancelDraft()
     await Task.yield()
     
-    XCTAssertEqual(chartVM.visibleWaypointVisualStates.count, 0)
-    XCTAssertNil(chartVM.draftWaypointID)
+    XCTAssertEqual(overlayVM.visibleWaypointVisualStates.count, 0)
+    XCTAssertNil(overlayVM.draftWaypointID)
   }
 
   func testChartViewModelPositionsDraftWaypointAtQuarterScreenFraction() async throws {
@@ -242,15 +239,12 @@ final class WaypointTests: XCTestCase {
       stateStore: MockAnchorStateStore()
     )
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let messageService = MessageService()
     
     let chartVM = ChartViewModel(
-      positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService,
-      waypointService: service,
-      messageService: messageService
+      waypointService: service
     )
     
     let stream = chartVM.cameraMoveStream
@@ -330,15 +324,12 @@ final class WaypointTests: XCTestCase {
       stateStore: MockAnchorStateStore()
     )
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let messageService = MessageService()
     
     let chartVM = ChartViewModel(
-      positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService,
-      waypointService: service,
-      messageService: messageService
+      waypointService: service
     )
     
     let initialCoord = CLLocationCoordinate2D(latitude: 46.16, longitude: -1.15)
@@ -423,15 +414,12 @@ final class WaypointTests: XCTestCase {
       stateStore: MockAnchorStateStore()
     )
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let messageService = MessageService()
     
     let chartVM = ChartViewModel(
-      positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService,
-      waypointService: service,
-      messageService: messageService
+      waypointService: service
     )
     let appVM = AppViewModel(preferencesService: preferencesService)
     
@@ -514,15 +502,12 @@ final class WaypointTests: XCTestCase {
       stateStore: MockAnchorStateStore()
     )
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let messageService = MessageService()
     
     let chartVM = ChartViewModel(
-      positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService,
-      waypointService: service,
-      messageService: messageService
+      waypointService: service
     )
     let appVM = AppViewModel(preferencesService: preferencesService)
     
@@ -592,15 +577,18 @@ final class WaypointTests: XCTestCase {
       stateStore: MockAnchorStateStore()
     )
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let messageService = MessageService()
     
-    let chartVM = ChartViewModel(
-      positioningService: positioningService,
+    let cameraVM = ChartViewModel(
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService,
-      waypointService: service,
-      messageService: messageService
+      waypointService: service
+    )
+    let overlayVM = ChartOverlayViewModel(
+      instrumentDampingService: instrumentDampingService,
+      preferencesService: preferencesService,
+      anchorService: anchorService,
+      waypointService: service
     )
     let appVM = AppViewModel(preferencesService: preferencesService)
     
@@ -614,14 +602,14 @@ final class WaypointTests: XCTestCase {
     )
     try await service.saveWaypoint(waypoint)
     
-    // Allow background ValueObservation to populate service.currentWaypoints and notify ChartViewModel
+    // Allow background ValueObservation to populate service.currentWaypoints and notify ChartOverlayViewModel
     for _ in 0..<50 {
-      if !chartVM.visibleWaypointVisualStates.isEmpty { break }
+      if !overlayVM.visibleWaypointVisualStates.isEmpty { break }
       try await Task.sleep(for: .milliseconds(20))
     }
     
-    XCTAssertEqual(chartVM.visibleWaypointVisualStates.count, 1)
-    let initialVisualState = try XCTUnwrap(chartVM.visibleWaypointVisualStates.first)
+    XCTAssertEqual(overlayVM.visibleWaypointVisualStates.count, 1)
+    let initialVisualState = try XCTUnwrap(overlayVM.visibleWaypointVisualStates.first)
     XCTAssertEqual(initialVisualState.coordinate.latitude, 46.16, accuracy: 0.0001)
     XCTAssertEqual(initialVisualState.coordinate.longitude, -1.15, accuracy: 0.0001)
     
@@ -638,7 +626,7 @@ final class WaypointTests: XCTestCase {
     )
     
     appVM.activeWaypointDetailViewModel = vm
-    chartVM.startWaypointPositionAdjustment(
+    cameraVM.startWaypointPositionAdjustment(
       initialCoordinate: vm.currentCoordinate,
       onCancel: {},
       onConfirm: { newCoord in
@@ -647,14 +635,15 @@ final class WaypointTests: XCTestCase {
     )
     
     let adjustedCoord = CLLocationCoordinate2D(latitude: 47.25, longitude: -2.35)
-    chartVM.confirmWaypointPositionAdjustment(to: adjustedCoord)
+    cameraVM.confirmWaypointPositionAdjustment(to: adjustedCoord)
+    try await waitFor { overlayVM.visibleWaypointVisualStates.first(where: { $0.id == waypoint.id })?.coordinate.latitude == 47.25 }
     
     // 3. Verify that DB is unchanged, but chart visually previews the new position
     let dbWaypoint = try XCTUnwrap(service.currentWaypoints.first(where: { $0.id == waypoint.id }))
     XCTAssertEqual(dbWaypoint.coordinate.latitude, 46.16, accuracy: 0.0001)
     XCTAssertEqual(dbWaypoint.coordinate.longitude, -1.15, accuracy: 0.0001)
     
-    let previewVisualState = try XCTUnwrap(chartVM.visibleWaypointVisualStates.first(where: { $0.id == waypoint.id }))
+    let previewVisualState = try XCTUnwrap(overlayVM.visibleWaypointVisualStates.first(where: { $0.id == waypoint.id }))
     XCTAssertEqual(previewVisualState.coordinate.latitude, 47.25, accuracy: 0.0001)
     XCTAssertEqual(previewVisualState.coordinate.longitude, -2.35, accuracy: 0.0001)
     XCTAssertEqual(appVM.activeWaypointDetailViewModel?.editingWaypointID, waypoint.id)
@@ -662,22 +651,22 @@ final class WaypointTests: XCTestCase {
     // 4. User cancels / reverts edits without saving
     vm.revert()
     // The chart reacts to the published edit preview via observation (one main-actor hop).
-    try await waitFor { chartVM.visibleWaypointVisualStates.first(where: { $0.id == waypoint.id })?.coordinate.latitude == 46.16 }
+    try await waitFor { overlayVM.visibleWaypointVisualStates.first(where: { $0.id == waypoint.id })?.coordinate.latitude == 46.16 }
     
-    let revertedVisualState = try XCTUnwrap(chartVM.visibleWaypointVisualStates.first(where: { $0.id == waypoint.id }))
+    let revertedVisualState = try XCTUnwrap(overlayVM.visibleWaypointVisualStates.first(where: { $0.id == waypoint.id }))
     XCTAssertEqual(revertedVisualState.coordinate.latitude, 46.16, accuracy: 0.0001)
     XCTAssertEqual(revertedVisualState.coordinate.longitude, -1.15, accuracy: 0.0001)
     XCTAssertEqual(appVM.activeWaypointDetailViewModel?.editingWaypointID, waypoint.id)
     
     // 5. Test dismissing / cleaning up activeWaypointDetailViewModel restores original coordinates
     vm.updateCoordinate(CLLocationCoordinate2D(latitude: 48.0, longitude: -3.0))
-    try await waitFor { chartVM.visibleWaypointVisualStates.first(where: { $0.id == waypoint.id })?.coordinate.latitude == 48.0 }
-    let modifiedVisualState = try XCTUnwrap(chartVM.visibleWaypointVisualStates.first(where: { $0.id == waypoint.id }))
+    try await waitFor { overlayVM.visibleWaypointVisualStates.first(where: { $0.id == waypoint.id })?.coordinate.latitude == 48.0 }
+    let modifiedVisualState = try XCTUnwrap(overlayVM.visibleWaypointVisualStates.first(where: { $0.id == waypoint.id }))
     XCTAssertEqual(modifiedVisualState.coordinate.latitude, 48.0, accuracy: 0.0001)
     
     appVM.activeWaypointDetailViewModel = nil
-    try await waitFor { chartVM.visibleWaypointVisualStates.first(where: { $0.id == waypoint.id })?.coordinate.latitude == 46.16 }
-    let restoredVisualState = try XCTUnwrap(chartVM.visibleWaypointVisualStates.first(where: { $0.id == waypoint.id }))
+    try await waitFor { overlayVM.visibleWaypointVisualStates.first(where: { $0.id == waypoint.id })?.coordinate.latitude == 46.16 }
+    let restoredVisualState = try XCTUnwrap(overlayVM.visibleWaypointVisualStates.first(where: { $0.id == waypoint.id }))
     XCTAssertEqual(restoredVisualState.coordinate.latitude, 46.16, accuracy: 0.0001)
     XCTAssertEqual(restoredVisualState.coordinate.longitude, -1.15, accuracy: 0.0001)
     XCTAssertNil(appVM.activeWaypointDetailViewModel)
@@ -706,16 +695,20 @@ final class WaypointTests: XCTestCase {
       instrumentDampingService: instrumentDampingService
     )
     await activeNavigationService.start()
-    let messageService = MessageService()
     
-    let chartVM = ChartViewModel(
-      positioningService: positioningService,
+    let cameraVM = ChartViewModel(
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService,
       waypointService: service,
-      activeNavigationService: activeNavigationService,
-      messageService: messageService
+      activeNavigationService: activeNavigationService
+    )
+    let overlayVM = ChartOverlayViewModel(
+      instrumentDampingService: instrumentDampingService,
+      preferencesService: preferencesService,
+      anchorService: anchorService,
+      waypointService: service,
+      activeNavigationService: activeNavigationService
     )
     let appVM = AppViewModel(preferencesService: preferencesService)
     
@@ -729,13 +722,13 @@ final class WaypointTests: XCTestCase {
     try await service.saveWaypoint(waypoint)
     try await activeNavigationService.setDestination(waypointID: waypoint.id)
     
-    // Allow background ValueObservation to populate service.currentWaypoints and ChartViewModel
+    // Allow background ValueObservation to populate service.currentWaypoints and ChartOverlayViewModel
     for _ in 0..<50 {
-      if chartVM.goToWaypointVisualState != nil { break }
+      if overlayVM.goToWaypointVisualState != nil { break }
       try await Task.sleep(for: .milliseconds(20))
     }
     
-    let initialGoTo = try XCTUnwrap(chartVM.goToWaypointVisualState)
+    let initialGoTo = try XCTUnwrap(overlayVM.goToWaypointVisualState)
     XCTAssertEqual(initialGoTo.coordinate.latitude, 46.16, accuracy: 0.0001)
     XCTAssertEqual(initialGoTo.coordinate.longitude, -1.15, accuracy: 0.0001)
     
@@ -748,7 +741,7 @@ final class WaypointTests: XCTestCase {
     XCTAssertTrue(vm.isGoTo)
     
     appVM.activeWaypointDetailViewModel = vm
-    chartVM.startWaypointPositionAdjustment(
+    cameraVM.startWaypointPositionAdjustment(
       initialCoordinate: vm.currentCoordinate,
       onCancel: {},
       onConfirm: { newCoord in
@@ -757,24 +750,25 @@ final class WaypointTests: XCTestCase {
     )
     
     let adjustedCoord = CLLocationCoordinate2D(latitude: 47.50, longitude: -2.80)
-    chartVM.confirmWaypointPositionAdjustment(to: adjustedCoord)
+    cameraVM.confirmWaypointPositionAdjustment(to: adjustedCoord)
+    try await waitFor { overlayVM.goToWaypointVisualState?.coordinate.latitude == 47.50 }
     
-    let previewGoTo = try XCTUnwrap(chartVM.goToWaypointVisualState)
+    let previewGoTo = try XCTUnwrap(overlayVM.goToWaypointVisualState)
     XCTAssertEqual(previewGoTo.coordinate.latitude, 47.50, accuracy: 0.0001)
     XCTAssertEqual(previewGoTo.coordinate.longitude, -2.80, accuracy: 0.0001)
     XCTAssertEqual(appVM.activeWaypointDetailViewModel?.editingWaypointID, waypoint.id)
     
     vm.revert()
-    try await waitFor { chartVM.goToWaypointVisualState?.coordinate.latitude == 46.16 }
+    try await waitFor { overlayVM.goToWaypointVisualState?.coordinate.latitude == 46.16 }
     
-    let revertedGoTo = try XCTUnwrap(chartVM.goToWaypointVisualState)
+    let revertedGoTo = try XCTUnwrap(overlayVM.goToWaypointVisualState)
     XCTAssertEqual(revertedGoTo.coordinate.latitude, 46.16, accuracy: 0.0001)
     XCTAssertEqual(revertedGoTo.coordinate.longitude, -1.15, accuracy: 0.0001)
     XCTAssertEqual(appVM.activeWaypointDetailViewModel?.editingWaypointID, waypoint.id)
 
     appVM.activeWaypointDetailViewModel = nil
-    try await waitFor { chartVM.goToWaypointVisualState?.coordinate.latitude == 46.16 }
-    let restoredGoTo = try XCTUnwrap(chartVM.goToWaypointVisualState)
+    try await waitFor { overlayVM.goToWaypointVisualState?.coordinate.latitude == 46.16 }
+    let restoredGoTo = try XCTUnwrap(overlayVM.goToWaypointVisualState)
     XCTAssertEqual(restoredGoTo.coordinate.latitude, 46.16, accuracy: 0.0001)
     XCTAssertNil(appVM.activeWaypointDetailViewModel)
   }
@@ -797,15 +791,12 @@ final class WaypointTests: XCTestCase {
       stateStore: MockAnchorStateStore()
     )
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let messageService = MessageService()
     
-    let chartVM = ChartViewModel(
-      positioningService: positioningService,
+    let overlayVM = ChartOverlayViewModel(
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService,
-      waypointService: service,
-      messageService: messageService
+      waypointService: service
     )
     let appVM = AppViewModel(preferencesService: preferencesService)
     
@@ -819,11 +810,11 @@ final class WaypointTests: XCTestCase {
     try await service.saveWaypoint(waypoint)
     
     for _ in 0..<50 {
-      if !chartVM.visibleWaypointVisualStates.isEmpty { break }
+      if !overlayVM.visibleWaypointVisualStates.isEmpty { break }
       try await Task.sleep(for: .milliseconds(20))
     }
     
-    let initialVisualState = try XCTUnwrap(chartVM.visibleWaypointVisualStates.first)
+    let initialVisualState = try XCTUnwrap(overlayVM.visibleWaypointVisualStates.first)
     XCTAssertNil(appVM.activeWaypointDetailViewModel)
     
     // Open in read-only mode (startEditable: false)
@@ -839,13 +830,13 @@ final class WaypointTests: XCTestCase {
     )
     appVM.activeWaypointDetailViewModel = vm
     
-    let openDialogVisualState = try XCTUnwrap(chartVM.visibleWaypointVisualStates.first)
+    let openDialogVisualState = try XCTUnwrap(overlayVM.visibleWaypointVisualStates.first)
     XCTAssertEqual(openDialogVisualState, initialVisualState)
     XCTAssertEqual(appVM.activeWaypointDetailViewModel?.editingWaypointID, waypoint.id)
     
     // Close dialog
     appVM.activeWaypointDetailViewModel = nil
-    let closedDialogVisualState = try XCTUnwrap(chartVM.visibleWaypointVisualStates.first)
+    let closedDialogVisualState = try XCTUnwrap(overlayVM.visibleWaypointVisualStates.first)
     XCTAssertEqual(closedDialogVisualState, initialVisualState)
     XCTAssertNil(appVM.activeWaypointDetailViewModel)
   }

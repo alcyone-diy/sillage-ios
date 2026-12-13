@@ -40,7 +40,7 @@ final class AppViewModel {
 
   /// Owns the waypoint editor across sheet/panel transitions and map position adjustment.
   /// Why here: the chart only needs the decoupled `WaypointEditPreview` published on `WaypointService`,
-  /// so `ChartViewModel` must never hold a reference to another ViewModel.
+  /// so chart ViewModels must never hold a reference to another ViewModel.
   var activeWaypointDetailViewModel: WaypointDetailViewModel? {
     didSet {
       guard oldValue !== activeWaypointDetailViewModel else { return }

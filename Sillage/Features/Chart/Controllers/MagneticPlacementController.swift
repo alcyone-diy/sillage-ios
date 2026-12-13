@@ -45,20 +45,20 @@ final class MagneticPlacementController {
   /// the evaluation (which publishes the attached waypoint) is deferred to the next main-actor turn.
   func syncSession(
     in mapView: MLNMapView,
-    viewModel: ChartViewModel,
+    chartViewModel: ChartViewModel,
     theme: MarineTheme,
     snapCandidatesProvider: @escaping @MainActor (MLNMapView) -> [WaypointSnapCandidate]
   ) {
-    let isActive = viewModel.interactionState.isMagneticPlacementActive
+    let isActive = chartViewModel.interactionState.isMagneticPlacementActive
     guard isActive != wasPlacementActive else { return }
     wasPlacementActive = isActive
     guard isActive else { return }
 
-    Task { @MainActor [weak self, weak mapView] in
-      guard let self, let mapView else { return }
+    Task { @MainActor [weak self, weak mapView, weak chartViewModel] in
+      guard let self, let mapView, let chartViewModel else { return }
       _ = evaluate(
         in: mapView,
-        viewModel: viewModel,
+        chartViewModel: chartViewModel,
         theme: theme,
         acquires: false,
         snapCandidatesProvider: snapCandidatesProvider
@@ -66,11 +66,11 @@ final class MagneticPlacementController {
     }
   }
 
-  func regionWillChange(in mapView: MLNMapView, reason: MLNCameraChangeReason, viewModel: ChartViewModel) {
+  func regionWillChange(in mapView: MLNMapView, reason: MLNCameraChangeReason, chartViewModel: ChartViewModel) {
     capture.regionWillChange(
       reason: reason,
       isZoom: MapCameraController.isZoomReason(reason),
-      attachedWaypointID: viewModel.magneticAimWaypointID
+      attachedWaypointID: chartViewModel.magneticAimWaypointID
     )
     if !reason.contains(.programmatic) {
       snapFeedbackGenerator.prepare()
@@ -80,13 +80,13 @@ final class MagneticPlacementController {
   /// While the map moves: report the attached waypoint, and stop the pan's inertia on a waypoint it reaches.
   func regionIsChanging(
     in mapView: MLNMapView,
-    viewModel: ChartViewModel,
+    chartViewModel: ChartViewModel,
     theme: MarineTheme,
     snapCandidatesProvider: (MLNMapView) -> [WaypointSnapCandidate]
   ) {
     guard let (snap, reticlePoint) = evaluate(
       in: mapView,
-      viewModel: viewModel,
+      chartViewModel: chartViewModel,
       theme: theme,
       acquires: capture.isUserPanMoveActive,
       snapCandidatesProvider: snapCandidatesProvider
@@ -102,7 +102,7 @@ final class MagneticPlacementController {
   /// At rest: center the map on the attached waypoint if the crosshair is not exactly on it yet.
   func regionDidChange(
     in mapView: MLNMapView,
-    viewModel: ChartViewModel,
+    chartViewModel: ChartViewModel,
     theme: MarineTheme,
     snapCandidatesProvider: (MLNMapView) -> [WaypointSnapCandidate]
   ) {
@@ -114,7 +114,7 @@ final class MagneticPlacementController {
 
     let evaluated = evaluate(
       in: mapView,
-      viewModel: viewModel,
+      chartViewModel: chartViewModel,
       theme: theme,
       acquires: acquires,
       snapCandidatesProvider: snapCandidatesProvider
@@ -140,14 +140,14 @@ final class MagneticPlacementController {
   /// Publishes the attached waypoint (with the callout's haptic tick) and returns the snap with the crosshair position.
   private func evaluate(
     in mapView: MLNMapView,
-    viewModel: ChartViewModel,
+    chartViewModel: ChartViewModel,
     theme: MarineTheme,
     acquires: Bool,
     snapCandidatesProvider: (MLNMapView) -> [WaypointSnapCandidate]
   ) -> (snap: WaypointSnapResult, reticlePoint: CGPoint)? {
-    guard viewModel.interactionState.isMagneticPlacementActive, mapView.bounds.width > 0, mapView.bounds.height > 0 else {
-      if viewModel.magneticAimWaypointID != nil {
-        viewModel.magneticAimWaypointID = nil
+    guard chartViewModel.interactionState.isMagneticPlacementActive, mapView.bounds.width > 0, mapView.bounds.height > 0 else {
+      if chartViewModel.magneticAimWaypointID != nil {
+        chartViewModel.magneticAimWaypointID = nil
       }
       return nil
     }
@@ -160,23 +160,23 @@ final class MagneticPlacementController {
       snap = WaypointMagneticSnap.evaluate(
         reticlePoint: reticlePoint,
         candidates: candidates,
-        currentlySnappedID: viewModel.magneticAimWaypointID,
+        currentlySnappedID: chartViewModel.magneticAimWaypointID,
         isGloveMode: theme.isGloveMode
       )
     } else {
       snap = WaypointMagneticSnap.evaluateHolding(
         reticlePoint: reticlePoint,
         candidates: candidates,
-        attachedID: viewModel.magneticAimWaypointID,
+        attachedID: chartViewModel.magneticAimWaypointID,
         isGloveMode: theme.isGloveMode
       )
     }
 
-    if snap?.waypointID != viewModel.magneticAimWaypointID {
+    if snap?.waypointID != chartViewModel.magneticAimWaypointID {
       if snap != nil {
         snapFeedbackGenerator.selectionChanged()
       }
-      viewModel.magneticAimWaypointID = snap?.waypointID
+      chartViewModel.magneticAimWaypointID = snap?.waypointID
     }
     return snap.map { ($0, reticlePoint) }
   }

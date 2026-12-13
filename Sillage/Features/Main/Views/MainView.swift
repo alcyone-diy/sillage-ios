@@ -59,7 +59,6 @@ struct ContentView: View {
         // Conditional display of the map (if the current map source was successfully found)
         if chartCatalogService.currentChartSource != nil {
           MapLibreView(
-            viewModel: chartViewModel,
             compassMargins: compassMargins(for: controlsLayout, safeArea: geo.safeAreaInsets),
             compassScale: fabSide / MarineTheme.Spacing.compassSize
           )

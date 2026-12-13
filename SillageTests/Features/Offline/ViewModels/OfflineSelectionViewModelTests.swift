@@ -247,7 +247,8 @@ final class OfflineSelectionViewModelTests: XCTestCase {
     setupVisibleBounds: Bool = true,
     authenticated: Bool = true,
     messageService: MessageService? = nil,
-    offlineMapManager: OfflineMapManagerProtocol? = nil
+    offlineMapManager: OfflineMapManagerProtocol? = nil,
+    chartCatalogService: ChartCatalogService? = nil
   ) -> (
     sut: OfflineSelectionViewModel,
     downloadService: GeoGarageDownloadServiceProtocol,
@@ -285,13 +286,16 @@ final class OfflineSelectionViewModelTests: XCTestCase {
       backgroundMonitoringService: bgMonService,
       stateStore: MockAnchorStateStore()
     )
+    let catalogService = chartCatalogService ?? ChartCatalogService(
+      preferencesService: preferences,
+      configuration: AppConfiguration(geoGarageClientID: "test_client_id")
+    )
     let chartVM = ChartViewModel(
-      positioningService: posService,
       instrumentDampingService: dampService,
       preferencesService: preferences,
       anchorService: anchorService,
       waypointService: nil,
-      messageService: messageService
+      chartCatalogService: catalogService
     )
 
     if setupVisibleBounds {
@@ -304,7 +308,7 @@ final class OfflineSelectionViewModelTests: XCTestCase {
     let keychain = mockKeychain ?? MockKeychainManager()
     let sessionService = GeoGarageSessionService(
       authService: authService,
-      chartCatalogService: chartVM.chartCatalogService,
+      chartCatalogService: catalogService,
       messageService: messageService,
       keychainManager: keychain,
       configuration: AppConfiguration(geoGarageClientID: "test_client_id")
@@ -326,8 +330,8 @@ final class OfflineSelectionViewModelTests: XCTestCase {
       downloadService: downloadService,
       downloadRepository: downloadRepository,
       preferencesService: preferences,
-      chartViewModel: chartVM,
-      chartCatalogService: chartVM.chartCatalogService,
+      chartCamera: chartVM,
+      chartCatalogService: catalogService,
       geoGarageSessionService: sessionService,
       offlineMapManager: offlineMapManager ?? MockOfflineMapManager(),
       downloader: downloader,
@@ -403,9 +407,19 @@ final class OfflineSelectionViewModelTests: XCTestCase {
 
   func testStartDownload_openSeaMapSource_routesToOpenSeaMapDownload() {
     let mockOfflineManager = MockOfflineMapManager()
-    let (sut, _, _, _, chartVM, _, _, _) = makeSUT(authenticated: false, offlineMapManager: mockOfflineManager)
+    let catalogPrefs = MockPreferencesService()
+    catalogPrefs.clearAll()
+    let catalogService = ChartCatalogService(
+      preferencesService: catalogPrefs,
+      configuration: AppConfiguration(geoGarageClientID: "test_client_id")
+    )
+    let (sut, _, _, _, _, _, _, _) = makeSUT(
+      authenticated: false,
+      offlineMapManager: mockOfflineManager,
+      chartCatalogService: catalogService
+    )
     sut.selectedLayerID = ""
-    chartVM.switchChartSource(to: .openSeaMap)
+    catalogService.selectChartSource(.openSeaMap)
 
     sut.startDownload(chartSource: .openSeaMap)
 
@@ -485,9 +499,15 @@ final class OfflineSelectionViewModelTests: XCTestCase {
   }
 
   func testStartDownload_withoutAvailableOrSelectedLayer_setsFailedState() {
-    let (sut, _, _, _, chartVM, _, _, _) = makeSUT(authenticated: true)
+    let catalogPrefs = MockPreferencesService()
+    catalogPrefs.clearAll()
+    let catalogService = ChartCatalogService(
+      preferencesService: catalogPrefs,
+      configuration: AppConfiguration(geoGarageClientID: "test_client_id")
+    )
+    let (sut, _, _, _, _, _, _, _) = makeSUT(authenticated: true, chartCatalogService: catalogService)
     sut.selectedLayerID = ""
-    chartVM.chartCatalogService.clearActiveChartSource()
+    catalogService.clearActiveChartSource()
 
     // Without chart source and without available layers, startDownload(accessToken:customerID:) must fail
     sut.startDownload(accessToken: "token123", customerID: "cust123")
@@ -952,9 +972,13 @@ final class OfflineSelectionViewModelTests: XCTestCase {
     )
 
     // Construct SUT explicitly without downloader
+    let catalogService = ChartCatalogService(
+      preferencesService: prefs,
+      configuration: AppConfiguration(geoGarageClientID: "test_client_id")
+    )
     let sessionService = GeoGarageSessionService(
       authService: MockGeoGarageAuthService(),
-      chartCatalogService: chartVM.chartCatalogService,
+      chartCatalogService: catalogService,
       messageService: nil,
       keychainManager: MockKeychainManager(),
       configuration: AppConfiguration(geoGarageClientID: "test_client_id")
@@ -963,8 +987,8 @@ final class OfflineSelectionViewModelTests: XCTestCase {
       downloadService: mockDownloadService,
       downloadRepository: downloadRepo,
       preferencesService: prefs,
-      chartViewModel: chartVM,
-      chartCatalogService: chartVM.chartCatalogService,
+      chartCamera: chartVM,
+      chartCatalogService: catalogService,
       geoGarageSessionService: sessionService,
       offlineMapManager: MockOfflineMapManager(),
       downloader: nil,
@@ -2043,11 +2067,18 @@ final class OfflineSelectionViewModelTests: XCTestCase {
 
   func testStartDownload_withWhitespaceOnlySelectedLayerID_fallsBackToActiveGeoGarageChartSource() async throws {
     let mockDownloadService = MockGeoGarageDownloadService()
-    let (sut, _, _, _, chartVM, _, _, _) = makeSUT(
-      customDownloadService: mockDownloadService,
-      setupVisibleBounds: true
+    let catalogPrefs = MockPreferencesService()
+    catalogPrefs.clearAll()
+    let catalogService = ChartCatalogService(
+      preferencesService: catalogPrefs,
+      configuration: AppConfiguration(geoGarageClientID: "test_client_id")
     )
-    chartVM.chartCatalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "ukho"))
+    let (sut, _, _, _, _, _, _, _) = makeSUT(
+      customDownloadService: mockDownloadService,
+      setupVisibleBounds: true,
+      chartCatalogService: catalogService
+    )
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "ukho"))
     sut.selectedLayerID = "   \n "
     sut.isSelectionModeActive = true
     sut.isValidSize = true
@@ -2057,6 +2088,68 @@ final class OfflineSelectionViewModelTests: XCTestCase {
     XCTAssertTrue(started)
     try await waitFor { mockDownloadService.startDownloadCalled }
     XCTAssertEqual(mockDownloadService.lastLayerID, "ukho")
+  }
+
+  func testOfflineSelectionViewModel_usesMinimalChartCameraControllingProtocol() {
+    @MainActor
+    final class SpyChartCamera: ChartCameraControlling {
+      var currentVisibleBounds: GeographicBoundingBox?
+      var fittedBounds: [(bounds: GeographicBoundingBox, padding: UIEdgeInsets?, animated: Bool)] = []
+
+      func fitBounds(_ bounds: GeographicBoundingBox, padding: UIEdgeInsets?, animated: Bool) {
+        fittedBounds.append((bounds, padding, animated))
+      }
+    }
+
+    let spyCamera = SpyChartCamera()
+    let expectedViewport = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: 46.0, longitude: -2.0),
+      northEast: CLLocationCoordinate2D(latitude: 47.0, longitude: -1.0)
+    )
+    spyCamera.currentVisibleBounds = expectedViewport
+
+    let prefs = MockPreferencesService()
+    prefs.clearAll()
+    let catalogService = ChartCatalogService(
+      preferencesService: prefs,
+      configuration: AppConfiguration(geoGarageClientID: "test_client_id")
+    )
+    let sessionService = GeoGarageSessionService(
+      authService: MockGeoGarageAuthService(),
+      chartCatalogService: catalogService,
+      messageService: nil,
+      keychainManager: MockKeychainManager(),
+      configuration: AppConfiguration(geoGarageClientID: "test_client_id")
+    )
+    let sut = OfflineSelectionViewModel(
+      downloadService: MockGeoGarageDownloadService(),
+      downloadRepository: MockDownloadRepository(),
+      preferencesService: prefs,
+      chartCamera: spyCamera,
+      chartCatalogService: catalogService,
+      geoGarageSessionService: sessionService,
+      keychainManager: MockKeychainManager()
+    )
+
+    XCTAssertEqual(sut.currentViewportBounds, expectedViewport)
+
+    let download = OfflineChartDownload(
+      id: UUID(),
+      layerID: "shom",
+      layerName: "SHOM France",
+      downloadDate: Date(),
+      relativePath: "Charts/test.mbtiles",
+      md5: "md5",
+      zoomMax: 14,
+      boundsWKT: "POLYGON((-5.0 48.0, -4.0 48.0, -4.0 49.0, -5.0 49.0, -5.0 48.0))"
+    )
+    let padding = UIEdgeInsets(top: 10, left: 20, bottom: 30, right: 40)
+    sut.startModifyingZone(for: download, padding: padding)
+
+    XCTAssertEqual(spyCamera.fittedBounds.count, 1)
+    XCTAssertEqual(spyCamera.fittedBounds.first?.bounds, download.geographicBounds)
+    XCTAssertEqual(spyCamera.fittedBounds.first?.padding, padding)
+    XCTAssertEqual(spyCamera.fittedBounds.first?.animated, false)
   }
 }
 

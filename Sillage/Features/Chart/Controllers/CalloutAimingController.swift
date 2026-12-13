@@ -169,7 +169,8 @@ final class CalloutAimingController {
   func handleLongPress(
     _ sender: UILongPressGestureRecognizer,
     in mapView: MLNMapView,
-    viewModel: ChartViewModel,
+    chartViewModel: ChartViewModel,
+    draftWaypointID: String?,
     theme: MarineTheme,
     snapCandidatesProvider: (MLNMapView) -> [WaypointSnapCandidate]
   ) {
@@ -177,14 +178,14 @@ final class CalloutAimingController {
       isLongPressActive = false
     }
 
-    let calloutVM = viewModel.calloutViewModel
+    let calloutVM = chartViewModel.calloutViewModel
     let touchPoint = sender.location(in: mapView)
 
     switch sender.state {
     case .began:
       beginLongPressSession(at: touchPoint)
       snapFeedbackGenerator.prepare()
-      viewModel.chartInteractedByUser()
+      chartViewModel.chartInteractedByUser()
 
       let feedbackGenerator = UIImpactFeedbackGenerator(style: .medium)
       feedbackGenerator.impactOccurred()
@@ -206,7 +207,7 @@ final class CalloutAimingController {
         ]
       )
 
-      let draftID = viewModel.draftWaypointID
+      let draftID = draftWaypointID
       var containsDraftFeature = false
       var closestWaypoint: (feature: MLNPointFeature, id: String, distance: CGFloat)? = nil
 
@@ -321,7 +322,7 @@ final class CalloutAimingController {
             resolvedCoordinate,
             atScreenPoint: targetScreenPoint,
             in: mapView,
-            resetContentInset: viewModel.trackingMode != .courseUp,
+            resetContentInset: chartViewModel.trackingMode != .courseUp,
             animated: true
           )
         } else {
@@ -350,7 +351,7 @@ final class CalloutAimingController {
   func regionWillChange(
     in mapView: MLNMapView,
     reason: MLNCameraChangeReason,
-    viewModel: ChartViewModel,
+    chartViewModel: ChartViewModel,
     theme: MarineTheme,
     snapCandidatesProvider: (MLNMapView) -> [WaypointSnapCandidate]
   ) {
@@ -359,15 +360,15 @@ final class CalloutAimingController {
     capture.regionWillChange(
       reason: reason,
       isZoom: isZoom,
-      attachedWaypointID: viewModel.calloutViewModel.targetWaypointID
+      attachedWaypointID: chartViewModel.calloutViewModel.targetWaypointID
     )
 
     if !reason.contains(.programmatic) {
       snapFeedbackGenerator.prepare()
 
-      let calloutVM = viewModel.calloutViewModel
+      let calloutVM = chartViewModel.calloutViewModel
       if calloutVM.isCalloutVisible &&
-         !viewModel.measureToolViewModel.isActive &&
+         !chartViewModel.measureToolViewModel.isActive &&
          calloutVM.isCentering,
          let reticlePoint = Self.reticleScreenPoint(in: mapView.bounds) {
         let snap = evaluateSnap(
@@ -393,14 +394,14 @@ final class CalloutAimingController {
 
   func regionIsChanging(
     in mapView: MLNMapView,
-    viewModel: ChartViewModel,
+    chartViewModel: ChartViewModel,
     theme: MarineTheme,
     excludedGestureRecognizer: UIGestureRecognizer?,
     snapCandidatesProvider: (MLNMapView) -> [WaypointSnapCandidate]
   ) {
-    let calloutVM = viewModel.calloutViewModel
+    let calloutVM = chartViewModel.calloutViewModel
     guard calloutVM.isCalloutVisible,
-          !viewModel.measureToolViewModel.isActive,
+          !chartViewModel.measureToolViewModel.isActive,
           !calloutVM.isCentering,
           calloutVM.aimingCoordinate == nil,
           let reticlePoint = Self.reticleScreenPoint(in: mapView.bounds) else {
@@ -492,7 +493,7 @@ final class CalloutAimingController {
   func regionDidChange(
     in mapView: MLNMapView,
     reason: MLNCameraChangeReason,
-    viewModel: ChartViewModel,
+    chartViewModel: ChartViewModel,
     theme: MarineTheme,
     snapCandidatesProvider: (MLNMapView) -> [WaypointSnapCandidate]
   ) {
@@ -500,10 +501,10 @@ final class CalloutAimingController {
     isZoomMoveActive = false
     capture.regionDidChange()
 
-    let calloutVM = viewModel.calloutViewModel
+    let calloutVM = chartViewModel.calloutViewModel
     guard shouldProcessRegionDidChange(
       calloutViewModel: calloutVM,
-      isMeasureActive: viewModel.measureToolViewModel.isActive
+      isMeasureActive: chartViewModel.measureToolViewModel.isActive
     ),
     let reticlePoint = Self.reticleScreenPoint(in: mapView.bounds) else {
       return

@@ -19,7 +19,7 @@ final class AppEnvironmentTests: XCTestCase {
   private var environment: AppEnvironment!
   /// Injected so the startup secret restore never reaches the real portal.
   private var partnerSecretService: MockGeoGaragePartnerSecretService!
-  /// The `ChartViewModel` built by `bootstrap()` fetches the GeoGarage layers as soon as a token is
+  /// The `GeoGarageSessionService` built by `bootstrap()` fetches the GeoGarage layers as soon as a token is
   /// in the Keychain: without a mocked session these tests would hit the real portal.
   private var authSession: URLSession!
 

@@ -38,6 +38,7 @@ extension AppEnvironment {
 
     let appViewModel: AppViewModel
     let chartViewModel: ChartViewModel
+    let chartOverlayViewModel: ChartOverlayViewModel
     let savedTrackDisplayViewModel: SavedTrackDisplayViewModel
     let activeTrackViewModel: ActiveTrackViewModel
     let barometerViewModel: BarometerViewModel

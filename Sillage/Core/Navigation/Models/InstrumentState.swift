@@ -35,6 +35,17 @@ public struct InstrumentState: Sendable, Equatable {
   public let gpsState: GPSState
   public let sensorTimestamp: Date
   public let systemDate: Date
+
+  /// Returns `coordinate` strictly when `gpsState` is `.active` or `.degraded` and the coordinate is valid.
+  /// Rejects `.lost` and `.stale` states so camera framing and bearing lines never anchor onto a dead cached position.
+  public var liveCoordinate: CLLocationCoordinate2D? {
+    guard gpsState == .active || gpsState == .degraded,
+          let coordinate,
+          CLLocationCoordinate2DIsValid(coordinate) else {
+      return nil
+    }
+    return coordinate
+  }
   
   public init(
     coordinate: CLLocationCoordinate2D?,

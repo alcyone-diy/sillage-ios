@@ -317,8 +317,18 @@ final class AppEnvironment {
       activeNavigationService: navServices.activeNavigationService,
       activeRouteService: navServices.activeRouteService
     )
-    // Streams/observations start here (never in `init`) so the ViewModel stays pure and testable.
+    // Streams/observations start here (never in `init`) so the ViewModels stay pure and testable.
     chartViewModel.start()
+
+    let chartOverlayViewModel = ChartOverlayViewModel(
+      instrumentDampingService: navServices.instrumentDampingService,
+      preferencesService: preferencesService,
+      anchorService: anchorService,
+      waypointService: navServices.waypointService,
+      activeNavigationService: navServices.activeNavigationService,
+      activeRouteService: navServices.activeRouteService
+    )
+    chartOverlayViewModel.start()
 
     let savedTrackDisplayViewModel = SavedTrackDisplayViewModel(
       trackService: navServices.trackService,
@@ -338,7 +348,7 @@ final class AppEnvironment {
       downloadService: geoGarage.downloadService,
       downloadRepository: geoGarage.downloadRepository,
       preferencesService: preferencesService,
-      chartViewModel: chartViewModel,
+      chartCamera: chartViewModel,
       chartCatalogService: chartCatalogService,
       geoGarageSessionService: geoGarageSessionService,
       offlineMapManager: self.offlineMapManager,
@@ -403,6 +413,7 @@ final class AppEnvironment {
       kinematicsService: navServices.kinematicsService,
       appViewModel: appViewModel,
       chartViewModel: chartViewModel,
+      chartOverlayViewModel: chartOverlayViewModel,
       savedTrackDisplayViewModel: savedTrackDisplayViewModel,
       activeTrackViewModel: activeTrackViewModel,
       barometerViewModel: barometerViewModel,

@@ -15,7 +15,7 @@ import OSLog
 /// Domain orchestrator owning GeoGarage session state, sorted layer catalog, background account
 /// synchronization, post-login chart preservation rules, logout cleanup, and transient auth warnings.
 ///
-/// Decoupled from `ChartViewModel` and MapLibre so Settings, Login, and Offline Manager screens
+/// Decoupled from `ChartViewModel` / `ChartOverlayViewModel` and MapLibre so Settings, Login, and Offline Manager screens
 /// operate directly against domain services.
 @MainActor
 @Observable

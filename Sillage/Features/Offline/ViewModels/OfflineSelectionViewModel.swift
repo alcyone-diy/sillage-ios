@@ -25,7 +25,7 @@ final class OfflineSelectionViewModel {
   let downloadService: GeoGarageDownloadServiceProtocol
   let downloadRepository: GeoGarageDownloadRepositoryProtocol
   private let preferencesService: PreferencesServiceProtocol
-  let chartViewModel: ChartViewModel
+  private let chartCamera: any ChartCameraControlling
   private let chartCatalogService: ChartCatalogService
   private let geoGarageSessionService: GeoGarageSessionService
   let offlineMapManager: OfflineMapManagerProtocol?
@@ -139,7 +139,7 @@ final class OfflineSelectionViewModel {
   }
 
   var currentViewportBounds: GeographicBoundingBox? {
-    chartViewModel.currentVisibleBounds
+    chartCamera.currentVisibleBounds
   }
 
   private var availableLayers: [GeoGarageLayer] {
@@ -164,7 +164,7 @@ final class OfflineSelectionViewModel {
     downloadService: GeoGarageDownloadServiceProtocol,
     downloadRepository: GeoGarageDownloadRepositoryProtocol,
     preferencesService: PreferencesServiceProtocol,
-    chartViewModel: ChartViewModel,
+    chartCamera: any ChartCameraControlling,
     chartCatalogService: ChartCatalogService,
     geoGarageSessionService: GeoGarageSessionService,
     offlineMapManager: OfflineMapManagerProtocol? = nil,
@@ -174,7 +174,7 @@ final class OfflineSelectionViewModel {
     self.downloadService = downloadService
     self.downloadRepository = downloadRepository
     self.preferencesService = preferencesService
-    self.chartViewModel = chartViewModel
+    self.chartCamera = chartCamera
     self.chartCatalogService = chartCatalogService
     self.geoGarageSessionService = geoGarageSessionService
     self.offlineMapManager = offlineMapManager
@@ -281,7 +281,7 @@ final class OfflineSelectionViewModel {
       self.isValidSize = bounds.estimatedArea.converted(to: .squareNauticalMiles).value <= maxArea.value
       self.cropRect = nil
 
-      chartViewModel.fitBounds(bounds, padding: padding, animated: false)
+      chartCamera.fitBounds(bounds, padding: padding, animated: false)
     } else {
       self.initialBounds = nil
       self.selectedBounds = nil
@@ -326,7 +326,7 @@ final class OfflineSelectionViewModel {
 
   /// Validates and returns the geographic bounding box for download, failing the download service if unavailable.
   private func requireDownloadBounds() -> GeographicBoundingBox? {
-    guard let bounds = selectedBounds ?? chartViewModel.currentVisibleBounds else {
+    guard let bounds = selectedBounds ?? chartCamera.currentVisibleBounds else {
       failWithFeedback(String(localized: "No visible map viewport found. Pan or zoom the chart first."))
       return nil
     }

@@ -1,0 +1,419 @@
+//
+//  ChartOverlayViewModel.swift
+//  Alcyone Sillage
+//
+//  Created by Alcyone on 2026-12-13.
+//  Copyright © 2026 Alcyone.
+//  This file is released under the MIT License.
+//  See LICENSE file in the project root for full license information.
+//
+
+import Foundation
+import CoreLocation
+import Observation
+import OSLog
+
+/// Reactive projection of domain services into pure `*VisualState` value objects consumed by
+/// `MapLibreView.makeStyleSnapshot` and waypoint snapping.
+/// Has zero knowledge of the chart camera, zoom, gestures, or interaction modes.
+@Observable
+@MainActor
+final class ChartOverlayViewModel {
+
+  private static let anchorVisualVesselThrottleDistance = Measurement<UnitLength>(value: 3.0, unit: .meters)
+
+  // MARK: - Navigation & Telemetry Visual States
+
+  /// Stored alongside the other instrument projections so `MapLibreView.makeStyleSnapshot` never
+  /// observes `InstrumentDampingService.state` directly (which would cause a double `updateUIView`
+  /// per GPS fix and keep mutating after `stop()`).
+  private(set) var isDataStale: Bool = true
+  private(set) var vesselVisualState: VesselVisualState?
+  private(set) var headingVectorData: HeadingVectorData?
+  private(set) var gpsAccuracyVisualState: GpsAccuracyVisualState?
+  private(set) var goToWaypointVisualState: WaypointVisualState?
+  private(set) var visibleWaypointVisualStates: [WaypointVisualState] = []
+  private(set) var draftWaypointID: String?
+  private(set) var bearingLineVisualState: BearingLineVisualState?
+  private(set) var anchorVisualState: AnchorVisualState?
+
+  // MARK: - Dependencies
+
+  private let instrumentDampingService: InstrumentDampingService<ContinuousClock>
+  private let preferencesService: PreferencesServiceProtocol
+  private let anchorService: AnchorService
+  private let waypointService: WaypointService
+  private let activeNavigationService: ActiveNavigationService
+  private let activeRouteService: ActiveRouteService
+
+  // MARK: - Lifecycle & Tasks
+
+  @ObservationIgnored private var isStarted = false
+  /// `withObservationTracking` cannot be cancelled directly; every loop captures the generation it was started in
+  /// and bails out when `stop()` / `start()` has bumped it, preventing duplicate parallel loops after a restart.
+  @ObservationIgnored private var observationGeneration: UInt64 = 0
+
+  @ObservationIgnored private var instrumentTask: TaskCancellable?
+  @ObservationIgnored private var anchorObservationTask: TaskCancellable?
+
+  // MARK: - Initialization
+
+  /// Pure initializer: no `Task`, no observation, no stream subscription, no I/O.
+  /// Call `start()` once from the app bootstrap to begin projecting domain updates.
+  init(
+    instrumentDampingService: InstrumentDampingService<ContinuousClock>,
+    preferencesService: PreferencesServiceProtocol,
+    anchorService: AnchorService,
+    waypointService: WaypointService,
+    activeNavigationService: ActiveNavigationService,
+    activeRouteService: ActiveRouteService
+  ) {
+    self.instrumentDampingService = instrumentDampingService
+    self.preferencesService = preferencesService
+    self.anchorService = anchorService
+    self.waypointService = waypointService
+    self.activeNavigationService = activeNavigationService
+    self.activeRouteService = activeRouteService
+  }
+
+  // MARK: - Lifecycle
+
+  /// Starts every stream and observation loop, hydrating all current domain state synchronously
+  /// so the first rendered frame is already populated. Idempotent; call once from the app bootstrap.
+  func start() {
+    guard !isStarted else { return }
+    isStarted = true
+    observationGeneration &+= 1
+    let generation = observationGeneration
+
+    setupWaypointService(generation: generation)
+    setupAnchorService()
+    setupInstrumentTask()
+    observePreferences(generation: generation)
+  }
+
+  /// Cancels every task and invalidates pending observation loops.
+  func stop() {
+    observationGeneration &+= 1
+    isStarted = false
+    instrumentTask?.cancel()
+    instrumentTask = nil
+    anchorObservationTask?.cancel()
+    anchorObservationTask = nil
+  }
+
+  // MARK: - Waypoint & Navigation Projection
+
+  private func setupWaypointService(generation: UInt64) {
+    handleWaypointsChange(
+      waypoints: waypointService.currentWaypoints,
+      draftWaypoint: waypointService.draftWaypoint
+    )
+
+    observeActiveNavigation(generation: generation)
+    observeWaypointsList(generation: generation)
+  }
+
+  private func observeActiveNavigation(generation: UInt64) {
+    let activeNavigationService = self.activeNavigationService
+    let activeRouteService = self.activeRouteService
+    withObservationTracking {
+      _ = activeNavigationService.activeLeg
+      // Progress changes (auto-advance, Next/Previous, Direct To, reverse) move the target the boat is steering to.
+      _ = activeRouteService.activeRoute
+    } onChange: { [weak self] in
+      Task { @MainActor [weak self] in
+        guard let self, self.isStarted, self.observationGeneration == generation else { return }
+        self.syncActiveGoToVisualState()
+        self.observeActiveNavigation(generation: generation)
+      }
+    }
+  }
+
+  private func observeWaypointsList(generation: UInt64) {
+    let waypointService = self.waypointService
+    withObservationTracking {
+      _ = waypointService.currentWaypoints
+      _ = waypointService.draftWaypoint
+      _ = waypointService.editPreview
+    } onChange: { [weak self] in
+      Task { @MainActor [weak self] in
+        guard let self, self.isStarted, self.observationGeneration == generation else { return }
+        self.handleWaypointsChange(
+          waypoints: self.waypointService.currentWaypoints,
+          draftWaypoint: self.waypointService.draftWaypoint
+        )
+        self.observeWaypointsList(generation: generation)
+      }
+    }
+  }
+
+  private func syncActiveGoToVisualState() {
+    // A route target takes the same visual path as a Go To target (marker + bearing line from the boat).
+    let nextGoTo: WaypointVisualState?
+    if let resolved = activeRouteService.resolved {
+      nextGoTo = routeTargetVisualState(for: resolved)
+    } else if let leg = activeNavigationService.activeLeg {
+      nextGoTo = resolvedVisualState(for: leg.waypoint)
+    } else {
+      nextGoTo = nil
+    }
+    if goToWaypointVisualState != nextGoTo {
+      goToWaypointVisualState = nextGoTo
+    }
+    updateBearingLine(state: instrumentDampingService.state)
+  }
+
+  private func routeTargetVisualState(for resolved: ResolvedActiveRoute) -> WaypointVisualState {
+    WaypointVisualState(
+      id: resolved.target.id,
+      name: resolved.target.displayName(ordinal: resolved.targetPosition),
+      coordinate: resolved.target.coordinate,
+      colorHex: resolved.route.validDisplayColorHex,
+      isDraft: false
+    )
+  }
+
+  /// Resolves the current visual state for a waypoint, merging any in-flight edit
+  /// published as a `WaypointEditPreview` prior to database persistence.
+  private func resolvedVisualState(for waypoint: Waypoint) -> WaypointVisualState {
+    if let preview = waypointService.editPreview, preview.waypointID == waypoint.id {
+      return WaypointVisualState(
+        id: waypoint.id,
+        name: preview.name,
+        coordinate: preview.coordinate,
+        colorHex: preview.colorHex ?? waypoint.validDisplayColorHex,
+        isDraft: false
+      )
+    }
+    return WaypointVisualState(
+      id: waypoint.id,
+      name: waypoint.name,
+      coordinate: waypoint.coordinate,
+      colorHex: waypoint.validDisplayColorHex,
+      isDraft: false
+    )
+  }
+
+  private func handleWaypointsChange(waypoints: [Waypoint], draftWaypoint: Waypoint? = nil) {
+    var states = waypoints.compactMap { waypoint -> WaypointVisualState? in
+      let isVisible: Bool
+      if let preview = waypointService.editPreview, preview.waypointID == waypoint.id {
+        isVisible = preview.isVisible
+      } else {
+        isVisible = waypoint.isVisible
+      }
+      guard isVisible else { return nil }
+      return resolvedVisualState(for: waypoint)
+    }
+
+    if let draftWaypoint, draftWaypoint.isVisible {
+      if !states.contains(where: { $0.id == draftWaypoint.id }) {
+        states.append(
+          WaypointVisualState(
+            id: draftWaypoint.id,
+            name: draftWaypoint.name,
+            coordinate: draftWaypoint.coordinate,
+            colorHex: draftWaypoint.validDisplayColorHex,
+            isDraft: true
+          )
+        )
+      }
+    }
+
+    if visibleWaypointVisualStates != states {
+      visibleWaypointVisualStates = states
+    }
+    let nextDraftID = draftWaypoint?.id
+    if draftWaypointID != nextDraftID {
+      draftWaypointID = nextDraftID
+    }
+    syncActiveGoToVisualState()
+  }
+
+  // MARK: - Anchor Projection
+
+  private func setupAnchorService() {
+    handleAnchorStateChange()
+
+    // Subscribe synchronously so no anchor state change is missed between `start()` and the first Task tick.
+    let stateUpdates = anchorService.stateUpdates
+    anchorObservationTask = TaskCancellable(Task { @MainActor [weak self] in
+      for await _ in stateUpdates {
+        guard !Task.isCancelled else { break }
+        self?.handleAnchorStateChange()
+      }
+    })
+  }
+
+  private func handleAnchorStateChange(vesselCoord: CLLocationCoordinate2D? = nil) {
+    let status = anchorService.status
+    let currentVesselCoord = vesselCoord ?? instrumentDampingService.state?.coordinate
+
+    let nextVisualState: AnchorVisualState?
+    if status == .inactive {
+      if let preview = anchorService.setupPreview, let coord = currentVesselCoord {
+        nextVisualState = AnchorVisualState(
+          status: .setup,
+          pointCoordinate: coord,
+          radius: preview.radius,
+          vesselCoordinate: nil
+        )
+      } else {
+        nextVisualState = nil
+      }
+    } else if let watch = anchorService.activeWatch, let targetCoordinate = watch.coordinate {
+      let visualStatus: AnchorVisualStatus
+      switch status {
+      case .dropped: visualStatus = .dropped
+      case .droppedPendingPosition: visualStatus = .setup
+      case .armed: visualStatus = .armed
+      case .dragging: visualStatus = .dragging
+      case .inactive: return
+      }
+
+      let throttledVesselCoord: CLLocationCoordinate2D? = {
+        guard let newCoord = currentVesselCoord else { return nil }
+        if let oldCoord = anchorVisualState?.vesselCoordinate {
+          if let delta = newCoord.geodesicDistance(to: oldCoord),
+             delta < Self.anchorVisualVesselThrottleDistance {
+            return oldCoord
+          }
+        }
+        return newCoord
+      }()
+
+      nextVisualState = AnchorVisualState(
+        status: visualStatus,
+        pointCoordinate: targetCoordinate,
+        radius: watch.radius,
+        vesselCoordinate: throttledVesselCoord,
+        swingCoordinates: watch.swingHistory.map(\.coordinate)
+      )
+    } else {
+      nextVisualState = nil
+    }
+
+    if anchorVisualState != nextVisualState {
+      anchorVisualState = nextVisualState
+    }
+  }
+
+  // MARK: - Instrument & Telemetry Projection
+
+  private func setupInstrumentTask() {
+    // Hydrate synchronously when an initial instrument state already exists so the first rendered frame
+    // matches waypoints and anchor hydration; the replayed stream element is a no-op thanks to `!=` guards.
+    if let currentState = instrumentDampingService.state {
+      refreshInstrumentVisualStates(state: currentState)
+    } else if !isDataStale {
+      isDataStale = true
+    }
+
+    let stream = instrumentDampingService.observeState()
+    instrumentTask = TaskCancellable(Task { @MainActor [weak self] in
+      for await state in stream {
+        guard !Task.isCancelled, let self else { break }
+        self.refreshInstrumentVisualStates(state: state)
+      }
+    })
+  }
+
+  private func refreshInstrumentVisualStates(state: InstrumentState) {
+    let nextIsStale = (state.gpsState == .stale || state.gpsState == .lost)
+    if isDataStale != nextIsStale {
+      isDataStale = nextIsStale
+    }
+    updateBearingLine(state: state)
+    updateVesselFeature(state: state)
+    updateHeadingVector(state: state)
+    updateAccuracyFeature(state: state)
+    handleAnchorStateChange(vesselCoord: state.coordinate)
+  }
+
+  private func updateVesselFeature(state: InstrumentState?) {
+    let nextState: VesselVisualState?
+    if let state, let coordinate = state.coordinate {
+      nextState = VesselVisualState(
+        coordinate: coordinate,
+        course: state.smoothedCOG,
+        isStale: (state.gpsState == .lost || state.gpsState == .stale),
+        isDegraded: (state.gpsState == .degraded)
+      )
+    } else {
+      nextState = nil
+    }
+    if vesselVisualState != nextState {
+      vesselVisualState = nextState
+    }
+  }
+
+  private func updateHeadingVector(state: InstrumentState?) {
+    let nextData: HeadingVectorData?
+    if preferencesService.isCOGVectorEnabled,
+       let sog = state?.smoothedSOG,
+       let cog = state?.smoothedCOG,
+       let startCoordinate = state?.coordinate {
+      let timeHorizonSeconds = preferencesService.cogVectorTimeHorizon.converted(to: .seconds).value
+      let generateTicks = preferencesService.isCOGVectorTicksEnabled
+      nextData = HeadingVectorPredictor.predict(
+        startCoordinate: startCoordinate,
+        sog: sog,
+        cog: cog,
+        timeHorizonSeconds: timeHorizonSeconds,
+        generateTicks: generateTicks
+      )
+    } else {
+      nextData = nil
+    }
+    if headingVectorData != nextData {
+      headingVectorData = nextData
+    }
+  }
+
+  private func updateAccuracyFeature(state: InstrumentState?) {
+    let nextState: GpsAccuracyVisualState?
+    if let accuracy = state?.horizontalAccuracy,
+       let coordinate = state?.coordinate,
+       let accuracyCoords = coordinate.circularPolygon(radius: accuracy) {
+      nextState = GpsAccuracyVisualState(coordinates: accuracyCoords)
+    } else {
+      nextState = nil
+    }
+    if gpsAccuracyVisualState != nextState {
+      gpsAccuracyVisualState = nextState
+    }
+  }
+
+  private func updateBearingLine(state: InstrumentState?) {
+    let nextState: BearingLineVisualState?
+    if let current = state?.liveCoordinate,
+       let waypoint = goToWaypointVisualState?.coordinate {
+      nextState = BearingLineVisualState(
+        coordinates: [current, waypoint],
+        colorHex: goToWaypointVisualState?.colorHex
+      )
+    } else {
+      nextState = nil
+    }
+    if bearingLineVisualState != nextState {
+      bearingLineVisualState = nextState
+    }
+  }
+
+  // MARK: - Preferences Observation
+
+  private func observePreferences(generation: UInt64) {
+    withObservationTracking {
+      _ = preferencesService.isCOGVectorEnabled
+      _ = preferencesService.cogVectorTimeHorizon
+      _ = preferencesService.isCOGVectorTicksEnabled
+    } onChange: { [weak self] in
+      Task { @MainActor [weak self] in
+        guard let self, self.isStarted, self.observationGeneration == generation else { return }
+        self.updateHeadingVector(state: self.instrumentDampingService.state)
+        self.observePreferences(generation: generation)
+      }
+    }
+  }
+}

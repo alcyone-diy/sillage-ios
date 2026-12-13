@@ -21,24 +21,42 @@ enum CameraMoveEvent {
   case positionAtScreenFraction(coordinate: CLLocationCoordinate2D, yFraction: CGFloat, xFraction: CGFloat)
 }
 
-/// The central state manager for the chart interface.
-/// It handles location updates, chart source switching, and coordinates camera movements.
+/// Minimal viewport & framing interface for collaborators (such as `OfflineSelectionViewModel`)
+/// that need visible bounds and framing commands without coupling to the concrete `ChartViewModel`.
+@MainActor
+protocol ChartCameraControlling: AnyObject {
+  var currentVisibleBounds: GeographicBoundingBox? { get }
+  func fitBounds(
+    _ bounds: GeographicBoundingBox,
+    padding: UIEdgeInsets?,
+    animated: Bool
+  )
+}
+
+/// Owns the interactive chart viewport state, camera commands, 100 ms trailing-edge gesture throttling,
+/// camera persistence, vessel tracking modes, and on-chart tool sessions (callout, measure, route builder,
+/// position picker). Pure domain-to-visual-state projections live in `ChartOverlayViewModel` and
+/// `SavedTrackDisplayViewModel`.
 @Observable
 @MainActor
-final class ChartViewModel {
-  
-  // MARK: - Core State
-  
-  private static let anchorVisualVesselThrottleDistance = Measurement<UnitLength>(value: 3.0, unit: .meters)
-  
+final class ChartViewModel: ChartCameraControlling {
+
+  // MARK: - Viewport & Camera State
+
   var trackingMode: ChartTrackingMode = .free
   var currentVisibleBounds: GeographicBoundingBox?
-
-  // MARK: - HUD & Interaction State
 
   /// Bottom edge of the telemetry HUD in screen coordinates, measured by `MainView`. Camera framings use it
   /// so framed content stays clear of the HUD whatever its height (1 or 2 rows). `nil` until measured.
   var hudBottomEdge: CGFloat?
+
+  var centerCoordinate: CLLocationCoordinate2D = AppConstants.defaultMapCenter
+  var zoomLevel: Double = 10.0
+  var chartDirection: Measurement<UnitAngle> = Measurement(value: 0.0, unit: UnitAngle.degrees)
+  var isMapMoving: Bool = false
+  var mapScale: Measurement<UnitLength>? = nil
+
+  // MARK: - Interaction State & Tool ViewModels
 
   /// Interaction-only projection of `AnchorSetupPreview` so radius tweaks never invalidate views
   /// reading `interactionState` (`MainView`), while mode transitions still trigger immediate updates.
@@ -85,34 +103,11 @@ final class ChartViewModel {
     )
   }
 
-  // MARK: - Chart Camera State
+  let calloutViewModel = MapCalloutViewModel()
+  let measureToolViewModel = MeasureToolViewModel()
+  let routeBuilderViewModel = RouteBuilderViewModel()
 
-  var centerCoordinate: CLLocationCoordinate2D = AppConstants.defaultMapCenter
-  var zoomLevel: Double = 10.0
-  var chartDirection: Measurement<UnitAngle> = Measurement(value: 0.0, unit: UnitAngle.degrees)
-  var isMapMoving: Bool = false
-
-  // MARK: - Navigation & Telemetry
-
-  var isDataStale: Bool {
-    guard let state = instrumentDampingService.state?.gpsState else { return true }
-    return state == .stale || state == .lost
-  }
-  
-  // MARK: - Chart Visual States (Annotations)
-  
-  var vesselVisualState: VesselVisualState?
-  var headingVectorData: HeadingVectorData?
-  var gpsAccuracyVisualState: GpsAccuracyVisualState?
-  var goToWaypointVisualState: WaypointVisualState?
-  var visibleWaypointVisualStates: [WaypointVisualState] = []
-  var draftWaypointID: String? {
-    waypointService.draftWaypoint?.id
-  }
-  var bearingLineVisualState: BearingLineVisualState?
-  var anchorVisualState: AnchorVisualState?
-
-  // MARK: - Magnetic Placement
+  public private(set) var waypointAdjustmentSession: WaypointPositionAdjustmentSession?
 
   /// Waypoint the screen-centered crosshair is attached to while a route point is being placed. Set by the map layer
   /// (`MagneticPlacementController`) from the same snap engine as the callout and the measure tool.
@@ -133,32 +128,26 @@ final class ChartViewModel {
     waypointService.currentWaypoints.first { $0.id == id }
   }
 
-  // MARK: - Map Scale
+  // MARK: - Services
 
-  var mapScale: Measurement<UnitLength>? = nil
-
-  // MARK: - Services & Tasks
-
-  let chartCatalogService: ChartCatalogService
+  private let chartCatalogService: ChartCatalogService
   private let instrumentDampingService: InstrumentDampingService<ContinuousClock>
   private let preferencesService: PreferencesServiceProtocol
   private let waypointService: WaypointService
   private let activeNavigationService: ActiveNavigationService
   private let activeRouteService: ActiveRouteService
   private let anchorService: AnchorService
-  let calloutViewModel = MapCalloutViewModel()
-  let measureToolViewModel = MeasureToolViewModel()
-  let routeBuilderViewModel = RouteBuilderViewModel()
+
+  // MARK: - Lifecycle & Tasks
+
+  @ObservationIgnored private var isStarted = false
+  /// `withObservationTracking` cannot be cancelled directly; every loop captures the generation it was started in
+  /// and bails out when `stop()` / `start()` has bumped it, preventing duplicate parallel loops after a restart.
+  @ObservationIgnored private var observationGeneration: UInt64 = 0
+
   @ObservationIgnored private var lastPositionedDraftID: String?
   @ObservationIgnored private var lastPositionedDraftCoordinate: CLLocationCoordinate2D?
-  
-  // MARK: - Waypoint Position Adjustment State
-  public private(set) var waypointAdjustmentSession: WaypointPositionAdjustmentSession?
-  
-  /// TaskCancellable wrappers ensure that async tasks are automatically cancelled
-  /// when the ViewModel is deallocated, adhering to Swift 6 strict concurrency rules
-  /// without requiring a non-isolated `deinit`.
-  // Internal bookkeeping is never read by views: opt out of observation tracking.
+
   @ObservationIgnored private var instrumentTask: TaskCancellable?
   @ObservationIgnored private var highlightRequestsTask: TaskCancellable?
   @ObservationIgnored private var cameraDefaultsTask: TaskCancellable?
@@ -169,120 +158,17 @@ final class ChartViewModel {
   @ObservationIgnored private var pendingCenterCoordinate: CLLocationCoordinate2D?
   @ObservationIgnored private var pendingScaleAndZoom: (metersPerPoint: Double, zoomLevel: Double)?
 
-  // MARK: - Lifecycle State
-
-  @ObservationIgnored private var isStarted = false
-  /// `withObservationTracking` cannot be cancelled directly; every loop captures the generation it was started in
-  /// and bails out when `stop()` / `start()` has bumped it, preventing duplicate parallel loops after a restart.
-  @ObservationIgnored private var observationGeneration: UInt64 = 0
-  
-  // MARK: - Throttled Camera Updates
-  
-  /// Technical Design Choice: Trailing Edge Throttling & Battery Preservation
-  /// Stores the latest incoming `newCenter` in `pendingCenterCoordinate` and throttles updates using `AppConstants.Map.regionThrottleInterval` (100ms).
-  /// Upon Task wake-up, reads `pendingCenterCoordinate` to ensure the freshest geographic position is applied, preventing stale data lag during continuous map gestures.
-  func throttledUpdateCenterCoordinate(_ newCenter: CLLocationCoordinate2D) {
-    self.pendingCenterCoordinate = newCenter
-    
-    guard centerCoordinateThrottleTask == nil else { return }
-    let task = Task { @MainActor [weak self] in
-      try? await Task.sleep(for: AppConstants.Map.regionThrottleInterval)
-      guard let self = self, !Task.isCancelled else { return }
-      if let latest = self.pendingCenterCoordinate {
-        self.performCenterCoordinateUpdate(latest)
-      }
-      self.centerCoordinateThrottleTask = nil
-    }
-    self.centerCoordinateThrottleTask = TaskCancellable(task)
-  }
-
-  /// Forces an immediate update of centerCoordinate from the mapView.
-  /// Called when map region animation or gesture completes. Clears pending state.
-  func updateCenterCoordinateImmediately(_ newCenter: CLLocationCoordinate2D) {
-    centerCoordinateThrottleTask?.cancel()
-    centerCoordinateThrottleTask = nil
-    pendingCenterCoordinate = nil
-    performCenterCoordinateUpdate(newCenter, force: true)
-  }
-
-  private func performCenterCoordinateUpdate(_ newCenter: CLLocationCoordinate2D, force: Bool = false) {
-    if force {
-      self.centerCoordinate = newCenter
-      return
-    }
-    let deltaDistance = self.centerCoordinate.distance(to: newCenter)
-    if deltaDistance >= AppConstants.Map.coordinateUpdateThreshold {
-      self.centerCoordinate = newCenter
-    }
-  }
-
-  /// Technical Design Choice: Trailing Edge Throttling & Battery Preservation
-  /// Stores the latest incoming scale/zoom in `pendingScaleAndZoom` and throttles updates using `AppConstants.Map.regionThrottleInterval` (100ms).
-  /// Upon Task wake-up, reads `pendingScaleAndZoom` to ensure the freshest map scale and zoom level are applied.
-  func throttledUpdateMapScaleAndZoom(metersPerPoint: Double, zoomLevel: Double) {
-    self.pendingScaleAndZoom = (metersPerPoint, zoomLevel)
-    
-    guard mapScaleThrottleTask == nil else { return }
-    let task = Task { @MainActor [weak self] in
-      try? await Task.sleep(for: AppConstants.Map.regionThrottleInterval)
-      guard let self = self, !Task.isCancelled else { return }
-      if let latest = self.pendingScaleAndZoom {
-        self.performMapScaleAndZoomUpdate(metersPerPoint: latest.metersPerPoint, zoomLevel: latest.zoomLevel)
-      }
-      self.mapScaleThrottleTask = nil
-    }
-    self.mapScaleThrottleTask = TaskCancellable(task)
-  }
-
-  /// Forces an immediate update of map scale and zoom level.
-  /// Called when map region animation or gesture completes. Clears pending state.
-  func updateMapScaleAndZoomImmediately(metersPerPoint: Double, zoomLevel: Double) {
-    mapScaleThrottleTask?.cancel()
-    mapScaleThrottleTask = nil
-    pendingScaleAndZoom = nil
-    performMapScaleAndZoomUpdate(metersPerPoint: metersPerPoint, zoomLevel: zoomLevel)
-  }
-
-  private func performMapScaleAndZoomUpdate(metersPerPoint: Double, zoomLevel: Double) {
-    let newScale = Measurement(value: metersPerPoint, unit: UnitLength.meters)
-    if self.mapScale != newScale {
-      self.mapScale = newScale
-    }
-    if self.zoomLevel != zoomLevel {
-      self.zoomLevel = zoomLevel
-    }
-  }
-  
-  // MARK: - Measure Tool
-
-  var isCoordinateVisible: ((CLLocationCoordinate2D) -> Bool)?
-
-  /// Technical Design Choice: Distance & Bearing Measurement Activation
-  /// Activates the 2-point measurement tool starting from the given coordinate (e.g. callout target).
-  /// Computes an initial end point positioned at a fixed screen distance from point A, independent of the map's zoom level.
-  func startMeasuring(from coordinate: CLLocationCoordinate2D) {
-    chartInteractedByUser()
-    let initialEnd = MeasureToolGeometry.initialEndCoordinate(
-      from: coordinate,
-      mapScale: mapScale,
-      zoomLevel: zoomLevel,
-      chartDirection: chartDirection,
-      screenDistancePoints: Double(AppConstants.Map.measureInitialPinScreenDistance)
-    )
-    measureToolViewModel.start(at: coordinate, initialEnd: initialEnd)
-  }
-
   // MARK: - Camera Multicast Stream
-  
+
   @ObservationIgnored private var cameraMoveContinuations: [UUID: AsyncStream<CameraMoveEvent>.Continuation] = [:]
-  
+
   /// Exposes a multicast stream for camera events.
   /// Multiple UI components (like MapLibreView) can subscribe to this stream to react to pan/zoom commands.
   var cameraMoveStream: AsyncStream<CameraMoveEvent> {
     let (stream, continuation) = AsyncStream.makeStream(of: CameraMoveEvent.self)
     let id = UUID()
     cameraMoveContinuations[id] = continuation
-    
+
     continuation.onTermination = { [weak self] _ in
       Task { @MainActor [weak self] in
         self?.cameraMoveContinuations.removeValue(forKey: id)
@@ -299,7 +185,7 @@ final class ChartViewModel {
   }
 
   // MARK: - Initialization
-  
+
   init(
     instrumentDampingService: InstrumentDampingService<ContinuousClock>,
     preferencesService: PreferencesServiceProtocol,
@@ -337,9 +223,9 @@ final class ChartViewModel {
 
     setupCatalogStreams()
     setupInstrumentTask()
-    setupWaypointService(generation: generation)
-    setupAnchorService()
-    observePreferences(generation: generation)
+    setupNavigationActivationTask()
+    setupDraftWaypointObservation(generation: generation)
+    setupAnchorInteractionObservation()
   }
 
   /// Cancels every task and invalidates pending observation loops.
@@ -363,7 +249,81 @@ final class ChartViewModel {
     mapScaleThrottleTask = nil
   }
 
-  // MARK: - Data Observation & Management
+  // MARK: - Throttled Camera Updates
+
+  /// Trailing-edge throttling (100 ms) prevents high-frequency map gestures from flooding SwiftUI updates
+  /// while ensuring the freshest geographic position is always applied upon wake-up.
+  func throttledUpdateCenterCoordinate(_ newCenter: CLLocationCoordinate2D) {
+    self.pendingCenterCoordinate = newCenter
+
+    guard centerCoordinateThrottleTask == nil else { return }
+    let task = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: AppConstants.Map.regionThrottleInterval)
+      guard let self = self, !Task.isCancelled else { return }
+      if let latest = self.pendingCenterCoordinate {
+        self.performCenterCoordinateUpdate(latest)
+      }
+      self.centerCoordinateThrottleTask = nil
+    }
+    self.centerCoordinateThrottleTask = TaskCancellable(task)
+  }
+
+  /// Forces an immediate update of centerCoordinate from the mapView.
+  /// Called when map region animation or gesture completes. Clears pending state.
+  func updateCenterCoordinateImmediately(_ newCenter: CLLocationCoordinate2D) {
+    centerCoordinateThrottleTask?.cancel()
+    centerCoordinateThrottleTask = nil
+    pendingCenterCoordinate = nil
+    performCenterCoordinateUpdate(newCenter, force: true)
+  }
+
+  private func performCenterCoordinateUpdate(_ newCenter: CLLocationCoordinate2D, force: Bool = false) {
+    if force {
+      self.centerCoordinate = newCenter
+      return
+    }
+    let deltaDistance = self.centerCoordinate.distance(to: newCenter)
+    if deltaDistance >= AppConstants.Map.coordinateUpdateThreshold {
+      self.centerCoordinate = newCenter
+    }
+  }
+
+  /// Trailing-edge throttling (100 ms) for scale and zoom updates during active gestures.
+  func throttledUpdateMapScaleAndZoom(metersPerPoint: Double, zoomLevel: Double) {
+    self.pendingScaleAndZoom = (metersPerPoint, zoomLevel)
+
+    guard mapScaleThrottleTask == nil else { return }
+    let task = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: AppConstants.Map.regionThrottleInterval)
+      guard let self = self, !Task.isCancelled else { return }
+      if let latest = self.pendingScaleAndZoom {
+        self.performMapScaleAndZoomUpdate(metersPerPoint: latest.metersPerPoint, zoomLevel: latest.zoomLevel)
+      }
+      self.mapScaleThrottleTask = nil
+    }
+    self.mapScaleThrottleTask = TaskCancellable(task)
+  }
+
+  /// Forces an immediate update of map scale and zoom level.
+  /// Called when map region animation or gesture completes. Clears pending state.
+  func updateMapScaleAndZoomImmediately(metersPerPoint: Double, zoomLevel: Double) {
+    mapScaleThrottleTask?.cancel()
+    mapScaleThrottleTask = nil
+    pendingScaleAndZoom = nil
+    performMapScaleAndZoomUpdate(metersPerPoint: metersPerPoint, zoomLevel: zoomLevel)
+  }
+
+  private func performMapScaleAndZoomUpdate(metersPerPoint: Double, zoomLevel: Double) {
+    let newScale = Measurement(value: metersPerPoint, unit: UnitLength.meters)
+    if self.mapScale != newScale {
+      self.mapScale = newScale
+    }
+    if self.zoomLevel != zoomLevel {
+      self.zoomLevel = zoomLevel
+    }
+  }
+
+  // MARK: - Stream & Observation Setup
 
   private func setupCatalogStreams() {
     // Streams are obtained synchronously (before the Task starts) so nothing emitted right after `start()` is missed.
@@ -383,33 +343,26 @@ final class ChartViewModel {
       }
     })
   }
-  
-  private func setupWaypointService(generation: UInt64) {
-    // Initial handling (restores GoTo visual state without overriding saved camera or tracking mode)
-    handleWaypointsChange(
-      waypoints: waypointService.currentWaypoints,
-      draftWaypoint: waypointService.draftWaypoint
-    )
-    syncActiveGoToVisualState()
 
-    observeActiveNavigation(generation: generation)
-    setupNavigationActivationTask()
-    observeWaypointsList(generation: generation)
+  private func setupInstrumentTask() {
+    let stream = instrumentDampingService.observeState()
+    instrumentTask = TaskCancellable(Task { @MainActor [weak self] in
+      for await state in stream {
+        guard !Task.isCancelled, let self else { break }
+        self.handleInstrumentStateForAutoFollow(state)
+      }
+    })
   }
 
-  private func observeActiveNavigation(generation: UInt64) {
-    let activeNavigationService = self.activeNavigationService
-    let activeRouteService = self.activeRouteService
-    withObservationTracking {
-      _ = activeNavigationService.activeLeg
-      // Progress changes (auto-advance, Next/Previous, Direct To, reverse) move the target the boat is steering to.
-      _ = activeRouteService.activeRoute
-    } onChange: { [weak self] in
-      Task { @MainActor [weak self] in
-        guard let self, self.isStarted, self.observationGeneration == generation else { return }
-        self.syncActiveGoToVisualState()
-        self.observeActiveNavigation(generation: generation)
-      }
+  private func handleInstrumentStateForAutoFollow(_ state: InstrumentState) {
+    // Auto-centering on incoming GPS updates is suspended in two cases:
+    // 1. While a fixed screen-centered crosshair mode is active (`interactionState.suspendsCameraAutoFollow`),
+    //    to avoid pulling the camera while aiming with the crosshair.
+    // 2. While the user is actively touching/panning the map (`isMapMoving`), preventing GPS fixes from fighting
+    //    the user's touch within the tolerance margin. Once the gesture finishes, centering resumes deterministically.
+    if trackingMode != .free, !isMapMoving, !interactionState.suspendsCameraAutoFollow, let coordinate = state.coordinate {
+      let heading = (trackingMode == .courseUp) ? state.smoothedCOG : nil
+      emitCameraMove(.center(coordinate: coordinate, zoom: nil, heading: heading))
     }
   }
 
@@ -423,48 +376,150 @@ final class ChartViewModel {
     })
   }
 
-  private func observeWaypointsList(generation: UInt64) {
+  private func setupDraftWaypointObservation(generation: UInt64) {
+    handleDraftWaypointChange(waypointService.draftWaypoint)
+    observeDraftWaypoint(generation: generation)
+  }
+
+  private func observeDraftWaypoint(generation: UInt64) {
     let waypointService = self.waypointService
     withObservationTracking {
-      _ = waypointService.currentWaypoints
       _ = waypointService.draftWaypoint
-      _ = waypointService.editPreview
     } onChange: { [weak self] in
       Task { @MainActor [weak self] in
         guard let self, self.isStarted, self.observationGeneration == generation else { return }
-        self.handleWaypointsChange(
-          waypoints: self.waypointService.currentWaypoints,
-          draftWaypoint: self.waypointService.draftWaypoint
-        )
-        self.observeWaypointsList(generation: generation)
+        self.handleDraftWaypointChange(self.waypointService.draftWaypoint)
+        self.observeDraftWaypoint(generation: generation)
       }
     }
   }
-  
-  private func syncActiveGoToVisualState() {
-    // A route target takes the same visual path as a Go To target (marker + bearing line from the boat).
-    if let resolved = activeRouteService.resolved {
-      self.goToWaypointVisualState = routeTargetVisualState(for: resolved)
-      self.updateBearingLine(state: self.instrumentDampingService.state)
-      return
+
+  private func handleDraftWaypointChange(_ draftWaypoint: Waypoint?) {
+    if let draftWaypoint {
+      let coordinateChanged: Bool
+      if let lastCoord = lastPositionedDraftCoordinate {
+        coordinateChanged = (lastCoord.latitude != draftWaypoint.coordinate.latitude ||
+                             lastCoord.longitude != draftWaypoint.coordinate.longitude)
+      } else {
+        coordinateChanged = true
+      }
+
+      if draftWaypoint.id != lastPositionedDraftID || coordinateChanged {
+        lastPositionedDraftID = draftWaypoint.id
+        lastPositionedDraftCoordinate = draftWaypoint.coordinate
+        positionCoordinateAtScreenFraction(draftWaypoint.coordinate, yFraction: AppConstants.Map.aimingCrosshairYFraction)
+      }
+    } else {
+      lastPositionedDraftID = nil
+      lastPositionedDraftCoordinate = nil
     }
-    guard let leg = activeNavigationService.activeLeg else {
-      self.goToWaypointVisualState = nil
-      self.updateBearingLine(state: self.instrumentDampingService.state)
-      return
-    }
-    self.goToWaypointVisualState = resolvedVisualState(for: leg.waypoint)
-    self.updateBearingLine(state: self.instrumentDampingService.state)
   }
 
-  private func routeTargetVisualState(for resolved: ResolvedActiveRoute) -> WaypointVisualState {
-    WaypointVisualState(
-      id: resolved.target.id,
-      name: resolved.target.displayName(ordinal: resolved.targetPosition),
-      coordinate: resolved.target.coordinate,
-      colorHex: resolved.route.validDisplayColorHex,
-      isDraft: false
-    )
+  private func setupAnchorInteractionObservation() {
+    syncAnchorInteractionPhase()
+
+    // Subscribe synchronously so no anchor setup transition is missed between `start()` and the first Task tick.
+    let stateUpdates = anchorService.stateUpdates
+    anchorObservationTask = TaskCancellable(Task { @MainActor [weak self] in
+      for await _ in stateUpdates {
+        guard !Task.isCancelled else { break }
+        self?.syncAnchorInteractionPhase()
+      }
+    })
+  }
+
+  private func syncAnchorInteractionPhase() {
+    let interactionPhase = AnchorInteractionPhase(preview: anchorService.setupPreview)
+    if observedAnchorInteractionPhase != interactionPhase {
+      observedAnchorInteractionPhase = interactionPhase
+    }
+  }
+
+  // MARK: - Default Camera
+
+  /// Applies default chart position settings only if the user hasn't previously saved a camera state.
+  private func applyCameraDefaultsIfNeeded(_ defaults: ChartSourceCameraDefaults) {
+    guard preferencesService.savedLatitude == nil else { return }
+    self.zoomLevel = defaults.defaultZoom
+    let fallbackCenter: CLLocationCoordinate2D?
+    switch defaults.source {
+    case .localMBTiles:
+      fallbackCenter = defaults.defaultCenter
+    case .remoteGeoGarage, .openSeaMap:
+      fallbackCenter = defaults.defaultCenter ?? instrumentDampingService.state?.liveCoordinate
+    }
+    if let center = fallbackCenter {
+      self.centerCoordinate = center
+    }
+  }
+
+  // MARK: - User Interactions & Camera Framing
+
+  /// Called when the user manually pans or zooms the chart, breaking any active tracking lock.
+  func chartInteractedByUser() {
+    guard trackingMode != .free else { return }
+
+    preferencesService.savedTrackingMode = trackingMode
+    preferencesService.lastMapTrackingMode = .free
+    trackingMode = .free
+  }
+
+  /// Cycles through available camera tracking modes (Free -> North Up <-> Course Up).
+  func toggleTrackingMode() {
+    switch trackingMode {
+    case .free:
+      trackingMode = preferencesService.savedTrackingMode ?? .northUp
+    case .northUp:
+      trackingMode = .courseUp
+      preferencesService.savedTrackingMode = .courseUp
+    case .courseUp:
+      trackingMode = .northUp
+      preferencesService.savedTrackingMode = .northUp
+    }
+
+    preferencesService.lastMapTrackingMode = trackingMode
+
+    if trackingMode != .free, let coordinate = instrumentDampingService.state?.coordinate {
+      let heading = (trackingMode == .courseUp) ? instrumentDampingService.state?.smoothedCOG : nil
+      emitCameraMove(.center(coordinate: coordinate, zoom: nil, heading: heading))
+    }
+  }
+
+  /// Forces the chart camera to jump to the user's last known location while preserving the current map zoom level (`zoom: nil`).
+  func centerOnUserLocation() {
+    guard let coordinate = instrumentDampingService.state?.coordinate else {
+      Logger.chart.warning("Cannot center: coordinate is nil. Waiting for a valid GPS fix from PositioningService.")
+      return
+    }
+
+    let heading = (trackingMode == .courseUp) ? instrumentDampingService.state?.smoothedCOG : nil
+    emitCameraMove(.center(coordinate: coordinate, zoom: nil, heading: heading))
+  }
+
+  /// Sets `trackingMode` to `.free` and centers the chart camera on `coordinate` while preserving zoom (`zoom: nil`).
+  func centerOnAnchor(coordinate: CLLocationCoordinate2D) {
+    centerCamera(on: coordinate)
+  }
+
+  /// Centers the chart camera on the specified coordinate. Preserves the current zoom level when `zoom` is `nil`.
+  func centerCamera(on coordinate: CLLocationCoordinate2D, zoom: Double? = nil) {
+    self.trackingMode = .free
+    self.preferencesService.lastMapTrackingMode = .free
+    emitCameraMove(.center(coordinate: coordinate, zoom: zoom, heading: nil))
+  }
+
+  /// Positions the chart camera such that the specified coordinate appears at the desired viewport fractions
+  /// (e.g. yFraction: AppConstants.Map.aimingCrosshairYFraction places the coordinate comfortably above bottom sheets).
+  ///
+  /// Why `lastMapTrackingMode` is intentionally NOT persisted here: this is also triggered automatically by a
+  /// waypoint draft preview, which must not overwrite the user's saved tracking mode.
+  func positionCoordinateAtScreenFraction(
+    _ coordinate: CLLocationCoordinate2D,
+    yFraction: CGFloat = AppConstants.Map.aimingCrosshairYFraction,
+    xFraction: CGFloat = 0.5
+  ) {
+    self.trackingMode = .free
+    emitCameraMove(.positionAtScreenFraction(coordinate: coordinate, yFraction: yFraction, xFraction: xFraction))
   }
 
   /// Frames the boat and the waypoint it is heading for after the user starts a route (never on cold-start
@@ -475,7 +530,7 @@ final class ChartViewModel {
     self.trackingMode = .free
     self.preferencesService.lastMapTrackingMode = .free
 
-    if let boatCoordinate = liveVesselCoordinate(from: instrumentDampingService.state) {
+    if let boatCoordinate = instrumentDampingService.state?.liveCoordinate {
       emitCameraMove(.fitBounds(
         bounds: GeographicBoundingBox.enclosing(target, boatCoordinate),
         padding: MarineTheme.navigationTargetFramingPadding(hudBottomEdge: hudBottomEdge),
@@ -489,361 +544,103 @@ final class ChartViewModel {
   /// Frames the viewport onto the newly activated GoTo leg when triggered by an explicit user command.
   /// Cold-start restoration bypasses this path so the user's saved camera position and tracking mode stay intact.
   private func handleExplicitNavigationActivation(waypoint: Waypoint) {
-    let visualState = resolvedVisualState(for: waypoint)
-    self.goToWaypointVisualState = visualState
-    self.updateBearingLine(state: self.instrumentDampingService.state)
+    let targetCoordinate: CLLocationCoordinate2D
+    if let preview = waypointService.editPreview, preview.waypointID == waypoint.id {
+      targetCoordinate = preview.coordinate
+    } else {
+      targetCoordinate = waypoint.coordinate
+    }
+
     self.trackingMode = .free
     self.preferencesService.lastMapTrackingMode = .free
 
-    let event: CameraMoveEvent
-    if let boatCoordinate = liveVesselCoordinate(from: instrumentDampingService.state) {
-      let bounds = GeographicBoundingBox.enclosing(visualState.coordinate, boatCoordinate)
-      event = CameraMoveEvent.fitBounds(
+    if let boatCoordinate = instrumentDampingService.state?.liveCoordinate {
+      let bounds = GeographicBoundingBox.enclosing(targetCoordinate, boatCoordinate)
+      emitCameraMove(.fitBounds(
         bounds: bounds,
         padding: MarineTheme.navigationTargetFramingPadding(hudBottomEdge: hudBottomEdge),
         animated: true
-      )
+      ))
     } else {
-      event = CameraMoveEvent.center(coordinate: visualState.coordinate, zoom: nil, heading: nil)
+      emitCameraMove(.center(coordinate: targetCoordinate, zoom: nil, heading: nil))
     }
-
-    emitCameraMove(event)
   }
-  
-  /// Refreshes all waypoint annotations and GoTo targets from the service,
-  /// factoring in any active waypoint currently undergoing draft or position adjustment.
-  public func refreshWaypoints() {
-    handleWaypointsChange(
-      waypoints: waypointService.currentWaypoints,
-      draftWaypoint: waypointService.draftWaypoint
+
+  /// Smoothly centers and fits the map camera to the specified geographic bounding box.
+  /// Sets `trackingMode` to `.free` to allow arbitrary map framing.
+  func fitBounds(
+    _ bounds: GeographicBoundingBox,
+    padding: UIEdgeInsets? = nil,
+    animated: Bool = true
+  ) {
+    let resolvedPadding = padding ?? UIEdgeInsets(
+      top: MarineTheme.Spacing.extraLarge,
+      left: MarineTheme.Spacing.extraLarge,
+      bottom: MarineTheme.Spacing.extraLarge,
+      right: MarineTheme.Spacing.extraLarge
     )
-  }
-
-  /// Resolves the current visual state for a waypoint, merging any in-flight edit
-  /// published as a `WaypointEditPreview` prior to database persistence.
-  private func resolvedVisualState(for waypoint: Waypoint) -> WaypointVisualState {
-    if let preview = waypointService.editPreview, preview.waypointID == waypoint.id {
-      return WaypointVisualState(
-        id: waypoint.id,
-        name: preview.name,
-        coordinate: preview.coordinate,
-        colorHex: preview.colorHex ?? waypoint.validDisplayColorHex,
-        isDraft: false
-      )
-    }
-    return WaypointVisualState(
-      id: waypoint.id,
-      name: waypoint.name,
-      coordinate: waypoint.coordinate,
-      colorHex: waypoint.validDisplayColorHex,
-      isDraft: false
-    )
-  }
-
-  private func handleWaypointsChange(waypoints: [Waypoint], draftWaypoint: Waypoint? = nil) {
-    var states = waypoints.compactMap { waypoint -> WaypointVisualState? in
-      let isVisible: Bool
-      if let preview = waypointService.editPreview, preview.waypointID == waypoint.id {
-        isVisible = preview.isVisible
-      } else {
-        isVisible = waypoint.isVisible
-      }
-      guard isVisible else { return nil }
-      return resolvedVisualState(for: waypoint)
-    }
-    
-    if let draftWaypoint, draftWaypoint.isVisible {
-      if !states.contains(where: { $0.id == draftWaypoint.id }) {
-        states.append(
-          WaypointVisualState(
-            id: draftWaypoint.id,
-            name: draftWaypoint.name,
-            coordinate: draftWaypoint.coordinate,
-            colorHex: draftWaypoint.validDisplayColorHex,
-            isDraft: true
-          )
-        )
-      }
-    }
-    
-    self.visibleWaypointVisualStates = states
-    
-    if let draftWaypoint {
-      let coordinateChanged: Bool
-      if let lastCoord = lastPositionedDraftCoordinate {
-        coordinateChanged = (lastCoord.latitude != draftWaypoint.coordinate.latitude ||
-                             lastCoord.longitude != draftWaypoint.coordinate.longitude)
-      } else {
-        coordinateChanged = true
-      }
-      
-      if draftWaypoint.id != lastPositionedDraftID || coordinateChanged {
-        lastPositionedDraftID = draftWaypoint.id
-        lastPositionedDraftCoordinate = draftWaypoint.coordinate
-        positionCoordinateAtScreenFraction(draftWaypoint.coordinate, yFraction: AppConstants.Map.aimingCrosshairYFraction)
-      }
-    } else {
-      lastPositionedDraftID = nil
-      lastPositionedDraftCoordinate = nil
-    }
-    
-    syncActiveGoToVisualState()
-  }
-
-  // MARK: - Anchor Observation
-  
-  private func setupAnchorService() {
-    handleAnchorStateChange()
-
-    // Subscribe synchronously so no anchor state change is missed between `start()` and the first Task tick.
-    let stateUpdates = anchorService.stateUpdates
-    anchorObservationTask = TaskCancellable(Task { @MainActor [weak self] in
-      for await _ in stateUpdates {
-        guard !Task.isCancelled else { break }
-        self?.handleAnchorStateChange()
-      }
-    })
-  }
-  
-  private func handleAnchorStateChange(vesselCoord: CLLocationCoordinate2D? = nil) {
-    let setupPreview = anchorService.setupPreview
-    let interactionPhase = AnchorInteractionPhase(preview: setupPreview)
-    if observedAnchorInteractionPhase != interactionPhase {
-      observedAnchorInteractionPhase = interactionPhase
-    }
-
-    let status = anchorService.status
-    let currentVesselCoord = vesselCoord ?? instrumentDampingService.state?.coordinate
-    
-    if status == .inactive {
-      if let preview = setupPreview, let coord = currentVesselCoord {
-        anchorVisualState = AnchorVisualState(
-          status: .setup,
-          pointCoordinate: coord,
-          radius: preview.radius,
-          vesselCoordinate: nil
-        )
-      } else {
-        anchorVisualState = nil
-      }
-      return
-    }
-    
-    guard let watch = anchorService.activeWatch, let targetCoordinate = watch.coordinate else {
-      anchorVisualState = nil
-      return
-    }
-    let visualStatus: AnchorVisualStatus
-    switch status {
-    case .dropped: visualStatus = .dropped
-    case .droppedPendingPosition: visualStatus = .setup
-    case .armed:   visualStatus = .armed
-    case .dragging: visualStatus = .dragging
-    case .inactive: return
-    }
-    
-    let throttledVesselCoord: CLLocationCoordinate2D? = {
-      guard let newCoord = currentVesselCoord else { return nil }
-      if let oldCoord = anchorVisualState?.vesselCoordinate {
-        if let delta = newCoord.geodesicDistance(to: oldCoord),
-           delta < Self.anchorVisualVesselThrottleDistance {
-          return oldCoord
-        }
-      }
-      return newCoord
-    }()
-    
-    let swingCoords = watch.swingHistory.map(\.coordinate)
-    
-    anchorVisualState = AnchorVisualState(
-      status: visualStatus,
-      pointCoordinate: targetCoordinate,
-      radius: watch.radius,
-      vesselCoordinate: throttledVesselCoord,
-      swingCoordinates: swingCoords
-    )
-  }
-
-  
-  // MARK: - Location Handling
-  
-  // MARK: - Instrument & Positioning Services
-  
-
-  // ARCHITECTURE: Single Source of Truth & Memory Safety
-  // The ViewModel subscribes strictly to the Domain Service (InstrumentDampingService)
-  // rather than listening to the hardware sensors directly.
-  // We use `[weak self]` in an unstructured Task loop to prevent retain cycles,
-  // iterating safely over the `AsyncStream` instead of relying on Combine.
-  private func setupInstrumentTask() {
-    let stream = instrumentDampingService.observeState()
-    instrumentTask = TaskCancellable(Task { @MainActor [weak self] in
-      for await state in stream {
-        guard !Task.isCancelled, let self = self else { break }
-        self.refreshMapFeatures(state: state)
-      }
-    })
-  }
-
-  private func refreshMapFeatures(state: InstrumentState) {
-    updateBearingLine(state: state)
-    updateVesselFeature(state: state)
-    updateHeadingVector(state: state)
-    updateAccuracyFeature(state: state)
-    handleAnchorStateChange(vesselCoord: state.coordinate)
-
-    /// Technical Design Choice: Camera Lock Suspension
-    /// Auto-centering on incoming GPS updates is suspended in two cases:
-    /// 1. While a fixed screen-centered crosshair mode is active (`interactionState.suspendsCameraAutoFollow`),
-    ///    to avoid pulling the camera while aiming with the crosshair.
-    /// 2. While the user is actively touching/panning the map (`isMapMoving`), preventing GPS fixes from fighting
-    ///    the user's touch within the tolerance margin. Once the gesture finishes, centering resumes deterministically.
-    if trackingMode != .free, !isMapMoving, !interactionState.suspendsCameraAutoFollow, let coordinate = state.coordinate {
-      let heading = (trackingMode == .courseUp) ? state.smoothedCOG : nil
-      let event = CameraMoveEvent.center(coordinate: coordinate, zoom: nil, heading: heading)
-      emitCameraMove(event)
-    }
-  }
-
-  private func updateVesselFeature(state: InstrumentState?) {
-    guard let state, let coordinate = state.coordinate else {
-      self.vesselVisualState = nil
-      return
-    }
-    self.vesselVisualState = VesselVisualState(
-      coordinate: coordinate,
-      course: state.smoothedCOG,
-      isStale: (state.gpsState == .lost || state.gpsState == .stale),
-      isDegraded: (state.gpsState == .degraded)
-    )
-  }
-
-  private func updateHeadingVector(state: InstrumentState?) {
-    guard preferencesService.isCOGVectorEnabled,
-          let sog = state?.smoothedSOG,
-          let cog = state?.smoothedCOG,
-          let startCoordinate = state?.coordinate else {
-      self.headingVectorData = nil
-      return
-    }
-    
-    let timeHorizonSeconds = preferencesService.cogVectorTimeHorizon.converted(to: .seconds).value
-    let generateTicks = preferencesService.isCOGVectorTicksEnabled
-    
-    self.headingVectorData = HeadingVectorPredictor.predict(
-      startCoordinate: startCoordinate,
-      sog: sog,
-      cog: cog,
-      timeHorizonSeconds: timeHorizonSeconds,
-      generateTicks: generateTicks
-    )
-  }
-
-  private func updateAccuracyFeature(state: InstrumentState?) {
-    guard let accuracy = state?.horizontalAccuracy,
-          let coordinate = state?.coordinate,
-          let accuracyCoords = coordinate.circularPolygon(radius: accuracy) else {
-      self.gpsAccuracyVisualState = nil
-      return
-    }
-    self.gpsAccuracyVisualState = GpsAccuracyVisualState(coordinates: accuracyCoords)
-  }
-  
-  // MARK: - Chart State Management
-
-  /// Changes the active chart source via `ChartCatalogService` and applies default camera bounds if no camera state was saved.
-  func switchChartSource(to source: ChartSource) {
-    chartCatalogService.selectChartSource(source)
-    if let defaults = chartCatalogService.latestCameraDefaults, defaults.source == source {
-      applyCameraDefaultsIfNeeded(defaults)
-    }
-  }
-
-  /// Applies default chart position settings only if the user hasn't previously saved a camera state.
-  private func applyCameraDefaultsIfNeeded(_ defaults: ChartSourceCameraDefaults) {
-    guard preferencesService.savedLatitude == nil else { return }
-    self.zoomLevel = defaults.defaultZoom
-    let fallbackCenter: CLLocationCoordinate2D?
-    switch defaults.source {
-    case .localMBTiles:
-      fallbackCenter = defaults.defaultCenter
-    case .remoteGeoGarage, .openSeaMap:
-      fallbackCenter = defaults.defaultCenter ?? liveVesselCoordinate(from: instrumentDampingService.state)
-    }
-    if let center = fallbackCenter {
-      self.centerCoordinate = center
-    }
-  }
-  
-  // MARK: - User Interactions
-  
-  /// Called when the user manually pans or zooms the chart, breaking any active tracking lock.
-  func chartInteractedByUser() {
-    guard trackingMode != .free else { return }
-    
-    preferencesService.savedTrackingMode = trackingMode
-    preferencesService.lastMapTrackingMode = .free
-    trackingMode = .free
-  }
-  
-  /// Cycles through available camera tracking modes (Free -> North Up <-> Course Up).
-  func toggleTrackingMode() {
-    switch trackingMode {
-    case .free:
-      trackingMode = preferencesService.savedTrackingMode ?? .northUp
-    case .northUp:
-      trackingMode = .courseUp
-      preferencesService.savedTrackingMode = .courseUp
-    case .courseUp:
-      trackingMode = .northUp
-      preferencesService.savedTrackingMode = .northUp
-    }
-    
-    preferencesService.lastMapTrackingMode = trackingMode
-    
-    if trackingMode != .free, let coordinate = instrumentDampingService.state?.coordinate {
-      let heading = (trackingMode == .courseUp) ? instrumentDampingService.state?.smoothedCOG : nil
-      let event = CameraMoveEvent.center(coordinate: coordinate, zoom: nil, heading: heading)
-      emitCameraMove(event)
-    }
-  }
-  
-  /// Forces the chart camera to jump to the user's last known location while preserving the current map zoom level (`zoom: nil`).
-  func centerOnUserLocation() {
-    guard let coordinate = instrumentDampingService.state?.coordinate else {
-      Logger.chart.warning("Cannot center: coordinate is nil. Waiting for a valid GPS fix from PositioningService.")
-      return
-    }
-    
-    let heading = (trackingMode == .courseUp) ? instrumentDampingService.state?.smoothedCOG : nil
-    let event = CameraMoveEvent.center(coordinate: coordinate, zoom: nil, heading: heading)
-    emitCameraMove(event)
-  }
-  
-  /// Technical Design Choice: Camera Centering for Anchor Adjustment Mode
-  /// Sets `trackingMode` to `.free` and centers the chart camera on `coordinate` in all cases,
-  /// while preserving the current map zoom level intact (`zoom: nil`).
-  func centerOnAnchor(coordinate: CLLocationCoordinate2D) {
-    centerCamera(on: coordinate)
-  }
-
-  /// Centers the chart camera on the specified coordinate. Preserves the current zoom level when `zoom` is `nil`.
-  func centerCamera(on coordinate: CLLocationCoordinate2D, zoom: Double? = nil) {
     self.trackingMode = .free
     self.preferencesService.lastMapTrackingMode = .free
-    let event = CameraMoveEvent.center(coordinate: coordinate, zoom: zoom, heading: nil)
-    emitCameraMove(event)
+    emitCameraMove(.fitBounds(bounds: bounds, padding: resolvedPadding, animated: animated))
   }
 
-  /// Positions the chart camera such that the specified coordinate appears at the desired viewport fractions
-  /// (e.g. yFraction: AppConstants.Map.aimingCrosshairYFraction places the coordinate comfortably above bottom sheets).
-  ///
-  /// Why `lastMapTrackingMode` is intentionally NOT persisted here: this is also triggered automatically by a
-  /// waypoint draft preview, which must not overwrite the user's saved tracking mode.
-  func positionCoordinateAtScreenFraction(_ coordinate: CLLocationCoordinate2D, yFraction: CGFloat = AppConstants.Map.aimingCrosshairYFraction, xFraction: CGFloat = 0.5) {
-    self.trackingMode = .free
-    let event = CameraMoveEvent.positionAtScreenFraction(coordinate: coordinate, yFraction: yFraction, xFraction: xFraction)
-    emitCameraMove(event)
+  /// Frames a `ChartFramingTarget` on the chart, fitting its bounding box or centering on a fallback coordinate
+  /// (e.g. for tracks crossing the ±180° anti-meridian where a bounding box would span the full globe).
+  func frame(
+    _ target: ChartFramingTarget,
+    edgePadding: CGFloat = MarineTheme.Spacing.large
+  ) {
+    switch target {
+    case .bounds(let bounds):
+      let insets = UIEdgeInsets(top: edgePadding, left: edgePadding, bottom: edgePadding, right: edgePadding)
+      fitBounds(bounds, padding: insets, animated: true)
+    case .center(let coordinate):
+      centerCamera(on: coordinate, zoom: 10.0)
+    }
+  }
+
+  // MARK: - Measure Tool
+
+  var isCoordinateVisible: ((CLLocationCoordinate2D) -> Bool)?
+
+  /// Activates the 2-point measurement tool starting from `coordinate`, computing an initial end point
+  /// positioned at a fixed screen distance independent of the map's zoom level.
+  func startMeasuring(from coordinate: CLLocationCoordinate2D) {
+    chartInteractedByUser()
+    let initialEnd = MeasureToolGeometry.initialEndCoordinate(
+      from: coordinate,
+      mapScale: mapScale,
+      zoomLevel: zoomLevel,
+      chartDirection: chartDirection,
+      screenDistancePoints: Double(AppConstants.Map.measureInitialPinScreenDistance)
+    )
+    measureToolViewModel.start(at: coordinate, initialEnd: initialEnd)
+  }
+
+  /// Returns whether a coordinate is currently visible in the visible map area.
+  func isCoordinateVisibleOnMap(_ coordinate: CLLocationCoordinate2D) -> Bool {
+    if let isVisible = isCoordinateVisible?(coordinate) {
+      return isVisible
+    }
+    return currentVisibleBounds?.contains(coordinate) ?? false
+  }
+
+  /// Centers the map camera on the specified measure pin if it is not currently visible on the chart.
+  /// Strictly preserves the current map zoom level.
+  func centerOnMeasurePinIfNeeded(_ pin: ActiveMeasurePin) {
+    let coordinate: CLLocationCoordinate2D?
+    switch pin {
+    case .start:
+      coordinate = measureToolViewModel.startCoordinate
+    case .end:
+      coordinate = measureToolViewModel.endCoordinate
+    }
+    guard let coordinate else { return }
+
+    if !isCoordinateVisibleOnMap(coordinate) {
+      Logger.navigation.info("Measure pin \(pin == .start ? "A" : "B", privacy: .public) is off-screen. Re-centering map camera on pin coordinate.")
+      centerCamera(on: coordinate)
+    }
   }
 
   // MARK: - Waypoint Position Adjustment Actions
@@ -905,7 +702,6 @@ final class ChartViewModel {
     case nil:
       break
     }
-    refreshWaypoints()
   }
 
   // MARK: - Route Building
@@ -922,117 +718,21 @@ final class ChartViewModel {
     routeBuilderViewModel.start(routeService: routeService, onCancel: onCancel, onSaved: onSaved)
   }
 
-  /// Returns whether a coordinate is currently visible in the visible map area.
-  func isCoordinateVisibleOnMap(_ coordinate: CLLocationCoordinate2D) -> Bool {
-    if let isVisible = isCoordinateVisible?(coordinate) {
-      return isVisible
-    }
-    return currentVisibleBounds?.contains(coordinate) ?? false
-  }
-
-  /// Centers the map camera on the specified measure pin if it is not currently visible on the chart.
-  /// Strictly preserves the current map zoom level.
-  func centerOnMeasurePinIfNeeded(_ pin: ActiveMeasurePin) {
-    let coordinate: CLLocationCoordinate2D?
-    switch pin {
-    case .start:
-      coordinate = measureToolViewModel.startCoordinate
-    case .end:
-      coordinate = measureToolViewModel.endCoordinate
-    }
-    guard let coordinate else { return }
-
-    if !isCoordinateVisibleOnMap(coordinate) {
-      Logger.navigation.info("Measure pin \(pin == .start ? "A" : "B", privacy: .public) is off-screen. Re-centering map camera on pin coordinate.")
-      centerCamera(on: coordinate)
-    }
-  }
-
-  /// Smoothly centers and fits the map camera to the specified geographic bounding box.
-  /// Sets `trackingMode` to `.free` to allow arbitrary map framing.
-  func fitBounds(
-    _ bounds: GeographicBoundingBox,
-    padding: UIEdgeInsets? = nil,
-    animated: Bool = true
-  ) {
-    let resolvedPadding = padding ?? UIEdgeInsets(
-      top: MarineTheme.Spacing.extraLarge,
-      left: MarineTheme.Spacing.extraLarge,
-      bottom: MarineTheme.Spacing.extraLarge,
-      right: MarineTheme.Spacing.extraLarge
-    )
-    self.trackingMode = .free
-    self.preferencesService.lastMapTrackingMode = .free
-    let event = CameraMoveEvent.fitBounds(bounds: bounds, padding: resolvedPadding, animated: animated)
-    emitCameraMove(event)
-  }
-
-  /// Frames a `ChartFramingTarget` on the chart, fitting its bounding box or centering on a fallback coordinate
-  /// (e.g. for tracks crossing the ±180° anti-meridian where a bounding box would span the full globe).
-  func frame(
-    _ target: ChartFramingTarget,
-    edgePadding: CGFloat = MarineTheme.Spacing.large
-  ) {
-    switch target {
-    case .bounds(let bounds):
-      let insets = UIEdgeInsets(top: edgePadding, left: edgePadding, bottom: edgePadding, right: edgePadding)
-      fitBounds(bounds, padding: insets, animated: true)
-    case .center(let coordinate):
-      centerCamera(on: coordinate, zoom: 10.0)
-    }
-  }
-
   // MARK: - Persistence
-  
+
   func saveCameraState() {
-    preferencesService.saveCameraState(coordinate: centerCoordinate, zoom: zoomLevel, direction: chartDirection.converted(to: .degrees).value)
+    preferencesService.saveCameraState(
+      coordinate: centerCoordinate,
+      zoom: zoomLevel,
+      direction: chartDirection.converted(to: .degrees).value
+    )
   }
-  
+
   func loadSavedCameraState() {
     if let state = preferencesService.loadCameraState() {
       self.centerCoordinate = state.coordinate
       self.zoomLevel = state.zoom
       self.chartDirection = Measurement(value: state.direction, unit: UnitAngle.degrees)
     }
-  }
-
-  // MARK: - Preferences Observation
-  
-  private func observePreferences(generation: UInt64) {
-    withObservationTracking {
-      _ = preferencesService.isCOGVectorEnabled
-      _ = preferencesService.cogVectorTimeHorizon
-      _ = preferencesService.isCOGVectorTicksEnabled
-    } onChange: { [weak self] in
-      Task { @MainActor [weak self] in
-        guard let self, self.isStarted, self.observationGeneration == generation else { return }
-        self.updateHeadingVector(state: self.instrumentDampingService.state)
-        self.observePreferences(generation: generation)
-      }
-    }
-  }
-  
-  /// Returns the vessel coordinate strictly when GPS state is `.active` or `.degraded`.
-  /// Rejects `.lost` and `.stale` states so camera framing and bearing lines never anchor onto a dead cached position.
-  private func liveVesselCoordinate(from state: InstrumentState?) -> CLLocationCoordinate2D? {
-    guard let state,
-          state.gpsState == .active || state.gpsState == .degraded,
-          let coordinate = state.coordinate,
-          CLLocationCoordinate2DIsValid(coordinate) else {
-      return nil
-    }
-    return coordinate
-  }
-
-  private func updateBearingLine(state: InstrumentState?) {
-    guard let current = liveVesselCoordinate(from: state),
-          let waypoint = goToWaypointVisualState?.coordinate else {
-      bearingLineVisualState = nil
-      return
-    }
-    bearingLineVisualState = BearingLineVisualState(
-      coordinates: [current, waypoint],
-      colorHex: goToWaypointVisualState?.colorHex
-    )
   }
 }

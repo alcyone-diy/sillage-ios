@@ -80,7 +80,7 @@ final class AnchorViewModel {
     }
   }
 
-  /// Publishes transient setup state onto `AnchorService` so `ChartViewModel` can render setup visuals
+  /// Publishes transient setup state onto `AnchorService` so chart ViewModels can render setup visuals
   /// and suspend camera follow without holding a reference to `AnchorViewModel`.
   private func publishSetupPreview() {
     guard isDisplayingSetupVisuals else {

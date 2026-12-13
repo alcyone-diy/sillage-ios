@@ -336,49 +336,33 @@ final class ChartViewModelTests: XCTestCase {
   }
 
   func testSwitchChartSourceToOpenSeaMapEnablesSeamarksOverlay() async {
-    let positioningService = MockPositioningService()
     let preferencesService = MockPreferencesService()
-    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
-    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
-    let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-
-    let viewModel = ChartViewModel(
-      positioningService: positioningService,
-      instrumentDampingService: instrumentDampingService,
+    let catalogService = ChartCatalogService(
       preferencesService: preferencesService,
-      anchorService: anchorService
+      configuration: AppConfiguration(geoGarageClientID: "test_client_id")
     )
 
-    viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "test_layer"))
-    XCTAssertFalse(viewModel.chartCatalogService.isOpenSeaMapOverlayEnabled)
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "test_layer"))
+    XCTAssertFalse(catalogService.isOpenSeaMapOverlayEnabled)
 
-    viewModel.switchChartSource(to: .openSeaMap)
+    catalogService.selectChartSource(.openSeaMap)
 
-    XCTAssertTrue(viewModel.chartCatalogService.isOpenSeaMapOverlayEnabled, "OpenSeaMap seamark overlay must be automatically enabled when switching to OpenSeaMap chart source")
+    XCTAssertTrue(catalogService.isOpenSeaMapOverlayEnabled, "OpenSeaMap seamark overlay must be automatically enabled when switching to OpenSeaMap chart source")
     XCTAssertTrue(preferencesService.isOpenSeaMapOverlayEnabled)
   }
 
   func testSwitchChartSourceToGeoGarageDisablesSeamarksOverlay() async {
-    let positioningService = MockPositioningService()
     let preferencesService = MockPreferencesService()
-    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
-    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
-    let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-
-    let viewModel = ChartViewModel(
-      positioningService: positioningService,
-      instrumentDampingService: instrumentDampingService,
+    let catalogService = ChartCatalogService(
       preferencesService: preferencesService,
-      anchorService: anchorService
+      configuration: AppConfiguration(geoGarageClientID: "test_client_id")
     )
 
-    viewModel.switchChartSource(to: .openSeaMap)
-    XCTAssertTrue(viewModel.chartCatalogService.isOpenSeaMapOverlayEnabled)
+    catalogService.selectChartSource(.openSeaMap)
+    XCTAssertTrue(catalogService.isOpenSeaMapOverlayEnabled)
 
-    viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "test_layer"))
-    XCTAssertFalse(viewModel.chartCatalogService.isOpenSeaMapOverlayEnabled, "OpenSeaMap seamark overlay must be automatically disabled when switching away from OpenSeaMap chart source")
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "test_layer"))
+    XCTAssertFalse(catalogService.isOpenSeaMapOverlayEnabled, "OpenSeaMap seamark overlay must be automatically disabled when switching away from OpenSeaMap chart source")
     XCTAssertFalse(preferencesService.isOpenSeaMapOverlayEnabled)
   }
 
@@ -493,137 +477,144 @@ final class ChartViewModelTests: XCTestCase {
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     return ChartViewModel(
-      positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService
     )
   }
 
-  func testSwitchChartSource_whenOfflineRegionHighlighted_clearsHighlightWhenSwitchingToDifferentChart() {
-    let viewModel = makeChartViewModel()
+  private func makeCatalogService() -> ChartCatalogService {
+    let preferencesService = MockPreferencesService()
+    return ChartCatalogService(
+      preferencesService: preferencesService,
+      configuration: AppConfiguration(geoGarageClientID: "test_client_id")
+    )
+  }
 
-    viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "fr_shom_raster"))
+  func testSwitchChartSource_whenOfflineRegionHighlighted_clearsHighlightWhenSwitchingToDifferentChart() {
+    let catalogService = makeCatalogService()
+
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "fr_shom_raster"))
     let testBounds = GeographicBoundingBox(
       southWest: CLLocationCoordinate2D(latitude: 47.0, longitude: -3.0),
       northEast: CLLocationCoordinate2D(latitude: 48.0, longitude: -2.0)
     )
     let chartID = UUID()
-    viewModel.chartCatalogService.highlightOfflineRegion(id: chartID, name: "Baie de Quiberon", bounds: testBounds, layerID: "fr_shom_raster")
+    catalogService.highlightOfflineRegion(id: chartID, name: "Baie de Quiberon", bounds: testBounds, layerID: "fr_shom_raster")
 
-    XCTAssertNotNil(viewModel.chartCatalogService.highlightedOfflineRegion)
-    XCTAssertEqual(viewModel.chartCatalogService.highlightedOfflineRegion?.id, chartID)
-    XCTAssertEqual(viewModel.chartCatalogService.highlightedOfflineRegion?.layerID, "fr_shom_raster")
+    XCTAssertNotNil(catalogService.highlightedOfflineRegion)
+    XCTAssertEqual(catalogService.highlightedOfflineRegion?.id, chartID)
+    XCTAssertEqual(catalogService.highlightedOfflineRegion?.layerID, "fr_shom_raster")
 
     // Switching to OpenSeaMap should clear the offline region highlight
-    viewModel.switchChartSource(to: .openSeaMap)
-    XCTAssertNil(viewModel.chartCatalogService.highlightedOfflineRegion, "Highlighted offline region must disappear when switching to OpenSeaMap")
+    catalogService.selectChartSource(.openSeaMap)
+    XCTAssertNil(catalogService.highlightedOfflineRegion, "Highlighted offline region must disappear when switching to OpenSeaMap")
   }
 
   func testSwitchChartSource_whenOfflineRegionHighlighted_clearsHighlightWhenSwitchingToAnotherGeoGarageLayer() {
-    let viewModel = makeChartViewModel()
+    let catalogService = makeCatalogService()
 
-    viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "fr_shom_raster"))
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "fr_shom_raster"))
     let testBounds = GeographicBoundingBox(
       southWest: CLLocationCoordinate2D(latitude: 47.0, longitude: -3.0),
       northEast: CLLocationCoordinate2D(latitude: 48.0, longitude: -2.0)
     )
-    viewModel.chartCatalogService.highlightOfflineRegion(id: UUID(), name: "Baie de Quiberon", bounds: testBounds, layerID: "fr_shom_raster")
+    catalogService.highlightOfflineRegion(id: UUID(), name: "Baie de Quiberon", bounds: testBounds, layerID: "fr_shom_raster")
 
-    XCTAssertNotNil(viewModel.chartCatalogService.highlightedOfflineRegion)
+    XCTAssertNotNil(catalogService.highlightedOfflineRegion)
 
     // Switching to UKHO should clear the offline region highlight since it's not linked to this layer
-    viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "uk_ukho_raster"))
-    XCTAssertNil(viewModel.chartCatalogService.highlightedOfflineRegion, "Highlighted offline region must disappear when switching to another GeoGarage layer")
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "uk_ukho_raster"))
+    XCTAssertNil(catalogService.highlightedOfflineRegion, "Highlighted offline region must disappear when switching to another GeoGarage layer")
   }
 
   func testSwitchChartSource_whenOfflineRegionHighlighted_clearsHighlightWhenSwitchingToMBTiles() {
-    let viewModel = makeChartViewModel()
+    let catalogService = makeCatalogService()
 
-    viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "fr_shom_raster"))
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "fr_shom_raster"))
     let testBounds = GeographicBoundingBox(
       southWest: CLLocationCoordinate2D(latitude: 47.0, longitude: -3.0),
       northEast: CLLocationCoordinate2D(latitude: 48.0, longitude: -2.0)
     )
-    viewModel.chartCatalogService.highlightOfflineRegion(id: UUID(), name: "Baie de Quiberon", bounds: testBounds, layerID: "fr_shom_raster")
+    catalogService.highlightOfflineRegion(id: UUID(), name: "Baie de Quiberon", bounds: testBounds, layerID: "fr_shom_raster")
 
-    XCTAssertNotNil(viewModel.chartCatalogService.highlightedOfflineRegion)
+    XCTAssertNotNil(catalogService.highlightedOfflineRegion)
 
     // Switching to local MBTiles should clear the offline region highlight
-    viewModel.switchChartSource(to: .localMBTiles(url: URL(fileURLWithPath: "/tmp/sample.mbtiles")))
-    XCTAssertNil(viewModel.chartCatalogService.highlightedOfflineRegion, "Highlighted offline region must disappear when switching to local MBTiles")
+    catalogService.selectChartSource(.localMBTiles(url: URL(fileURLWithPath: "/tmp/sample.mbtiles")))
+    XCTAssertNil(catalogService.highlightedOfflineRegion, "Highlighted offline region must disappear when switching to local MBTiles")
   }
 
   func testSwitchChartSource_whenOfflineRegionHighlighted_retainsHighlightWhenSourceUnchanged() {
-    let viewModel = makeChartViewModel()
+    let catalogService = makeCatalogService()
 
-    viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "fr_shom_raster"))
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "fr_shom_raster"))
     let testBounds = GeographicBoundingBox(
       southWest: CLLocationCoordinate2D(latitude: 47.0, longitude: -3.0),
       northEast: CLLocationCoordinate2D(latitude: 48.0, longitude: -2.0)
     )
     let chartID = UUID()
-    viewModel.chartCatalogService.highlightOfflineRegion(id: chartID, name: "Baie de Quiberon", bounds: testBounds, layerID: "fr_shom_raster")
+    catalogService.highlightOfflineRegion(id: chartID, name: "Baie de Quiberon", bounds: testBounds, layerID: "fr_shom_raster")
 
     // Re-applying the exact same source should retain the highlight
-    viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "fr_shom_raster"))
-    XCTAssertNotNil(viewModel.chartCatalogService.highlightedOfflineRegion)
-    XCTAssertEqual(viewModel.chartCatalogService.highlightedOfflineRegion?.id, chartID)
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "fr_shom_raster"))
+    XCTAssertNotNil(catalogService.highlightedOfflineRegion)
+    XCTAssertEqual(catalogService.highlightedOfflineRegion?.id, chartID)
   }
 
   func testSwitchChartSource_whenOfflineRegionHighlighted_retainsHighlightWithCaseInsensitiveLayerID() {
-    let viewModel = makeChartViewModel()
+    let catalogService = makeCatalogService()
 
-    viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "FR_SHOM_RASTER"))
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "FR_SHOM_RASTER"))
     let testBounds = GeographicBoundingBox(
       southWest: CLLocationCoordinate2D(latitude: 47.0, longitude: -3.0),
       northEast: CLLocationCoordinate2D(latitude: 48.0, longitude: -2.0)
     )
     let chartID = UUID()
-    viewModel.chartCatalogService.highlightOfflineRegion(id: chartID, name: "Baie de Quiberon", bounds: testBounds, layerID: "fr_shom_raster")
+    catalogService.highlightOfflineRegion(id: chartID, name: "Baie de Quiberon", bounds: testBounds, layerID: "fr_shom_raster")
 
     // Re-applying with case-differing layer identifier retains the highlight
-    viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "FR_SHOM_RASTER"))
-    XCTAssertNotNil(viewModel.chartCatalogService.highlightedOfflineRegion)
-    XCTAssertEqual(viewModel.chartCatalogService.highlightedOfflineRegion?.id, chartID)
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "FR_SHOM_RASTER"))
+    XCTAssertNotNil(catalogService.highlightedOfflineRegion)
+    XCTAssertEqual(catalogService.highlightedOfflineRegion?.id, chartID)
   }
 
   func testSwitchChartSource_whenOfflineRegionHighlightedWithGeoGarageLayerOnOpenSeaMap_clearsHighlightWhenSwitchingToOpenSeaMap() {
-    let viewModel = makeChartViewModel()
+    let catalogService = makeCatalogService()
 
     // Start on OpenSeaMap
-    viewModel.switchChartSource(to: .openSeaMap)
+    catalogService.selectChartSource(.openSeaMap)
     let testBounds = GeographicBoundingBox(
       southWest: CLLocationCoordinate2D(latitude: 47.0, longitude: -3.0),
       northEast: CLLocationCoordinate2D(latitude: 48.0, longitude: -2.0)
     )
-    viewModel.chartCatalogService.highlightOfflineRegion(id: UUID(), name: "Baie de Quiberon", bounds: testBounds, layerID: "fr_shom_raster")
-    XCTAssertNotNil(viewModel.chartCatalogService.highlightedOfflineRegion)
+    catalogService.highlightOfflineRegion(id: UUID(), name: "Baie de Quiberon", bounds: testBounds, layerID: "fr_shom_raster")
+    XCTAssertNotNil(catalogService.highlightedOfflineRegion)
 
     // Even if currentChartSource is openSeaMap and target is openSeaMap, the region belongs to GeoGarage, so it must be cleared
-    viewModel.switchChartSource(to: .openSeaMap)
-    XCTAssertNil(viewModel.chartCatalogService.highlightedOfflineRegion, "Highlighted GeoGarage region must disappear when current and target chart is OpenSeaMap")
+    catalogService.selectChartSource(.openSeaMap)
+    XCTAssertNil(catalogService.highlightedOfflineRegion, "Highlighted GeoGarage region must disappear when current and target chart is OpenSeaMap")
   }
 
   func testSwitchChartSource_whenOfflineRegionHighlightedWithNilLayerID_clearsOnDifferentSourceAndRetainsOnSameSource() {
-    let viewModel = makeChartViewModel()
+    let catalogService = makeCatalogService()
 
-    viewModel.switchChartSource(to: .openSeaMap)
+    catalogService.selectChartSource(.openSeaMap)
     let testBounds = GeographicBoundingBox(
       southWest: CLLocationCoordinate2D(latitude: 47.0, longitude: -3.0),
       northEast: CLLocationCoordinate2D(latitude: 48.0, longitude: -2.0)
     )
     let chartID = UUID()
-    viewModel.chartCatalogService.highlightOfflineRegion(id: chartID, name: "Custom Region", bounds: testBounds, layerID: nil)
-    XCTAssertNotNil(viewModel.chartCatalogService.highlightedOfflineRegion)
+    catalogService.highlightOfflineRegion(id: chartID, name: "Custom Region", bounds: testBounds, layerID: nil)
+    XCTAssertNotNil(catalogService.highlightedOfflineRegion)
 
     // Re-applying same source retains highlight when layerID is nil
-    viewModel.switchChartSource(to: .openSeaMap)
-    XCTAssertNotNil(viewModel.chartCatalogService.highlightedOfflineRegion)
+    catalogService.selectChartSource(.openSeaMap)
+    XCTAssertNotNil(catalogService.highlightedOfflineRegion)
 
     // Switching to another source clears highlight when layerID is nil
-    viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "fr_shom_raster"))
-    XCTAssertNil(viewModel.chartCatalogService.highlightedOfflineRegion)
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "fr_shom_raster"))
+    XCTAssertNil(catalogService.highlightedOfflineRegion)
   }
 
   func testIsActionConfirmationCardActive_StateToggle() {
@@ -636,7 +627,6 @@ final class ChartViewModelTests: XCTestCase {
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     let viewModel = ChartViewModel(
-      positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService
@@ -679,7 +669,6 @@ final class ChartViewModelTests: XCTestCase {
     instrumentDampingService.start()
 
     let viewModel = ChartViewModel(
-      positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService
@@ -739,7 +728,6 @@ final class ChartViewModelTests: XCTestCase {
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     let viewModel = ChartViewModel(
-      positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService
@@ -788,7 +776,6 @@ final class ChartViewModelTests: XCTestCase {
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     let viewModel = ChartViewModel(
-      positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService
@@ -814,16 +801,16 @@ final class ChartViewModelTests: XCTestCase {
   }
 
   func testIsGeoGarageLayerActive() {
-    let (viewModel, sessionService) = makeSUTWithSession()
+    let (catalogService, sessionService) = makeCatalogAndSession()
 
     // Initially or with OpenSeaMap
-    viewModel.switchChartSource(to: .openSeaMap)
+    catalogService.selectChartSource(.openSeaMap)
     XCTAssertFalse(sessionService.isLayerActive("shom"))
-    XCTAssertNil(viewModel.chartCatalogService.currentGeoGarageLayerID)
+    XCTAssertNil(catalogService.currentGeoGarageLayerID)
 
     // Switch to GeoGarage SHOM
-    viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "shom"))
-    XCTAssertEqual(viewModel.chartCatalogService.currentGeoGarageLayerID, "shom")
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "shom"))
+    XCTAssertEqual(catalogService.currentGeoGarageLayerID, "shom")
     XCTAssertTrue(sessionService.isLayerActive("shom"))
     XCTAssertFalse(sessionService.isLayerActive("ukho"))
     XCTAssertFalse(sessionService.isLayerActive(""))
@@ -838,7 +825,6 @@ final class ChartViewModelTests: XCTestCase {
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     let viewModel = ChartViewModel(
-      positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService
@@ -885,10 +871,10 @@ final class ChartViewModelTests: XCTestCase {
   // MARK: - GeoGarage Login Handling & Chart Safety Tests
 
   func testGeoGarageReauthenticationPreservesExistingChartSource() {
-    let (viewModel, sessionService) = makeSUTWithSession()
+    let (catalogService, sessionService) = makeCatalogAndSession()
 
     let initialSource: ChartSource = .openSeaMap
-    viewModel.switchChartSource(to: initialSource)
+    catalogService.selectChartSource(initialSource)
 
     let layers = [
       GeoGarageLayer(layer: "shom", brandName: "SHOM France", versionDate: "2026-01-01", validUntil: "2027-01-01")
@@ -898,14 +884,14 @@ final class ChartViewModelTests: XCTestCase {
     sessionService.handleLoginSuccess(context: .reauthentication, availableLayers: layers)
 
     // Assert
-    XCTAssertEqual(viewModel.chartCatalogService.currentChartSource, initialSource, "Reauthentication must strictly preserve the existing chart source")
+    XCTAssertEqual(catalogService.currentChartSource, initialSource, "Reauthentication must strictly preserve the existing chart source")
   }
 
   func testGeoGarageInitialLoginPreservesLocalMBTilesChart() {
-    let (viewModel, sessionService) = makeSUTWithSession()
+    let (catalogService, sessionService) = makeCatalogAndSession()
 
     let dummyURL = URL(fileURLWithPath: "/path/to/harbor_detail.mbtiles")
-    viewModel.switchChartSource(to: .localMBTiles(url: dummyURL))
+    catalogService.selectChartSource(.localMBTiles(url: dummyURL))
 
     let layers = [
       GeoGarageLayer(layer: "shom", brandName: "SHOM France", versionDate: "2026-01-01", validUntil: "2027-01-01")
@@ -915,15 +901,15 @@ final class ChartViewModelTests: XCTestCase {
     sessionService.handleLoginSuccess(context: .initialSetup, availableLayers: layers)
 
     // Assert
-    XCTAssertEqual(viewModel.chartCatalogService.currentChartSource, .localMBTiles(url: dummyURL), "Initial login must never overwrite an active local MBTiles chart")
+    XCTAssertEqual(catalogService.currentChartSource, .localMBTiles(url: dummyURL), "Initial login must never overwrite an active local MBTiles chart")
   }
 
   func testGeoGarageInitialLoginSwitchesToFirstLayerWhenPassiveOpenSeaMap() {
-    let (viewModel, sessionService) = makeSUTWithSession(
+    let (catalogService, sessionService) = makeCatalogAndSession(
       configuration: AppConfiguration(geoGarageClientID: "test_client_id")
     )
 
-    viewModel.switchChartSource(to: .openSeaMap)
+    catalogService.selectChartSource(.openSeaMap)
 
     let layers = [
       GeoGarageLayer(layer: "ukho", brandName: "UKHO Admiralty", versionDate: "2026-01-01", validUntil: "2027-01-01")
@@ -934,7 +920,7 @@ final class ChartViewModelTests: XCTestCase {
 
     // Assert
     let expected = ChartSource.remoteGeoGarage(clientID: "test_client_id", layerID: "ukho")
-    XCTAssertEqual(viewModel.chartCatalogService.currentChartSource, expected, "Initial login with passive OpenSeaMap should switch to the first available layer")
+    XCTAssertEqual(catalogService.currentChartSource, expected, "Initial login with passive OpenSeaMap should switch to the first available layer")
   }
 
   func testGeoGarageInitialLoginPreservesChartWhenGoToIsActive() async throws {
@@ -954,12 +940,11 @@ final class ChartViewModelTests: XCTestCase {
     try await waypointService.saveWaypoint(waypoint)
     try await activeNavigationService.setDestination(waypointID: waypoint.id)
 
-    let (viewModel, sessionService) = makeSUTWithSession(
-      waypointService: waypointService,
+    let (catalogService, sessionService) = makeCatalogAndSession(
       activeNavigationService: activeNavigationService
     )
 
-    viewModel.switchChartSource(to: .openSeaMap)
+    catalogService.selectChartSource(.openSeaMap)
 
     let layers = [
       GeoGarageLayer(layer: "shom", brandName: "SHOM France", versionDate: "2026-01-01", validUntil: "2027-01-01")
@@ -969,7 +954,7 @@ final class ChartViewModelTests: XCTestCase {
     sessionService.handleLoginSuccess(context: .initialSetup, availableLayers: layers)
 
     // Assert
-    XCTAssertEqual(viewModel.chartCatalogService.currentChartSource, .openSeaMap, "Initial login must preserve chart when active navigation (goTo) is in progress")
+    XCTAssertEqual(catalogService.currentChartSource, .openSeaMap, "Initial login must preserve chart when active navigation (goTo) is in progress")
   }
 
   // MARK: - Tracking Tolerance & Camera Centering Tests
@@ -992,7 +977,6 @@ final class ChartViewModelTests: XCTestCase {
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     let viewModel = ChartViewModel(
-      positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService
@@ -1020,7 +1004,6 @@ final class ChartViewModelTests: XCTestCase {
 
     // Test 0: default on first launch without saved preferences (mode rien / .free)
     let vmDefault = ChartViewModel(
-      positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService
@@ -1030,7 +1013,6 @@ final class ChartViewModelTests: XCTestCase {
     // Test 1: courseUp restoration
     preferencesService.lastMapTrackingMode = .courseUp
     let vmCourseUp = ChartViewModel(
-      positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService
@@ -1040,7 +1022,6 @@ final class ChartViewModelTests: XCTestCase {
     // Test 2: northUp restoration
     preferencesService.lastMapTrackingMode = .northUp
     let vmNorthUp = ChartViewModel(
-      positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService
@@ -1050,7 +1031,6 @@ final class ChartViewModelTests: XCTestCase {
     // Test 3: free (rien) restoration
     preferencesService.lastMapTrackingMode = .free
     let vmFree = ChartViewModel(
-      positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService
@@ -1073,7 +1053,6 @@ final class ChartViewModelTests: XCTestCase {
     preferencesService.savedTrackingMode = .northUp
     preferencesService.lastMapTrackingMode = .northUp
     let viewModel = ChartViewModel(
-      positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService
@@ -1115,7 +1094,6 @@ final class ChartViewModelTests: XCTestCase {
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     let viewModel = ChartViewModel(
-      positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService
@@ -1169,7 +1147,6 @@ final class ChartViewModelTests: XCTestCase {
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     let viewModel = ChartViewModel(
-      positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService
@@ -1279,14 +1256,11 @@ final class ChartViewModelTests: XCTestCase {
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let messageService = MessageService()
     let viewModel = ChartViewModel(
-      positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService,
-      waypointService: nil,
-      messageService: messageService
+      waypointService: nil
     )
 
     let startCoord = CLLocationCoordinate2D(latitude: 47.0, longitude: -3.0)
@@ -1302,6 +1276,39 @@ final class ChartViewModelTests: XCTestCase {
   }
 
   // MARK: - Test Factory Helpers
+
+  @MainActor
+  private func makeCatalogAndSession(
+    preferencesService: PreferencesServiceProtocol? = nil,
+    authService: GeoGarageAuthServiceProtocol? = nil,
+    messageService: MessageService? = nil,
+    keychainManager: (any KeychainManaging)? = nil,
+    activeNavigationService: ActiveNavigationService? = nil,
+    configuration: AppConfiguration = AppConfiguration(geoGarageClientID: "test_client_id")
+  ) -> (catalogService: ChartCatalogService, sessionService: GeoGarageSessionService) {
+    let prefs: PreferencesServiceProtocol
+    if let preferencesService {
+      prefs = preferencesService
+    } else {
+      let mock = MockPreferencesService()
+      mock.clearAll()
+      prefs = mock
+    }
+    let auth = authService ?? MockGeoGarageAuthService()
+    let catalogService = ChartCatalogService(preferencesService: prefs, configuration: configuration)
+    let sessionService = GeoGarageSessionService(
+      authService: auth,
+      chartCatalogService: catalogService,
+      messageService: messageService,
+      keychainManager: keychainManager ?? MockKeychainManager(),
+      configuration: configuration,
+      isNavigationOrRecordingActive: { [weak activeNavigationService] in
+        activeNavigationService?.goToWaypointID != nil
+      }
+    )
+    sessionService.start()
+    return (catalogService, sessionService)
+  }
 
   @MainActor
   private func makeSUTWithSession(
@@ -1321,34 +1328,27 @@ final class ChartViewModelTests: XCTestCase {
       mock.clearAll()
       prefs = mock
     }
-    let auth = authService ?? MockGeoGarageAuthService()
+    let (catalogService, sessionService) = makeCatalogAndSession(
+      preferencesService: prefs,
+      authService: authService,
+      messageService: messageService,
+      keychainManager: keychainManager,
+      activeNavigationService: activeNavigationService,
+      configuration: configuration
+    )
     let positioningService = MockPositioningService()
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: prefs, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let catalogService = ChartCatalogService(preferencesService: prefs, configuration: configuration)
-    let sessionService = GeoGarageSessionService(
-      authService: auth,
-      chartCatalogService: catalogService,
-      messageService: messageService,
-      keychainManager: keychainManager ?? MockKeychainManager(),
-      configuration: configuration,
-      isNavigationOrRecordingActive: { [weak activeNavigationService] in
-        activeNavigationService?.goToWaypointID != nil
-      }
-    )
-    sessionService.start()
 
     let viewModel = ChartViewModel(
-      positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: prefs,
       anchorService: anchorService,
       waypointService: waypointService,
       activeNavigationService: activeNavigationService,
       chartCatalogService: catalogService,
-      messageService: messageService,
       configuration: configuration
     )
     return (viewModel, sessionService)
@@ -1364,13 +1364,13 @@ final class ChartViewModelTests: XCTestCase {
     preferencesService.savedChartSource = "remoteGeoGarage"
     preferencesService.savedGeoGarageLayerID = "shom"
 
-    let (viewModel, sessionService) = makeSUTWithSession(
+    let (catalogService, sessionService) = makeCatalogAndSession(
       preferencesService: preferencesService,
       authService: mockAuthService
     )
     _ = sessionService
 
-    XCTAssertEqual(viewModel.chartCatalogService.currentChartSource, .remoteGeoGarage(clientID: "test_client_id", layerID: "shom"), "Saved GeoGarage chart source must be restored so offline packages can be displayed even when unauthenticated")
+    XCTAssertEqual(catalogService.currentChartSource, .remoteGeoGarage(clientID: "test_client_id", layerID: "shom"), "Saved GeoGarage chart source must be restored so offline packages can be displayed even when unauthenticated")
   }
 
   @MainActor
@@ -1380,28 +1380,12 @@ final class ChartViewModelTests: XCTestCase {
     preferencesService.savedChartSource = "remoteGeoGarage"
     preferencesService.savedGeoGarageLayerID = "shom"
 
-    let positioningService = MockPositioningService()
-    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
-    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
-    let anchorService = AnchorService(
-      positioningService: positioningService,
+    let catalogService = ChartCatalogService(
       preferencesService: preferencesService,
-      notificationService: LocalNotificationService(),
-      permissionService: permissionService,
-      backgroundMonitoringService: backgroundMonitoringService,
-      stateStore: MockAnchorStateStore()
-    )
-    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-
-    let viewModel = ChartViewModel(
-      positioningService: positioningService,
-      instrumentDampingService: instrumentDampingService,
-      preferencesService: preferencesService,
-      anchorService: anchorService,
       configuration: AppConfiguration(geoGarageClientID: nil)
     )
 
-    XCTAssertEqual(viewModel.chartCatalogService.currentChartSource, .openSeaMap, "When GEOGARAGE_CLIENT_ID is missing, saved GeoGarage source must fall back cleanly to OpenSeaMap")
+    XCTAssertEqual(catalogService.currentChartSource, .openSeaMap, "When GEOGARAGE_CLIENT_ID is missing, saved GeoGarage source must fall back cleanly to OpenSeaMap")
   }
 
   @MainActor
@@ -1412,29 +1396,29 @@ final class ChartViewModelTests: XCTestCase {
     let mockAuthService = MockGeoGarageAuthService()
     mockAuthService.isGeoGarageAuthenticated = true
 
-    let (viewModel, sessionService) = makeSUTWithSession(
+    let (catalogService, sessionService) = makeCatalogAndSession(
       preferencesService: preferencesService,
       authService: mockAuthService
     )
     _ = sessionService
 
-    viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "shom"))
-    XCTAssertEqual(viewModel.chartCatalogService.currentChartSource, .remoteGeoGarage(clientID: "test_client", layerID: "shom"))
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "shom"))
+    XCTAssertEqual(catalogService.currentChartSource, .remoteGeoGarage(clientID: "test_client", layerID: "shom"))
 
     // Simulate session loss
     mockAuthService.isGeoGarageAuthenticated = false
     try await Task.sleep(for: .milliseconds(50))
 
-    XCTAssertEqual(viewModel.chartCatalogService.currentChartSource, .remoteGeoGarage(clientID: "test_client", layerID: "shom"), "Active GeoGarage chart must never be crushed when auth is lost, preserving offline chart visibility")
+    XCTAssertEqual(catalogService.currentChartSource, .remoteGeoGarage(clientID: "test_client", layerID: "shom"), "Active GeoGarage chart must never be crushed when auth is lost, preserving offline chart visibility")
   }
 
   @MainActor
   func testIsOfflineAreaEnabled_whenAuthenticatedAndGeoGarageActive_returnsTrue() {
     let mockAuthService = MockGeoGarageAuthService()
     mockAuthService.isGeoGarageAuthenticated = true
-    let (viewModel, sessionService) = makeSUTWithSession(authService: mockAuthService)
+    let (catalogService, sessionService) = makeCatalogAndSession(authService: mockAuthService)
 
-    viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "shom"))
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "shom"))
 
     XCTAssertTrue(sessionService.isOfflineAreaEnabled)
     XCTAssertFalse(sessionService.showOfflineAreaWarning)
@@ -1445,9 +1429,9 @@ final class ChartViewModelTests: XCTestCase {
   func testIsOfflineAreaEnabled_whenUnauthenticatedAndGeoGarageActive_returnsFalse() {
     let mockAuthService = MockGeoGarageAuthService()
     mockAuthService.isGeoGarageAuthenticated = false
-    let (viewModel, sessionService) = makeSUTWithSession(authService: mockAuthService)
+    let (catalogService, sessionService) = makeCatalogAndSession(authService: mockAuthService)
 
-    viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "shom"))
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "shom"))
 
     XCTAssertFalse(sessionService.isOfflineAreaEnabled, "Offline area must be disabled when unauthenticated even if GeoGarage chart is active")
     XCTAssertTrue(sessionService.showOfflineAreaWarning)
@@ -1458,9 +1442,9 @@ final class ChartViewModelTests: XCTestCase {
   func testIsOfflineAreaEnabled_whenAuthenticatedAndNonGeoGarageActive_returnsFalse() {
     let mockAuthService = MockGeoGarageAuthService()
     mockAuthService.isGeoGarageAuthenticated = true
-    let (viewModel, sessionService) = makeSUTWithSession(authService: mockAuthService)
+    let (catalogService, sessionService) = makeCatalogAndSession(authService: mockAuthService)
 
-    viewModel.switchChartSource(to: .openSeaMap)
+    catalogService.selectChartSource(.openSeaMap)
 
     XCTAssertFalse(sessionService.isOfflineAreaEnabled)
     XCTAssertTrue(sessionService.showOfflineAreaWarning)
@@ -1471,9 +1455,9 @@ final class ChartViewModelTests: XCTestCase {
   func testIsOfflineAreaEnabled_whenUnauthenticatedAndNonGeoGarageActive_returnsFalseWithUnauthenticatedReason() {
     let mockAuthService = MockGeoGarageAuthService()
     mockAuthService.isGeoGarageAuthenticated = false
-    let (viewModel, sessionService) = makeSUTWithSession(authService: mockAuthService)
+    let (catalogService, sessionService) = makeCatalogAndSession(authService: mockAuthService)
 
-    viewModel.switchChartSource(to: .openSeaMap)
+    catalogService.selectChartSource(.openSeaMap)
 
     XCTAssertFalse(sessionService.isOfflineAreaEnabled)
     XCTAssertTrue(sessionService.showOfflineAreaWarning)
@@ -1487,10 +1471,10 @@ final class ChartViewModelTests: XCTestCase {
     let mockAuthService = MockGeoGarageAuthService()
     mockAuthService.isGeoGarageAuthenticated = false
     let messageService = MessageService()
-    let (viewModel, sessionService) = makeSUTWithSession(authService: mockAuthService, messageService: messageService)
+    let (catalogService, sessionService) = makeCatalogAndSession(authService: mockAuthService, messageService: messageService)
     _ = sessionService
 
-    viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "shom"))
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "shom"))
     try await waitFor { messageService.messages.count == 1 }
 
     XCTAssertEqual(messageService.messages.count, 1)
@@ -1507,10 +1491,10 @@ final class ChartViewModelTests: XCTestCase {
     let mockAuthService = MockGeoGarageAuthService()
     mockAuthService.isGeoGarageAuthenticated = true
     let messageService = MessageService()
-    let (viewModel, sessionService) = makeSUTWithSession(authService: mockAuthService, messageService: messageService)
+    let (catalogService, sessionService) = makeCatalogAndSession(authService: mockAuthService, messageService: messageService)
     _ = sessionService
 
-    viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "shom"))
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "shom"))
     try await Task.sleep(for: .milliseconds(30))
 
     XCTAssertTrue(messageService.messages.isEmpty)
@@ -1521,14 +1505,14 @@ final class ChartViewModelTests: XCTestCase {
     let mockAuthService = MockGeoGarageAuthService()
     mockAuthService.isGeoGarageAuthenticated = false
     let messageService = MessageService()
-    let (viewModel, sessionService) = makeSUTWithSession(authService: mockAuthService, messageService: messageService)
+    let (catalogService, sessionService) = makeCatalogAndSession(authService: mockAuthService, messageService: messageService)
     _ = sessionService
 
-    viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "shom"))
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "shom"))
     try await waitFor { messageService.messages.count == 1 }
     XCTAssertEqual(messageService.messages.count, 1)
 
-    viewModel.switchChartSource(to: .openSeaMap)
+    catalogService.selectChartSource(.openSeaMap)
     try await waitFor { messageService.messages.isEmpty }
     XCTAssertTrue(messageService.messages.isEmpty)
   }
@@ -1538,10 +1522,10 @@ final class ChartViewModelTests: XCTestCase {
     let mockAuthService = MockGeoGarageAuthService()
     mockAuthService.isGeoGarageAuthenticated = true
     let messageService = MessageService()
-    let (viewModel, sessionService) = makeSUTWithSession(authService: mockAuthService, messageService: messageService)
+    let (catalogService, sessionService) = makeCatalogAndSession(authService: mockAuthService, messageService: messageService)
     _ = sessionService
 
-    viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "shom"))
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "shom"))
     XCTAssertTrue(messageService.messages.isEmpty)
 
     // Simulate session loss
@@ -1557,10 +1541,10 @@ final class ChartViewModelTests: XCTestCase {
     let mockAuthService = MockGeoGarageAuthService()
     mockAuthService.isGeoGarageAuthenticated = false
     let messageService = MessageService()
-    let (viewModel, sessionService) = makeSUTWithSession(authService: mockAuthService, messageService: messageService)
+    let (catalogService, sessionService) = makeCatalogAndSession(authService: mockAuthService, messageService: messageService)
     _ = sessionService
 
-    viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "shom"))
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "shom"))
     try await waitFor { messageService.messages.count == 1 }
     XCTAssertEqual(messageService.messages.count, 1)
 
@@ -1576,57 +1560,15 @@ final class ChartViewModelTests: XCTestCase {
     let mockAuthService = MockGeoGarageAuthService()
     mockAuthService.isGeoGarageAuthenticated = false
     let messageService = MessageService()
-    let (viewModel, sessionService) = makeSUTWithSession(authService: mockAuthService, messageService: messageService)
+    let (catalogService, sessionService) = makeCatalogAndSession(authService: mockAuthService, messageService: messageService)
 
-    viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "shom"))
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "shom"))
     try await waitFor { messageService.messages.count == 1 }
     XCTAssertEqual(messageService.messages.count, 1)
 
     // Call again to simulate redundant observation or layout trigger
     sessionService.updateUnauthenticatedGeoGarageWarning()
     XCTAssertEqual(messageService.messages.count, 1, "Must not duplicate or re-insert message when already present")
-  }
-
-  @MainActor
-  func testChartViewModel_whenInstrumentDampingServiceHasInitialState_hydratesVesselVisualStateImmediately() async throws {
-    let positioningService = MockPositioningService()
-    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    
-    // Simulate that InstrumentDampingService already received a fix before ChartViewModel was created
-    instrumentDampingService.start()
-    let coord = CLLocationCoordinate2D(latitude: 46.15, longitude: -1.16)
-    let fix = NavigationFix(
-      coordinate: coord,
-      horizontalAccuracy: Measurement(value: 5, unit: .meters),
-      courseOverGround: nil,
-      courseOverGroundAccuracy: nil,
-      speedOverGround: Measurement(value: 0.0, unit: .knots),
-      speedOverGroundAccuracy: nil,
-      timestamp: Date.now
-    )
-    positioningService.locationContinuation?.yield(.active(fix))
-
-    try await waitFor { instrumentDampingService.state != nil }
-
-    let prefs = MockPreferencesService()
-    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
-    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
-    let anchorService = AnchorService(positioningService: positioningService, preferencesService: prefs, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-
-    let viewModel = ChartViewModel(
-      positioningService: positioningService,
-      instrumentDampingService: instrumentDampingService,
-      preferencesService: prefs,
-      anchorService: anchorService
-    )
-
-    try await waitFor { viewModel.vesselVisualState != nil }
-
-    XCTAssertNotNil(viewModel.vesselVisualState)
-    XCTAssertEqual(viewModel.vesselVisualState?.coordinate.latitude, coord.latitude)
-    XCTAssertEqual(viewModel.vesselVisualState?.coordinate.longitude, coord.longitude)
-
-    instrumentDampingService.stop()
   }
 }
 
