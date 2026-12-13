@@ -26,6 +26,8 @@ final class OfflineSelectionViewModel {
   let downloadRepository: GeoGarageDownloadRepositoryProtocol
   private let preferencesService: PreferencesServiceProtocol
   let chartViewModel: ChartViewModel
+  private let chartCatalogService: ChartCatalogService
+  private let geoGarageSessionService: GeoGarageSessionService
   let offlineMapManager: OfflineMapManagerProtocol?
   private let downloader: GeoGarageChartDownloaderProtocol?
 
@@ -131,8 +133,8 @@ final class OfflineSelectionViewModel {
     chartViewModel.currentVisibleBounds
   }
 
-  var availableLayers: [GeoGarageLayer] {
-    chartViewModel.availableGeoGarageLayers
+  private var availableLayers: [GeoGarageLayer] {
+    geoGarageSessionService.availableLayers
   }
 
   /// All offline charts (downloaded and in-progress) grouped by GeoGarage chart type, sorted in alphabetical order.
@@ -154,6 +156,8 @@ final class OfflineSelectionViewModel {
     downloadRepository: GeoGarageDownloadRepositoryProtocol,
     preferencesService: PreferencesServiceProtocol,
     chartViewModel: ChartViewModel,
+    chartCatalogService: ChartCatalogService,
+    geoGarageSessionService: GeoGarageSessionService,
     offlineMapManager: OfflineMapManagerProtocol? = nil,
     downloader: GeoGarageChartDownloaderProtocol? = nil,
     keychainManager: any KeychainManaging
@@ -162,6 +166,8 @@ final class OfflineSelectionViewModel {
     self.downloadRepository = downloadRepository
     self.preferencesService = preferencesService
     self.chartViewModel = chartViewModel
+    self.chartCatalogService = chartCatalogService
+    self.geoGarageSessionService = geoGarageSessionService
     self.offlineMapManager = offlineMapManager
     self.downloader = downloader
     self.keychainManager = keychainManager
@@ -216,7 +222,7 @@ final class OfflineSelectionViewModel {
     pendingCustomName = nil
     initialBounds = nil
     zoomMax = AppConstants.Cartography.Zoom.defaultOfflineZoomMax
-    chartViewModel.clearOfflineRegionHighlight()
+    chartCatalogService.clearOfflineRegionHighlight()
     calculationTask?.cancel()
     chartViewModel.updateOfflineMaskState(
       isSelectionActive: false,
@@ -235,7 +241,7 @@ final class OfflineSelectionViewModel {
     self.initialBounds = nil
     self.cropRect = nil
     self.zoomMax = AppConstants.Cartography.Zoom.defaultOfflineZoomMax
-    chartViewModel.clearOfflineRegionHighlight()
+    chartCatalogService.clearOfflineRegionHighlight()
 
     self.isSelectionModeActive = true
 
@@ -263,7 +269,7 @@ final class OfflineSelectionViewModel {
       self.pendingCustomName = download.customName
     }
 
-    chartViewModel.clearOfflineRegionHighlight()
+    chartCatalogService.clearOfflineRegionHighlight()
 
     if let bounds = download.geographicBounds {
       self.initialBounds = bounds
@@ -284,13 +290,13 @@ final class OfflineSelectionViewModel {
 
   /// Resolves the target GeoGarage layer identifier to download according to priority:
   /// 1. Explicitly selected layer (`selectedLayerID`)
-  /// 2. Active chart layer from `chartViewModel.currentChartSource` (or optional override) if it's a remote GeoGarage layer
+  /// 2. Active chart layer from `chartCatalogService.currentChartSource` (or optional override) if it's a remote GeoGarage layer
   /// 3. First available authorized layer (`availableLayers.first?.layer`)
   private func resolveTargetLayerID(explicitSource: ChartSource? = nil) -> String? {
     if !selectedLayerID.isEmpty {
       return selectedLayerID
     }
-    let source = explicitSource ?? chartViewModel.currentChartSource
+    let source = explicitSource ?? chartCatalogService.currentChartSource
     if let source, case .remoteGeoGarage(_, let layerID) = source, !layerID.isEmpty {
       return layerID
     }
@@ -337,13 +343,13 @@ final class OfflineSelectionViewModel {
   // MARK: - CAAS Download Actions
 
   /// Initiates an offline map download using the current selection or displayed chart source.
-  /// - Parameter chartSource: Optional explicit chart source override (defaults to `chartViewModel.currentChartSource`).
+  /// - Parameter chartSource: Optional explicit chart source override (defaults to `chartCatalogService.currentChartSource`).
   /// - Returns: `true` if initial validation succeeded and the download was started, `false` otherwise.
   @discardableResult
   func startDownload(chartSource: ChartSource? = nil) -> Bool {
     guard let bounds = requireDownloadBounds() else { return false }
 
-    let source = chartSource ?? chartViewModel.currentChartSource
+    let source = chartSource ?? chartCatalogService.currentChartSource
 
     // 1. Unified OpenSeaMap MBTiles Offline Pipeline
     // Only route to OpenSeaMap when explicitly requested, or when active viewer is OpenSeaMap and no GeoGarage layer is targeted.

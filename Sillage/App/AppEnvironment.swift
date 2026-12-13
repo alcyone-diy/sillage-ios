@@ -336,6 +336,8 @@ final class AppEnvironment {
       downloadRepository: geoGarage.downloadRepository,
       preferencesService: preferencesService,
       chartViewModel: chartViewModel,
+      chartCatalogService: chartCatalogService,
+      geoGarageSessionService: geoGarageSessionService,
       offlineMapManager: self.offlineMapManager,
       downloader: geoGarage.chartDownloader,
       keychainManager: keychainManager

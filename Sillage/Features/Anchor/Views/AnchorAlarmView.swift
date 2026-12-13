@@ -14,6 +14,7 @@ import OSLog
 public struct AnchorAlarmView: View {
   @Environment(AnchorViewModel.self) private var viewModel
   @Environment(ChartViewModel.self) private var chartViewModel: ChartViewModel?
+  @Environment(InstrumentDampingService<ContinuousClock>.self) private var instrumentDampingService
   @Environment(PanelManagerViewModel.self) private var panelManagerViewModel: PanelManagerViewModel?
   @Environment(\.marineTheme) private var marineTheme
   @Environment(PermissionService.self) private var permissionService
@@ -440,7 +441,7 @@ public struct AnchorAlarmView: View {
       chartViewModel?.trackingMode = .free
       if let coord = viewModel.anchorCoordinate {
         chartViewModel?.centerOnAnchor(coordinate: coord)
-      } else if let vesselCoord = chartViewModel?.currentCoordinate {
+      } else if let vesselCoord = instrumentDampingService.state?.coordinate {
         chartViewModel?.centerOnAnchor(coordinate: vesselCoord)
       }
       viewModel.startAdjustingAnchor()

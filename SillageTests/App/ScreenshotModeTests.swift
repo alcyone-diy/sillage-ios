@@ -92,7 +92,7 @@ struct ScreenshotModeTests {
 
     // 2. Wait for the initial leg origin fix + vessel fix to settle
     for _ in 0..<40 {
-      if let coord = container.chartViewModel.currentCoordinate,
+      if let coord = container.instrumentDampingService.state?.coordinate,
          abs(coord.latitude - scenario.vesselCoordinate.latitude) < 0.0001,
          container.activeNavigationService.crossTrackError != nil,
          container.barometerViewModel.formattedTrend != nil {
@@ -101,8 +101,8 @@ struct ScreenshotModeTests {
       try? await Task.sleep(for: .milliseconds(50))
     }
 
-    // 3. Verify GPS, SOG, COG on ChartViewModel/InstrumentDampingService and BTW, RNG, XTE on ActiveNavigationService
-    let currentCoord = try #require(container.chartViewModel.currentCoordinate)
+    // 3. Verify GPS, SOG, COG on InstrumentDampingService and BTW, RNG, XTE on ActiveNavigationService
+    let currentCoord = try #require(container.instrumentDampingService.state?.coordinate)
     #expect(abs(currentCoord.latitude - scenario.vesselCoordinate.latitude) < 0.0001)
     #expect(abs(currentCoord.longitude - scenario.vesselCoordinate.longitude) < 0.0001)
 

@@ -320,6 +320,8 @@ final class OfflineSelectionViewModelTests: XCTestCase {
       downloadRepository: downloadRepository,
       preferencesService: preferences,
       chartViewModel: chartVM,
+      chartCatalogService: chartVM.chartCatalogService,
+      geoGarageSessionService: chartVM.geoGarageSessionService,
       offlineMapManager: offlineMapManager ?? MockOfflineMapManager(),
       downloader: downloader,
       keychainManager: keychain
@@ -948,6 +950,8 @@ final class OfflineSelectionViewModelTests: XCTestCase {
       downloadRepository: downloadRepo,
       preferencesService: prefs,
       chartViewModel: chartVM,
+      chartCatalogService: chartVM.chartCatalogService,
+      geoGarageSessionService: chartVM.geoGarageSessionService,
       offlineMapManager: MockOfflineMapManager(),
       downloader: nil,
       keychainManager: MockKeychainManager()

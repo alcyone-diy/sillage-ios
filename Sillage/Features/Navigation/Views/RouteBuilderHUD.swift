@@ -193,6 +193,7 @@ private struct RouteBuilderStatusLine: View {
 
 /// Isolated sub-view so the high-frequency crosshair updates never invalidate the card.
 private struct RouteBuilderSightlineView: View {
+  @Environment(InstrumentDampingService<ContinuousClock>.self) private var instrumentDampingService
   let chartViewModel: ChartViewModel
   let builder: RouteBuilderViewModel
 
@@ -200,7 +201,7 @@ private struct RouteBuilderSightlineView: View {
     // Distance/bearing from the last placed point is the next leg; before any point exists, from the vessel.
     // While attached, the target is the waypoint itself: that is where the point will be placed.
     MarineLineOfSightHUDView(
-      vesselCoordinate: builder.points.last?.coordinate ?? chartViewModel.currentCoordinate,
+      vesselCoordinate: builder.points.last?.coordinate ?? instrumentDampingService.state?.coordinate,
       targetCoordinate: chartViewModel.magneticAimWaypoint?.coordinate ?? chartViewModel.centerCoordinate
     )
   }

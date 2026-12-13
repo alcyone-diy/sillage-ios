@@ -71,11 +71,12 @@ public struct MarinePositionPickerHUD: View {
 }
 
 fileprivate struct LineOfSightSubView: View {
+  @Environment(InstrumentDampingService<ContinuousClock>.self) private var instrumentDampingService
   let chartViewModel: ChartViewModel
 
   var body: some View {
     MarineLineOfSightHUDView(
-      vesselCoordinate: chartViewModel.currentCoordinate,
+      vesselCoordinate: instrumentDampingService.state?.coordinate,
       targetCoordinate: chartViewModel.magneticAimWaypoint?.coordinate ?? chartViewModel.centerCoordinate
     )
   }

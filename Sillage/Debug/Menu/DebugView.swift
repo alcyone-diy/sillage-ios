@@ -18,7 +18,7 @@ private struct AlertError: Identifiable {
 
 struct DebugView: View {
   @Environment(\.marineTheme) private var marineTheme
-  @Environment(ChartViewModel.self) private var chartViewModel
+  @Environment(InstrumentDampingService<ContinuousClock>.self) private var instrumentDampingService
   @Environment(AppEnvironment.self) private var appEnvironment
   @Environment(PermissionService.self) private var permissionService
   
@@ -379,14 +379,14 @@ struct DebugView: View {
 extension DebugView {
   
   private var positionText: String {
-    if let coordinate = chartViewModel.currentCoordinate {
+    if let coordinate = instrumentDampingService.state?.coordinate {
       return coordinate.formatted(.marineCoordinate)
     }
     return "Unknown"
   }
   
   private var horizontalAccuracyText: String {
-    guard let accuracy = chartViewModel.horizontalAccuracy else {
+    guard let accuracy = instrumentDampingService.state?.horizontalAccuracy else {
       return "---"
     }
     return accuracy.converted(to: .meters).formatted(
@@ -399,7 +399,7 @@ extension DebugView {
   }
   
   private var positionColor: Color {
-    guard let gpsState = chartViewModel.gpsState else { return .orange }
+    guard let gpsState = instrumentDampingService.state?.gpsState else { return .orange }
     switch gpsState {
     case .lost: return .red
     case .active: return .primary
@@ -409,7 +409,7 @@ extension DebugView {
   }
   
   private var gpsStateText: String {
-    guard let gpsState = chartViewModel.gpsState else { return "Waiting" }
+    guard let gpsState = instrumentDampingService.state?.gpsState else { return "Waiting" }
     switch gpsState {
     case .active: return "Active"
     case .degraded: return "Degraded"
@@ -419,7 +419,7 @@ extension DebugView {
   }
   
   private var gpsStateColor: Color {
-    guard let gpsState = chartViewModel.gpsState else { return .orange }
+    guard let gpsState = instrumentDampingService.state?.gpsState else { return .orange }
     switch gpsState {
     case .active: return .green
     case .degraded: return .orange
@@ -429,7 +429,7 @@ extension DebugView {
   }
   
   private var cogText: String {
-    if let cog = chartViewModel.smoothedCOG {
+    if let cog = instrumentDampingService.state?.smoothedCOG {
       return cog.converted(to: .degrees).formatted(
         .measurement(
           width: .narrow,
@@ -442,25 +442,25 @@ extension DebugView {
   }
   
   private var cogStateText: String {
-    guard let courseState = chartViewModel.courseState else { return "Waiting" }
-    switch courseState {
-    case .active: return chartViewModel.smoothedCOG != nil ? "Valid" : "Invalid"
+    guard let state = instrumentDampingService.state else { return "Waiting" }
+    switch state.courseState {
+    case .active: return state.smoothedCOG != nil ? "Valid" : "Invalid"
     case .stopped: return "Stopped"
     case .invalid: return "Invalid"
     }
   }
   
   private var cogStateColor: Color {
-    guard let courseState = chartViewModel.courseState else { return .orange }
-    switch courseState {
-    case .active: return chartViewModel.smoothedCOG != nil ? .green : .red
+    guard let state = instrumentDampingService.state else { return .orange }
+    switch state.courseState {
+    case .active: return state.smoothedCOG != nil ? .green : .red
     case .stopped: return .orange
     case .invalid: return .red
     }
   }
 
   private var sogText: String {
-    if let sog = chartViewModel.smoothedSOG {
+    if let sog = instrumentDampingService.state?.smoothedSOG {
       return sog.converted(to: .knots).formatted(
         .measurement(
           width: .narrow,

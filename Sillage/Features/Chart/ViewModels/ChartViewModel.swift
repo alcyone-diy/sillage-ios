@@ -34,21 +34,6 @@ final class ChartViewModel {
   var trackingMode: ChartTrackingMode = .free
   var currentVisibleBounds: GeographicBoundingBox?
 
-  // MARK: - Bridged Cartography & GeoGarage State
-
-  var currentChartSource: ChartSource? {
-    chartCatalogService.currentChartSource
-  }
-
-  var availableGeoGarageLayers: [GeoGarageLayer] {
-    geoGarageSessionService.availableLayers
-  }
-
-  var isOpenSeaMapOverlayEnabled: Bool {
-    get { chartCatalogService.isOpenSeaMapOverlayEnabled }
-    set { chartCatalogService.isOpenSeaMapOverlayEnabled = newValue }
-  }
-
   // MARK: - Action Card State
 
   private var _isActionConfirmationCardActiveOverride: Bool = false
@@ -80,16 +65,9 @@ final class ChartViewModel {
   var isMapMoving: Bool = false
 
   // MARK: - Navigation & Telemetry
-  
-  var currentCoordinate: CLLocationCoordinate2D?
-  var horizontalAccuracy: Measurement<UnitLength>?
-  var smoothedSOG: Measurement<UnitSpeed>?
-  var smoothedCOG: Measurement<UnitAngle>?
-  var courseState: CourseState? = nil
-  var gpsState: GPSState? = nil
-  
+
   var isDataStale: Bool {
-    guard let state = gpsState else { return true }
+    guard let state = instrumentDampingService.state?.gpsState else { return true }
     return state == .stale || state == .lost
   }
   
@@ -108,9 +86,6 @@ final class ChartViewModel {
   var anchorVisualState: AnchorVisualState?
   var offlineMaskVisualState: OfflineMaskVisualState?
   var offlineRegionScreenLabels: [OfflineRegionScreenLabel] = []
-  var highlightedOfflineRegion: HighlightedOfflineRegion? {
-    chartCatalogService.highlightedOfflineRegion
-  }
   var displayedTrackSessionID: String? {
     didSet {
       preferencesService.displayedTrackSessionID = displayedTrackSessionID
@@ -719,7 +694,7 @@ final class ChartViewModel {
   
   private func handleAnchorStateChange(vesselCoord: CLLocationCoordinate2D? = nil) {
     let status = anchorService.status
-    let currentVesselCoord = vesselCoord ?? currentCoordinate ?? instrumentDampingService.state?.coordinate
+    let currentVesselCoord = vesselCoord ?? instrumentDampingService.state?.coordinate
     
     if status == .inactive {
       if anchorViewModel.isDisplayingSetupVisuals, let coord = currentVesselCoord {
@@ -786,59 +761,40 @@ final class ChartViewModel {
     instrumentTask = TaskCancellable(Task { @MainActor [weak self] in
       for await state in stream {
         guard !Task.isCancelled, let self = self else { break }
-        self.handleInstrumentState(state)
+        self.refreshMapFeatures(state: state)
       }
     })
   }
-  
-  private func handleInstrumentState(_ state: InstrumentState) {
-    // Extracted directly from InstrumentState as the single source of truth
-    self.currentCoordinate = state.coordinate
-    self.horizontalAccuracy = state.horizontalAccuracy
-    
-    // The consolidated stream (InstrumentDampingService) acts as the single source of truth
-    self.gpsState = state.gpsState
-    
-    self.smoothedSOG = state.smoothedSOG
-    self.smoothedCOG = state.smoothedCOG
-    self.courseState = state.courseState
-    
-    // Batched map refresh invoked after all data is safely assigned
-    refreshMapFeatures(state: state)
-  }
-  
-  private func refreshMapFeatures(state: InstrumentState? = nil) {
-    let safeState = state ?? instrumentDampingService.state
-    
-    updateBearingLine(state: safeState)
-    updateVesselFeature(state: safeState)
-    updateHeadingVector(state: safeState)
-    updateAccuracyFeature(state: safeState)
-    handleAnchorStateChange(vesselCoord: safeState?.coordinate)
-    
+
+  private func refreshMapFeatures(state: InstrumentState) {
+    updateBearingLine(state: state)
+    updateVesselFeature(state: state)
+    updateHeadingVector(state: state)
+    updateAccuracyFeature(state: state)
+    handleAnchorStateChange(vesselCoord: state.coordinate)
+
     /// Technical Design Choice: Camera Lock Suspension
     /// Auto-centering on incoming GPS updates is suspended in two cases:
     /// 1. While manual anchor position adjustment is active, to avoid pulling the camera while aiming with the crosshair.
     /// 2. While the user is actively touching/panning the map (`isMapMoving`), preventing GPS fixes from fighting
     ///    the user's touch within the tolerance margin. Once the gesture finishes, centering resumes deterministically.
-    if trackingMode != .free, !isMapMoving, !anchorViewModel.isAdjustingAnchor, waypointAdjustmentSession == nil, let coordinate = safeState?.coordinate {
-      let heading = (trackingMode == .courseUp) ? safeState?.smoothedCOG : nil
+    if trackingMode != .free, !isMapMoving, !anchorViewModel.isAdjustingAnchor, waypointAdjustmentSession == nil, let coordinate = state.coordinate {
+      let heading = (trackingMode == .courseUp) ? state.smoothedCOG : nil
       let event = CameraMoveEvent.center(coordinate: coordinate, zoom: nil, heading: heading)
       emitCameraMove(event)
     }
-
   }
 
   private func updateVesselFeature(state: InstrumentState?) {
-    guard let coordinate = state?.coordinate else {
+    guard let state, let coordinate = state.coordinate else {
       self.vesselVisualState = nil
       return
     }
     self.vesselVisualState = VesselVisualState(
       coordinate: coordinate,
-      course: state?.smoothedCOG,
-      isStale: (self.gpsState == .lost || self.gpsState == .stale),
-      isDegraded: (self.gpsState == .degraded)
+      course: state.smoothedCOG,
+      isStale: (state.gpsState == .lost || state.gpsState == .stale),
+      isDegraded: (state.gpsState == .degraded)
     )
   }
 
@@ -918,7 +874,7 @@ final class ChartViewModel {
       return
     }
 
-    let availableLayers = availableGeoGarageLayers.map {
+    let availableLayers = geoGarageSessionService.availableLayers.map {
       OfflineMaskBuilder.LayerDescriptor(id: $0.layer, displayName: $0.brandName)
     }
     let downloadDescriptors = downloads.map {
@@ -932,7 +888,7 @@ final class ChartViewModel {
     }
     let targetLayer = OfflineMaskBuilder.resolveTargetLayer(
       activeLayerID: activeLayerID,
-      currentChartSource: currentChartSource,
+      currentChartSource: chartCatalogService.currentChartSource,
       availableLayers: availableLayers
     )
 
@@ -1180,16 +1136,6 @@ final class ChartViewModel {
     self.preferencesService.lastMapTrackingMode = .free
     let event = CameraMoveEvent.fitBounds(bounds: bounds, padding: resolvedPadding, animated: animated)
     emitCameraMove(event)
-  }
-
-  /// Highlights a specific offline chart package boundary in the catalog and frames the viewport to its bounds.
-  func highlightOfflineRegion(id: UUID, name: String, bounds: GeographicBoundingBox, layerID: String?) {
-    chartCatalogService.highlightOfflineRegion(id: id, name: name, bounds: bounds, layerID: layerID)
-  }
-
-  /// Clears the active offline chart highlight and removes its frame from the map.
-  func clearOfflineRegionHighlight() {
-    chartCatalogService.clearOfflineRegionHighlight()
   }
 
   // MARK: - Saved Tracks

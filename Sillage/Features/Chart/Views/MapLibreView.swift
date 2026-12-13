@@ -16,6 +16,7 @@ import SwiftUI
 struct MapLibreView: UIViewRepresentable {
 
   @Environment(\.marineTheme) var marineTheme
+  @Environment(ChartCatalogService.self) private var chartCatalogService
   @Environment(TrackRecordingService.self) private var trackRecordingService
   @Environment(RouteService.self) private var routeService
   @Environment(OfflineSelectionViewModel.self) private var offlineSelectionViewModel
@@ -172,11 +173,11 @@ struct MapLibreView: UIViewRepresentable {
       committedBounds: offlineSelectionViewModel.selectedBounds
     )
     return MapStyleSnapshot(
-      chartSource: viewModel.currentChartSource,
-      isOpenSeaMapOverlayEnabled: viewModel.isOpenSeaMapOverlayEnabled,
+      chartSource: chartCatalogService.currentChartSource,
+      isOpenSeaMapOverlayEnabled: chartCatalogService.isOpenSeaMapOverlayEnabled,
       marineTheme: marineTheme,
       offlineMask: viewModel.offlineMaskVisualState,
-      offlineHighlight: viewModel.highlightedOfflineRegion,
+      offlineHighlight: chartCatalogService.highlightedOfflineRegion,
       offlineSelectionBounds: activeSelectionBounds,
       gpsAccuracy: viewModel.gpsAccuracyVisualState,
       savedTrack: viewModel.savedTrackVisualState,

@@ -17,6 +17,7 @@ struct ContentView: View {
   @Environment(\.verticalSizeClass) private var verticalSizeClass
   @Environment(AppViewModel.self) private var appViewModel
   @Environment(ChartViewModel.self) var chartViewModel
+  @Environment(ChartCatalogService.self) private var chartCatalogService
   @Environment(TrackRecordingService.self) private var trackRecordingService
   @Environment(WaypointService.self) private var waypointService
   @Environment(AnchorViewModel.self) private var anchorViewModel
@@ -49,7 +50,7 @@ struct ContentView: View {
       ZStack {
 
         // Conditional display of the map (if the current map source was successfully found)
-        if chartViewModel.currentChartSource != nil {
+        if chartCatalogService.currentChartSource != nil {
           MapLibreView(
             viewModel: chartViewModel,
             compassMargins: compassMargins(for: controlsLayout, safeArea: geo.safeAreaInsets),
@@ -112,7 +113,7 @@ struct ContentView: View {
             marineDashboard
 
             // Stacked under the HUD (not at a fixed offset) so it never overlaps a 2-row HUD.
-            if let highlight = chartViewModel.highlightedOfflineRegion {
+            if let highlight = chartCatalogService.highlightedOfflineRegion {
               OfflineHighlightHUD(
                 region: highlight,
                 onRecenter: {
@@ -120,7 +121,7 @@ struct ContentView: View {
                 },
                 onDismiss: {
                   withAnimation {
-                    chartViewModel.clearOfflineRegionHighlight()
+                    chartCatalogService.clearOfflineRegionHighlight()
                   }
                 }
               )

@@ -22,6 +22,7 @@ struct MapCalloutView: View {
   @Environment(WaypointService.self) private var waypointService
   @Environment(ActiveNavigationService.self) private var activeNavigationService
   @Environment(ActiveRouteService.self) private var activeRouteService
+  @Environment(InstrumentDampingService<ContinuousClock>.self) private var instrumentDampingService
   @Environment(PanelManagerViewModel.self) private var panelManager
   @Environment(AppViewModel.self) private var appViewModel
   @Environment(\.locale) private var locale
@@ -262,7 +263,7 @@ struct MapCalloutView: View {
   @ViewBuilder
   private var standardCalloutSheetContent: some View {
     // 1. Telemetry Section (BTW & RNG)
-    let vesselCoord = chartViewModel.currentCoordinate
+    let vesselCoord = instrumentDampingService.state?.coordinate
     let bearing = calloutViewModel.bearing(from: vesselCoord)
     let distance = calloutViewModel.distance(from: vesselCoord)
     
