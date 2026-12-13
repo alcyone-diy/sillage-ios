@@ -161,6 +161,7 @@ final class DefaultBackgroundMonitoringServiceTests: XCTestCase {
     )
     let firstBackgroundToken = mockPositioning.lastBackgroundToken
     let firstUpdateToken = mockPositioning.lastUpdateToken
+    XCTAssertNotNil(firstToken)
 
     // Drop the old token without calling invalidate(), triggering its async deinit cleanup,
     // and immediately start a new session under the same ownerIdentifier.
