@@ -15,7 +15,7 @@ import MapLibre
 import OSLog
 import UIKit
 
-/// Snapshot of the MapLibre camera captured prior to a forced style reload (e.g. `networkDidReconnect`).
+/// Snapshot of the MapLibre camera captured prior to a forced style reload (e.g. network reconnection).
 struct SavedMapCameraSnapshot: Equatable, Sendable {
   let center: CLLocationCoordinate2D
   let zoomLevel: Double

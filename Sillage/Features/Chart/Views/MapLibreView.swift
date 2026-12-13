@@ -19,6 +19,7 @@ struct MapLibreView: UIViewRepresentable {
   @Environment(TrackRecordingService.self) private var trackRecordingService
   @Environment(RouteService.self) private var routeService
   @Environment(OfflineSelectionViewModel.self) private var offlineSelectionViewModel
+  @Environment(NetworkMonitorService.self) private var networkMonitorService
   var viewModel: ChartViewModel
   /// Leading / bottom margins of the compass. Driven by the SwiftUI overlay so the compass stays centered
   /// above the locate button (which is elevated while an action confirmation card is shown).
@@ -39,6 +40,28 @@ struct MapLibreView: UIViewRepresentable {
     let factor = scale / currentScale
     guard abs(factor - 1) > 0.001 else { return }
     compassView.transform = current.scaledBy(x: factor, y: factor)
+  }
+
+  /// Observes a network connectivity stream and triggers `onReconnect` strictly on `false -> true`
+  /// transitions so MapLibre does not force a style reload on initial launch while already online.
+  @MainActor
+  static func observeReconnects(
+    from networkMonitor: any NetworkMonitorServiceProtocol,
+    onReconnect: @escaping @MainActor () -> Void
+  ) -> Task<Void, Never> {
+    // Subscribe synchronously on `@MainActor` before scheduling the consumer task so a
+    // `false -> true` transition cannot be missed between call time and task start.
+    let stream = networkMonitor.connectionStream()
+    return Task { @MainActor in
+      var previousConnected: Bool?
+      for await isConnected in stream {
+        guard !Task.isCancelled else { break }
+        defer { previousConnected = isConnected }
+        // Ignore the initial `true` snapshot emitted on subscription; only reload after an offline period.
+        guard previousConnected == false, isConnected else { continue }
+        onReconnect()
+      }
+    }
   }
 
   func makeUIView(context: Context) -> MLNMapView {
@@ -351,14 +374,14 @@ struct MapLibreView: UIViewRepresentable {
       }
 
       networkObservationTask?.cancel()
-      networkObservationTask = TaskCancellable(Task { @MainActor [weak self, weak mapView] in
-        for await _ in NotificationCenter.default.notifications(named: .networkDidReconnect) {
-          guard !Task.isCancelled, let self, let mapView else { break }
+      networkObservationTask = TaskCancellable(
+        MapLibreView.observeReconnects(from: parent.networkMonitorService) { [weak self, weak mapView] in
+          guard let self, let mapView else { return }
           Logger.chart.info("Network reconnected, forcing MapLibre complete style reload")
           self.cameraController.captureReloadCameraIfNeeded(from: mapView)
           mapView.reloadStyle(nil)
         }
-      })
+      )
 
       cameraController.startCameraStreamSubscription(for: mapView, viewModel: parent.viewModel)
     }

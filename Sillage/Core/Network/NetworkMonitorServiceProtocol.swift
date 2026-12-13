@@ -10,10 +10,6 @@
 
 import Foundation
 
-extension Notification.Name {
-  nonisolated static let networkDidReconnect = Notification.Name("NetworkDidReconnect")
-}
-
 /// Cross-cutting port reporting network reachability state and connectivity transitions.
 @MainActor
 protocol NetworkMonitorServiceProtocol: AnyObject {

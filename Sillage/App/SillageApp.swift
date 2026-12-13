@@ -75,6 +75,7 @@ struct SillageApp: App {
           .environment(container.messageService)
           .environment(container.geoGarageAuthService)
           .environment(container.secondaryTelemetryViewModel)
+          .environment(container.networkMonitorService)
           .defaultAppStorage(container.userDefaults)
       }
     }

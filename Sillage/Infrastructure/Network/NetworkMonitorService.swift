@@ -36,10 +36,6 @@ final class NetworkMonitorService: NetworkMonitorServiceProtocol, @unchecked Sen
           for continuation in self.continuations.values {
             continuation.yield(connected)
           }
-          
-          if connected {
-            NotificationCenter.default.post(name: .networkDidReconnect, object: nil)
-          }
         }
       }
     }
