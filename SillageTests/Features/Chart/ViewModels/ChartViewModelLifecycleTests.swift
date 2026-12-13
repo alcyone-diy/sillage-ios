@@ -201,13 +201,15 @@ final class ChartViewModelLifecycleTests: XCTestCase {
       onCancel: {},
       onConfirm: { confirmed = $0 }
     )
-    XCTAssertTrue(fixture.chartVM.isActionConfirmationCardActive)
+    XCTAssertEqual(fixture.chartVM.interactionState, .pickingPosition(snapsToWaypoints: false))
+    XCTAssertTrue(fixture.chartVM.interactionState.isActionConfirmationCardActive)
     XCTAssertEqual(fixture.chartVM.waypointAdjustmentSession?.initialCoordinate?.latitude, exact.latitude)
 
     fixture.chartVM.confirmWaypointPositionAdjustment(to: exact)
     XCTAssertEqual(confirmed?.latitude, exact.latitude)
     XCTAssertEqual(confirmed?.longitude, exact.longitude)
-    XCTAssertFalse(fixture.chartVM.isActionConfirmationCardActive)
+    XCTAssertEqual(fixture.chartVM.interactionState, .browsing)
+    XCTAssertFalse(fixture.chartVM.interactionState.isActionConfirmationCardActive)
   }
 
   func testEditPreviewDrivesChartAndClearsWhenEditorIsDismissed() async throws {
@@ -272,13 +274,14 @@ final class ChartViewModelLifecycleTests: XCTestCase {
     try await waitFor { fixture.chartVM.anchorVisualState?.radius == initialRadius }
     XCTAssertEqual(fixture.chartVM.anchorVisualState?.status, .setup)
     XCTAssertEqual(fixture.chartVM.anchorVisualState?.pointCoordinate.latitude, vesselCoord.latitude)
-    XCTAssertFalse(fixture.chartVM.isActionConfirmationCardActive)
+    XCTAssertEqual(fixture.chartVM.interactionState, .browsing)
+    XCTAssertFalse(fixture.chartVM.interactionState.isActionConfirmationCardActive)
 
     // 2. Updating radius & enabling drop preparation updates visual state AND invalidates @Observable tracking
     @MainActor final class ObservationFlag { var triggered = false }
     let activateFlag = ObservationFlag()
     withObservationTracking {
-      _ = fixture.chartVM.isActionConfirmationCardActive
+      _ = fixture.chartVM.interactionState
     } onChange: {
       Task { @MainActor in
         activateFlag.triggered = true
@@ -296,13 +299,13 @@ final class ChartViewModelLifecycleTests: XCTestCase {
     try await waitFor {
       fixture.chartVM.anchorVisualState?.radius == updatedRadius && activateFlag.triggered
     }
-    XCTAssertTrue(fixture.chartVM.isPreparingDropAnchor)
-    XCTAssertTrue(fixture.chartVM.isActionConfirmationCardActive)
+    XCTAssertEqual(fixture.chartVM.interactionState, .preparingDropAnchor)
+    XCTAssertTrue(fixture.chartVM.interactionState.isActionConfirmationCardActive)
 
     // 3. Clearing the preview removes setup visuals, deactivates the confirmation card, and invalidates @Observable tracking
     let clearFlag = ObservationFlag()
     withObservationTracking {
-      _ = fixture.chartVM.isActionConfirmationCardActive
+      _ = fixture.chartVM.interactionState
     } onChange: {
       Task { @MainActor in
         clearFlag.triggered = true
@@ -313,7 +316,7 @@ final class ChartViewModelLifecycleTests: XCTestCase {
     try await waitFor {
       fixture.chartVM.anchorVisualState == nil && clearFlag.triggered
     }
-    XCTAssertFalse(fixture.chartVM.isPreparingDropAnchor)
-    XCTAssertFalse(fixture.chartVM.isActionConfirmationCardActive)
+    XCTAssertEqual(fixture.chartVM.interactionState, .browsing)
+    XCTAssertFalse(fixture.chartVM.interactionState.isActionConfirmationCardActive)
   }
 }

@@ -34,41 +34,37 @@ final class ChartViewModel {
   var trackingMode: ChartTrackingMode = .free
   var currentVisibleBounds: GeographicBoundingBox?
 
-  // MARK: - Action Card State
+  // MARK: - HUD & Interaction State
 
-  private var _isActionConfirmationCardActiveOverride: Bool = false
-
-  /// Indicates whether a `MarineActionConfirmationCard` is actively presented on screen.
-  /// Dynamically derived from underlying feature overlay states to eliminate `.onAppear` / `.onDisappear` side-effects.
   /// Bottom edge of the telemetry HUD in screen coordinates, measured by `MainView`. Camera framings use it
   /// so framed content stays clear of the HUD whatever its height (1 or 2 rows). `nil` until measured.
   var hudBottomEdge: CGFloat?
 
   /// Mirrors `anchorService.setupPreview` inside `@Observable` tracking so SwiftUI views
-  /// reading `isActionConfirmationCardActive` invalidate when the preview changes, without tracking 1 Hz GPS fixes.
+  /// reading `interactionState` invalidate when the preview changes, without tracking 1 Hz GPS fixes.
   private var observedAnchorSetupPreview: AnchorSetupPreview?
 
-  var isAdjustingAnchor: Bool {
-    _ = observedAnchorSetupPreview
-    return anchorService.setupPreview?.isAdjustingAnchor == true
+  /// Active chart interaction mode derived from chart-owned sessions and anchor setup preview
+  /// (excluding offline selection, which is supplied by callers that observe `OfflineSelectionViewModel`).
+  var interactionState: ChartInteractionState {
+    interactionState(isOfflineSelectionActive: false)
   }
 
-  var isPreparingDropAnchor: Bool {
+  /// Resolves the complete chart interaction mode, folding in `OfflineSelectionViewModel.isSelectionModeActive`
+  /// without SwiftUI `.onAppear` / `.onDisappear` side-effects or ViewModel-to-ViewModel coupling.
+  func interactionState(isOfflineSelectionActive: Bool) -> ChartInteractionState {
     _ = observedAnchorSetupPreview
-    return anchorService.setupPreview?.isPreparingDropAnchor == true
-  }
-
-  var isActionConfirmationCardActive: Bool {
-    get {
-      return isAdjustingAnchor ||
-             isPreparingDropAnchor ||
-             waypointAdjustmentSession != nil ||
-             routeBuilderViewModel.isActive ||
-             _isActionConfirmationCardActiveOverride
-    }
-    set {
-      _isActionConfirmationCardActiveOverride = newValue
-    }
+    let preview = anchorService.setupPreview
+    return ChartInteractionState.resolve(
+      isAdjustingAnchor: preview?.isAdjustingAnchor == true,
+      isPreparingDropAnchor: preview?.isPreparingDropAnchor == true,
+      isPickingPosition: waypointAdjustmentSession != nil,
+      positionPickerSnapsToWaypoints: waypointAdjustmentSession?.snapsToWaypoints == true,
+      isBuildingRoute: routeBuilderViewModel.isActive,
+      isOfflineSelectionActive: isOfflineSelectionActive,
+      isMeasuring: measureToolViewModel.isActive,
+      isCalloutVisible: calloutViewModel.isCalloutVisible
+    )
   }
 
   // MARK: - Chart Camera State
@@ -108,17 +104,14 @@ final class ChartViewModel {
 
   /// Waypoint the screen-centered crosshair is attached to while a route point is being placed. Set by the map layer
   /// (`MagneticPlacementController`) from the same snap engine as the callout and the measure tool.
+  /// Kept as its own `@Observable` property (outside `interactionState`) so 120 Hz snap changes only invalidate
+  /// isolated HUD subviews and never re-evaluate `MainView.body`.
   var magneticAimWaypointID: String?
-
-  /// Whether a crosshair that places route points is on screen: route creation, or a point insertion.
-  var isMagneticPlacementActive: Bool {
-    routeBuilderViewModel.isActive || waypointAdjustmentSession?.snapsToWaypoints == true
-  }
 
   /// The attached waypoint as a domain entity. Always `nil` outside a placement session, whatever the identifier still
   /// holds: a position adjustment (a waypoint being moved, the anchor) must never see a leftover attachment.
   var magneticAimWaypoint: Waypoint? {
-    guard isMagneticPlacementActive, let magneticAimWaypointID else { return nil }
+    guard interactionState.isMagneticPlacementActive, let magneticAimWaypointID else { return nil }
     return waypoint(id: magneticAimWaypointID)
   }
 
@@ -151,42 +144,7 @@ final class ChartViewModel {
   @ObservationIgnored private var lastPositionedDraftCoordinate: CLLocationCoordinate2D?
   
   // MARK: - Waypoint Position Adjustment State
-  /// Generic on-chart position picking session (crosshair + confirmation card). It started with waypoint position
-  /// adjustment and is also used to place a route point, hence the configurable `title`.
-  public struct WaypointPositionAdjustmentSession {
-    /// What happens when the crosshair is confirmed. The case also says what the crosshair does while aiming.
-    public enum Confirmation {
-      /// A plain position (a waypoint being moved, the anchor): the crosshair never snaps to other waypoints.
-      case position(@MainActor (CLLocationCoordinate2D) -> Void)
-      /// A route point: the crosshair is pulled onto nearby waypoints, and the waypoint it is attached to (if any) is
-      /// handed over with the exact position, so the point can be linked to it.
-      case routePoint(@MainActor (CLLocationCoordinate2D, Waypoint?) -> Void)
-    }
-
-    public let initialCoordinate: CLLocationCoordinate2D?
-    public let title: LocalizedStringKey
-    public let onCancel: @MainActor () -> Void
-    public let confirmation: Confirmation
-
-    public var snapsToWaypoints: Bool {
-      if case .routePoint = confirmation { return true }
-      return false
-    }
-
-    public init(
-      initialCoordinate: CLLocationCoordinate2D?,
-      title: LocalizedStringKey = "Drag map to adjust waypoint position",
-      onCancel: @MainActor @escaping () -> Void,
-      confirmation: Confirmation
-    ) {
-      self.initialCoordinate = initialCoordinate
-      self.title = title
-      self.onCancel = onCancel
-      self.confirmation = confirmation
-    }
-  }
-
-  public var waypointAdjustmentSession: WaypointPositionAdjustmentSession?
+  public private(set) var waypointAdjustmentSession: WaypointPositionAdjustmentSession?
   
   /// TaskCancellable wrappers ensure that async tasks are automatically cancelled
   /// when the ViewModel is deallocated, adhering to Swift 6 strict concurrency rules
@@ -768,10 +726,11 @@ final class ChartViewModel {
 
     /// Technical Design Choice: Camera Lock Suspension
     /// Auto-centering on incoming GPS updates is suspended in two cases:
-    /// 1. While manual anchor position adjustment is active, to avoid pulling the camera while aiming with the crosshair.
+    /// 1. While a fixed screen-centered crosshair mode is active (`interactionState.suspendsCameraAutoFollow`),
+    ///    to avoid pulling the camera while aiming with the crosshair.
     /// 2. While the user is actively touching/panning the map (`isMapMoving`), preventing GPS fixes from fighting
     ///    the user's touch within the tolerance margin. Once the gesture finishes, centering resumes deterministically.
-    if trackingMode != .free, !isMapMoving, !isAdjustingAnchor, waypointAdjustmentSession == nil, let coordinate = state.coordinate {
+    if trackingMode != .free, !isMapMoving, !interactionState.suspendsCameraAutoFollow, let coordinate = state.coordinate {
       let heading = (trackingMode == .courseUp) ? state.smoothedCOG : nil
       let event = CameraMoveEvent.center(coordinate: coordinate, zoom: nil, heading: heading)
       emitCameraMove(event)

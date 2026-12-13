@@ -552,23 +552,23 @@ final class ChartViewModelTests: XCTestCase {
 
   func testMagneticPlacementIsOnlyActiveWhilePlacingARoutePoint() {
     let viewModel = makeChartViewModel()
-    XCTAssertFalse(viewModel.isMagneticPlacementActive)
+    XCTAssertFalse(viewModel.interactionState.isMagneticPlacementActive)
 
     viewModel.startRoutePointPlacement(initialCoordinate: nil, title: "Place", onCancel: {}, onConfirm: { _, _ in })
-    XCTAssertTrue(viewModel.isMagneticPlacementActive)
+    XCTAssertTrue(viewModel.interactionState.isMagneticPlacementActive)
     viewModel.cancelWaypointPositionAdjustment()
-    XCTAssertFalse(viewModel.isMagneticPlacementActive)
+    XCTAssertFalse(viewModel.interactionState.isMagneticPlacementActive)
 
     // Moving a waypoint or the anchor must never be pulled onto another waypoint.
     viewModel.startWaypointPositionAdjustment(initialCoordinate: nil, onCancel: {}, onConfirm: { _ in })
-    XCTAssertFalse(viewModel.isMagneticPlacementActive)
+    XCTAssertFalse(viewModel.interactionState.isMagneticPlacementActive)
   }
 
   func testNoAttachedWaypointIsExposedOutsideAPlacementSession() {
     let viewModel = makeChartViewModel()
     // A leftover identifier (the previous placement ended while attached) must never reach a position adjustment.
     viewModel.magneticAimWaypointID = "leftover"
-    XCTAssertFalse(viewModel.isMagneticPlacementActive)
+    XCTAssertFalse(viewModel.interactionState.isMagneticPlacementActive)
     XCTAssertNil(viewModel.magneticAimWaypoint)
 
     viewModel.startWaypointPositionAdjustment(initialCoordinate: nil, onCancel: {}, onConfirm: { _ in })
@@ -781,19 +781,31 @@ final class ChartViewModelTests: XCTestCase {
       anchorService: anchorService
     )
 
-    XCTAssertFalse(viewModel.isActionConfirmationCardActive)
+    XCTAssertEqual(viewModel.interactionState, .browsing)
+    XCTAssertFalse(viewModel.interactionState.isActionConfirmationCardActive)
     
     // 1. Activated via manual anchor position adjustment
     anchorViewModel.startAdjustingAnchor()
-    XCTAssertTrue(viewModel.isActionConfirmationCardActive)
+    XCTAssertEqual(viewModel.interactionState, .adjustingAnchor)
+    XCTAssertTrue(viewModel.interactionState.isActionConfirmationCardActive)
     anchorViewModel.cancelAdjustAnchor()
-    XCTAssertFalse(viewModel.isActionConfirmationCardActive)
+    XCTAssertEqual(viewModel.interactionState, .browsing)
+    XCTAssertFalse(viewModel.interactionState.isActionConfirmationCardActive)
 
     // 2. Activated via drop anchor preparation mode
     anchorViewModel.startPreparingDropAnchor()
-    XCTAssertTrue(viewModel.isActionConfirmationCardActive)
+    XCTAssertEqual(viewModel.interactionState, .preparingDropAnchor)
+    XCTAssertTrue(viewModel.interactionState.isActionConfirmationCardActive)
     anchorViewModel.cancelPreparingDropAnchor()
-    XCTAssertFalse(viewModel.isActionConfirmationCardActive)
+    XCTAssertEqual(viewModel.interactionState, .browsing)
+    XCTAssertFalse(viewModel.interactionState.isActionConfirmationCardActive)
+
+    // 3. Derived directly from offline selection mode without view lifecycle side-effects
+    let offlineState = viewModel.interactionState(isOfflineSelectionActive: true)
+    XCTAssertEqual(offlineState, .selectingOfflineRegion)
+    XCTAssertTrue(offlineState.isActionConfirmationCardActive)
+    XCTAssertNil(offlineState.activeCrosshair)
+    XCTAssertFalse(offlineState.suspendsCameraAutoFollow)
   }
 
   func testCenterOnUserLocation_PreservesZoom() async {

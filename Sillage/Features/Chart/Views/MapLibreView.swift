@@ -29,6 +29,12 @@ struct MapLibreView: UIViewRepresentable {
   /// so the margins above (computed for the 40 pt layout box) keep the compass centered.
   var compassScale: CGFloat
 
+  var interactionState: ChartInteractionState {
+    viewModel.interactionState(
+      isOfflineSelectionActive: offlineSelectionViewModel.isSelectionModeActive
+    )
+  }
+
   /// Scales the compass to `scale` while preserving the rotation MapLibre applies to it.
   /// MapLibre rewrites the compass `transform` (pure rotation) on every camera change, so this must be re-applied
   /// after each of them; it is idempotent (the current scale is measured from the matrix, never accumulated).
@@ -73,33 +79,10 @@ struct MapLibreView: UIViewRepresentable {
     // to the active nautical crosshair so zooming never drifts the aimed point off the reticle.
     mapView.customGestureAnchorProvider = { [weak coordinator, weak mapView] gesture in
       guard let coordinator, let mapView else { return nil }
-      let viewModel = coordinator.parent.viewModel
-      let calloutVM = viewModel.calloutViewModel
-      let measureVM = viewModel.measureToolViewModel
-
-      let isPositionPickerCrosshairDisplayed =
-        viewModel.isAdjustingAnchor ||
-        viewModel.isPreparingDropAnchor ||
-        viewModel.waypointAdjustmentSession != nil ||
-        viewModel.routeBuilderViewModel.isActive
-
-      let isCalloutCrosshairDisplayed =
-        calloutVM.isCalloutVisible &&
-        !measureVM.isActive
-
-      let crosshairYFraction: CGFloat?
-      if isPositionPickerCrosshairDisplayed {
-        crosshairYFraction = AppConstants.Map.positionPickerCrosshairYFraction
-      } else if isCalloutCrosshairDisplayed {
-        crosshairYFraction = AppConstants.Map.aimingCrosshairYFraction
-      } else {
-        crosshairYFraction = nil
-      }
-
       return MarineMapView.zoomAnchorPoint(
         for: gesture,
         in: mapView.bounds,
-        crosshairYFraction: crosshairYFraction
+        crosshairYFraction: coordinator.parent.interactionState.activeCrosshair?.yFraction
       )
     }
 
@@ -402,8 +385,8 @@ struct MapLibreView: UIViewRepresentable {
       )
     }
 
-    /// Reads `isMagneticPlacementActive` through `updateUIView`, so SwiftUI calls it again when a placement session
-    /// starts or ends.
+    /// Reads `interactionState.isMagneticPlacementActive` through `updateUIView`, so SwiftUI calls it again when a
+    /// placement session starts or ends.
     func syncMagneticPlacementSession(in mapView: MLNMapView) {
       magneticPlacementController.syncSession(
         in: mapView,
@@ -536,7 +519,7 @@ struct MapLibreView: UIViewRepresentable {
       /// Technical Design Choice: Disable contextual gesture during active action confirmation cards
       /// Prevents long-press waypoint popover creation whenever a MarineActionConfirmationCard is active
       /// (e.g. anchor repositioning or offline area selection).
-      guard !parent.viewModel.isActionConfirmationCardActive,
+      guard !parent.interactionState.isActionConfirmationCardActive,
             let mapView = sender.view as? MLNMapView else {
         return
       }

@@ -462,7 +462,8 @@ final class WaypointTests: XCTestCase {
     )
     
     XCTAssertNotNil(chartVM.waypointAdjustmentSession)
-    XCTAssertTrue(chartVM.isActionConfirmationCardActive)
+    XCTAssertEqual(chartVM.interactionState, .pickingPosition(snapsToWaypoints: false))
+    XCTAssertTrue(chartVM.interactionState.isActionConfirmationCardActive)
     XCTAssertTrue(appVM.activeWaypointDetailViewModel === vm)
     XCTAssertEqual(chartVM.trackingMode, .free)
     
@@ -473,7 +474,8 @@ final class WaypointTests: XCTestCase {
     XCTAssertEqual(confirmedCoordinate?.latitude, 47.50)
     XCTAssertEqual(confirmedCoordinate?.longitude, -2.75)
     XCTAssertNil(chartVM.waypointAdjustmentSession)
-    XCTAssertFalse(chartVM.isActionConfirmationCardActive)
+    XCTAssertEqual(chartVM.interactionState, .browsing)
+    XCTAssertFalse(chartVM.interactionState.isActionConfirmationCardActive)
     XCTAssertFalse(didCancel)
     // activeWaypointDetailViewModel is retained for the returning presentation
     XCTAssertTrue(appVM.activeWaypointDetailViewModel === vm)
@@ -492,13 +494,13 @@ final class WaypointTests: XCTestCase {
       onConfirm: { confirmedCoordinate = $0 }
     )
     XCTAssertNotNil(chartVM.waypointAdjustmentSession)
-    XCTAssertTrue(chartVM.isActionConfirmationCardActive)
+    XCTAssertTrue(chartVM.interactionState.isActionConfirmationCardActive)
     
     chartVM.cancelWaypointPositionAdjustment()
     XCTAssertTrue(didCancel)
     XCTAssertNil(confirmedCoordinate)
     XCTAssertNil(chartVM.waypointAdjustmentSession)
-    XCTAssertFalse(chartVM.isActionConfirmationCardActive)
+    XCTAssertFalse(chartVM.interactionState.isActionConfirmationCardActive)
     XCTAssertTrue(appVM.activeWaypointDetailViewModel === vm)
   }
 

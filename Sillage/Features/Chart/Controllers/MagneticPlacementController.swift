@@ -49,7 +49,7 @@ final class MagneticPlacementController {
     theme: MarineTheme,
     snapCandidatesProvider: @escaping @MainActor (MLNMapView) -> [WaypointSnapCandidate]
   ) {
-    let isActive = viewModel.isMagneticPlacementActive
+    let isActive = viewModel.interactionState.isMagneticPlacementActive
     guard isActive != wasPlacementActive else { return }
     wasPlacementActive = isActive
     guard isActive else { return }
@@ -145,7 +145,7 @@ final class MagneticPlacementController {
     acquires: Bool,
     snapCandidatesProvider: (MLNMapView) -> [WaypointSnapCandidate]
   ) -> (snap: WaypointSnapResult, reticlePoint: CGPoint)? {
-    guard viewModel.isMagneticPlacementActive, mapView.bounds.width > 0, mapView.bounds.height > 0 else {
+    guard viewModel.interactionState.isMagneticPlacementActive, mapView.bounds.width > 0, mapView.bounds.height > 0 else {
       if viewModel.magneticAimWaypointID != nil {
         viewModel.magneticAimWaypointID = nil
       }

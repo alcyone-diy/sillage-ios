@@ -15,7 +15,6 @@ import SwiftUI
 /// enabling free map panning and zooming without altering selection limits.
 struct OfflineSelectionHUD: View {
   @Environment(OfflineSelectionViewModel.self) private var viewModel: OfflineSelectionViewModel?
-  @Environment(ChartViewModel.self) private var chartViewModel: ChartViewModel?
   @Environment(PanelManagerViewModel.self) private var panelManagerViewModel: PanelManagerViewModel?
   @Environment(\.marineTheme) private var marineTheme
 
@@ -86,12 +85,6 @@ struct OfflineSelectionHUD: View {
       }
       .padding(.horizontal, MarineTheme.Spacing.medium)
       .padding(.bottom, MarineTheme.Spacing.overlayCardBottom)
-      .onAppear {
-        chartViewModel?.isActionConfirmationCardActive = true
-      }
-      .onDisappear {
-        chartViewModel?.isActionConfirmationCardActive = false
-      }
     }
   }
 }

@@ -25,6 +25,7 @@ struct ContentView: View {
   @Environment(ActiveTrackViewModel.self) private var activeTrackViewModel
   @Environment(ActiveRouteService.self) private var activeRouteService
   @Environment(ActiveRouteAlertViewModel.self) private var activeRouteAlerts
+  @Environment(OfflineSelectionViewModel.self) private var offlineSelectionViewModel
   @Environment(\.marineTheme) private var marineTheme
   @Environment(AppEnvironment.self) private var appEnvironment
 
@@ -36,6 +37,12 @@ struct ContentView: View {
   @State private var spotlightMetric: TelemetryMetric? = nil
   // Same diameter as the FAB buttons (shared with `MarineFABStyle`), needed to line the native compass up with them.
   @MarineFABDiameter private var fabSide: CGFloat
+
+  private var interactionState: ChartInteractionState {
+    chartViewModel.interactionState(
+      isOfflineSelectionActive: offlineSelectionViewModel.isSelectionModeActive
+    )
+  }
 
   var body: some View {
     GeometryReader { geo in
@@ -79,7 +86,7 @@ struct ContentView: View {
             spotlightMetric = nil
           }
         }
-        .onChange(of: chartViewModel.isActionConfirmationCardActive) { _, isActive in
+        .onChange(of: interactionState.isActionConfirmationCardActive) { _, isActive in
           if isActive {
             spotlightMetric = nil
           }
@@ -90,25 +97,28 @@ struct ContentView: View {
           }
         }
 
-        OfflineSelectionHUD()
-
-        if anchorViewModel.isAdjustingAnchor {
+        switch interactionState {
+        case .selectingOfflineRegion:
+          OfflineSelectionHUD()
+        case .adjustingAnchor:
           AnchorAdjustHUD()
             .transition(.opacity)
-        } else if anchorViewModel.isPreparingDropAnchor {
+        case .preparingDropAnchor:
           AnchorDropHUD()
             .transition(.opacity)
-        } else if chartViewModel.waypointAdjustmentSession != nil {
+        case .pickingPosition:
           WaypointAdjustHUD()
             .transition(.opacity)
-        } else if chartViewModel.routeBuilderViewModel.isActive {
+        case .buildingRoute:
           RouteBuilderHUD()
             .transition(.opacity)
+        case .browsing, .callout, .measuring:
+          EmptyView()
         }
 
         // UI Overlay (Focus Mode during Action Confirmation Cards: Top Dashboard & Command Panel Button hidden; Location Button remains visible elevated above the card)
         VStack {
-          if !chartViewModel.isActionConfirmationCardActive {
+          if !interactionState.isActionConfirmationCardActive {
             // Top Marine Dashboard
             marineDashboard
 
@@ -161,12 +171,12 @@ struct ContentView: View {
                 locationButton
                   .padding()
                   .padding(.bottom, locationButtonBottomPadding)
-                  .animation(.easeInOut(duration: 0.25), value: chartViewModel.isActionConfirmationCardActive)
+                  .animation(.easeInOut(duration: 0.25), value: interactionState.isActionConfirmationCardActive)
               }
 
               Spacer()
 
-              if !chartViewModel.isActionConfirmationCardActive {
+              if !interactionState.isActionConfirmationCardActive {
                 let resolvedRoute = activeRouteService.resolved
                 VStack(spacing: MarineTheme.Spacing.extraLarge) {
                   if checklistOverlayViewModel.hasActiveChecklists {
@@ -530,7 +540,7 @@ struct ContentView: View {
 
   /// Dynamically computes the bottom padding for the Location FAB to maintain exact theme spacing above active confirmation cards.
   private var locationButtonBottomPadding: CGFloat {
-    if chartViewModel.isActionConfirmationCardActive && panelManagerViewModel.actionConfirmationCardHeight > 0 {
+    if interactionState.isActionConfirmationCardActive && panelManagerViewModel.actionConfirmationCardHeight > 0 {
       return panelManagerViewModel.actionConfirmationCardHeight + panelManagerViewModel.actionConfirmationCardBottomPadding
     } else {
       return MarineTheme.Spacing.fabBottomDefault
@@ -592,7 +602,7 @@ struct ContentView: View {
   /// Controls currently on screen. An action card leaves only the ones that drive the map (focus mode).
   private var visibleControls: Set<MapControl> {
     var controls: Set<MapControl> = [.location, .compass]
-    guard !chartViewModel.isActionConfirmationCardActive else { return controls }
+    guard !interactionState.isActionConfirmationCardActive else { return controls }
     controls.insert(.command)
     if activeRouteService.resolved != nil { controls.insert(.route) }
     if checklistOverlayViewModel.hasActiveChecklists { controls.insert(.checklist) }
@@ -602,7 +612,7 @@ struct ContentView: View {
   private func mapControlsLayout(safeArea: EdgeInsets) -> MapControlsLayout? {
     guard let screenRegions else { return nil }
     let cardHeight = panelManagerViewModel.actionConfirmationCardHeight
-    let isCardShown = chartViewModel.isActionConfirmationCardActive && cardHeight > 0
+    let isCardShown = interactionState.isActionConfirmationCardActive && cardHeight > 0
     return MapControlsLayout(
       screen: MapControlsLayout.Screen(
         size: screenRegions.size,
