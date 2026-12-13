@@ -2,7 +2,14 @@
   "sourceLanguage" : "en",
   "strings" : {
     "" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ""
+          }
+        }
+      }
     },
     "%@ (D-%lld)" : {
       "localizations" : {
@@ -11,62 +18,187 @@
             "state" : "new",
             "value" : "%1$@ (D-%2$lld)"
           }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ (J-%2$lld)"
+          }
         }
       }
     },
     "%@ (MIT License)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (Licence MIT)"
+          }
+        }
+      }
     },
     "%@ copy" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (copie)"
+          }
+        }
+      }
     },
     "%@ needs 'Motion & Fitness' access to read your device's internal altimeter, enabling the weather alarm feature." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a besoin d'accéder à « Mouvements et forme » pour lire l'altimètre interne de votre appareil et activer l'alarme météo."
+          }
+        }
+      }
     },
     "%@ needs location access to accurately log your voyage and compute statistics." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a besoin d'accéder à votre position pour enregistrer précisément votre navigation et calculer les statistiques."
+          }
+        }
+      }
     },
     "%@ reached" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ atteint"
+          }
+        }
+      }
     },
     "%@ requires access to your GPS to display your vessel's position on the chart." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a besoin d'accéder à votre GPS pour afficher la position de votre navire sur la carte."
+          }
+        }
+      }
     },
     "%@ requires location access to monitor your anchor." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a besoin d'accéder à votre position pour surveiller votre mouillage."
+          }
+        }
+      }
     },
     "%@ requires location access to record your track." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a besoin d'accéder à votre position pour enregistrer votre trace."
+          }
+        }
+      }
     },
     "%@ requires location access to show you on the map." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a besoin d'accéder à votre position pour vous afficher sur la carte."
+          }
+        }
+      }
     },
     "%@ requires motion and fitness access to read the barometer." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a besoin d'accéder à « Mouvements et forme » pour lire le baromètre."
+          }
+        }
+      }
     },
     "%@ requires notification access to warn you of a dragging anchor." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a besoin de l'autorisation d'envoyer des notifications pour vous alerter en cas de chasse au mouillage."
+          }
+        }
+      }
     },
     "%@ requires notification access to warn you of severe weather changes." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a besoin de l'autorisation d'envoyer des notifications pour vous alerter en cas de dégradation météo."
+          }
+        }
+      }
     },
     "%@ requires permission to send notifications to alert you if your vessel drags its anchor." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a besoin de l'autorisation d'envoyer des notifications pour vous alerter si votre navire chasse sur son ancre."
+          }
+        }
+      }
     },
     "%@ requires permission to send notifications to warn you of severe weather changes." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a besoin de l'autorisation d'envoyer des notifications pour vous alerter en cas de dégradation météo."
+          }
+        }
+      }
     },
     "%@/3h" : {
-      "comment" : "Format for 3-hour barometric trend suffix"
+      "comment" : "Format for 3-hour barometric trend suffix",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@/3 h"
+          }
+        }
+      }
     },
     "%lld" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld"
+          }
+        }
+      }
     },
     "%lld → %lld" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
+            "value" : "%1$lld → %2$lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
             "value" : "%1$lld → %2$lld"
           }
         }
@@ -79,17 +211,90 @@
             "state" : "new",
             "value" : "%1$lld of %2$lld checked"
           }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld sur %2$lld %#@checked@"
+          },
+          "substitutions" : {
+            "checked" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "cochée"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "cochées"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
     "%lld offline charts" : {
-
+      "localizations" : {
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld carte hors ligne"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld cartes hors ligne"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld point · add at least one more" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld point · ajoutez-en au moins un autre"
+          }
+        }
+      }
     },
     "%lld points" : {
-
+      "localizations" : {
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld point"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld points"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld points · %@" : {
       "localizations" : {
@@ -98,14 +303,46 @@
             "state" : "new",
             "value" : "%1$lld points · %2$@"
           }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld points · %2$@"
+          }
         }
       }
     },
     "%lld steps" : {
-
+      "localizations" : {
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld étape"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld étapes"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld."
+          }
+        }
+      }
     },
     "%lld. %@" : {
       "localizations" : {
@@ -114,239 +351,796 @@
             "state" : "new",
             "value" : "%1$lld. %2$@"
           }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld. %2$@"
+          }
         }
       }
     },
     "%lld%%" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld %%"
+          }
+        }
+      }
     },
     "%lldm out of zone" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld m hors de la zone"
+          }
+        }
+      }
     },
     "^[%lld checklist](inflect: true)" : {
-
+      "localizations" : {
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld checklist"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld checklists"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "⚓️ DRAGGING ANCHOR!" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⚓️ CHASSE AU MOUILLAGE !"
+          }
+        }
+      }
     },
     "⚓️ DRAGGING ANCHOR! (Debug)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⚓️ CHASSE AU MOUILLAGE ! (Debug)"
+          }
+        }
+      }
     },
     "⚠️ Anchor Alarm: GPS Degraded" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⚠️ Alarme de mouillage : GPS dégradé"
+          }
+        }
+      }
     },
     "⚠️ Anchor Alarm: GPS Lost" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⚠️ Alarme de mouillage : GPS perdu"
+          }
+        }
+      }
     },
     "⚠️ Monitoring Suspended" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⚠️ Surveillance suspendue"
+          }
+        }
+      }
     },
     "🔇 Silence" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "🔇 Couper le son"
+          }
+        }
+      }
     },
     "1 hr" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 h"
+          }
+        }
+      }
     },
     "2-min Moving Avg. (800–1100 hPa)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moy. mobile 2 min (800–1100 hPa)"
+          }
+        }
+      }
     },
     "3 hr" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3 h"
+          }
+        }
+      }
     },
     "4 s Vector Avg. (Cut-off 0.5 kt)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moy. vectorielle 4 s (seuil 0,5 nd)"
+          }
+        }
+      }
     },
     "6 hr" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "6 h"
+          }
+        }
+      }
     },
     "10 min" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "10 min"
+          }
+        }
+      }
     },
     "30 min" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "30 min"
+          }
+        }
+      }
     },
     "A rapid pressure drop has been detected. Prepare for worsening conditions." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une chute rapide de pression a été détectée. Préparez-vous à une dégradation des conditions."
+          }
+        }
+      }
     },
     "A route is being sailed. Stop it before starting a Go To." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une route est en cours de navigation. Arrêtez-la avant de lancer « Aller vers »."
+          }
+        }
+      }
     },
     "A route needs at least 2 points." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une route doit comporter au moins 2 points."
+          }
+        }
+      }
     },
     "A route point has an invalid position." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un point de la route possède une position invalide."
+          }
+        }
+      }
     },
     "A storage error occurred. Please try again." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une erreur de stockage est survenue. Veuillez réessayer."
+          }
+        }
+      }
     },
     "About" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À propos"
+          }
+        }
+      }
     },
     "Account Connected" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compte connecté"
+          }
+        }
+      }
     },
     "Accounts & Services" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comptes et services"
+          }
+        }
+      }
     },
     "Acquiring..." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acquisition…"
+          }
+        }
+      }
     },
     "Active" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En cours"
+          }
+        }
+      }
     },
     "Active Track" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trace active"
+          }
+        }
+      }
     },
     "Add Point" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter un point"
+          }
+        }
+      }
     },
     "Add Point at End" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter un point à la fin"
+          }
+        }
+      }
     },
     "Add Step" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter une étape"
+          }
+        }
+      }
     },
     "Adjust Position" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajuster la position"
+          }
+        }
+      }
     },
     "Aim the crosshair, then tap Add Point" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visez avec le réticule, puis touchez Ajouter un point"
+          }
+        }
+      }
     },
     "Alarm Armed" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alarme armée"
+          }
+        }
+      }
     },
     "Alarm Evaluation" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Évaluation de l'alarme"
+          }
+        }
+      }
     },
     "Alert Level" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niveau d'alerte"
+          }
+        }
+      }
     },
     "ALERT SILENCED" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ALERTE COUPÉE"
+          }
+        }
+      }
     },
     "Algorithm" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algorithme"
+          }
+        }
+      }
     },
     "All instruments are active in HUD" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tous les instruments sont actifs dans le HUD"
+          }
+        }
+      }
     },
     "Allow Access" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autoriser l'accès"
+          }
+        }
+      }
     },
     "Allow Location" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autoriser la localisation"
+          }
+        }
+      }
     },
     "Allow Notifications" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autoriser les notifications"
+          }
+        }
+      }
     },
     "An unknown error occurred." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une erreur inconnue est survenue."
+          }
+        }
+      }
     },
     "Anchor Alarm" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alarme de mouillage"
+          }
+        }
+      }
     },
     "Anchor Alerts" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alertes de mouillage"
+          }
+        }
+      }
     },
     "Anchor Dragging" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chasse au mouillage"
+          }
+        }
+      }
     },
     "Anchor Dropped" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ancre mouillée"
+          }
+        }
+      }
     },
     "Anchor dropped with degraded accuracy (±%@)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ancre mouillée avec une précision dégradée (±%@)"
+          }
+        }
+      }
     },
     "Anchor dropped. Position will lock automatically on first GPS fix." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ancre mouillée. La position se verrouillera automatiquement au premier fix GPS."
+          }
+        }
+      }
     },
     "Anchor Setup" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réglage du mouillage"
+          }
+        }
+      }
     },
     "Anchor Watch GPS" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPS veille de mouillage"
+          }
+        }
+      }
     },
     "Anchor:" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ancre :"
+          }
+        }
+      }
     },
     "Anchoring Checklist" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checklist de mouillage"
+          }
+        }
+      }
     },
     "App Information" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Informations sur l'app"
+          }
+        }
+      }
     },
     "Are you sure you want to cancel and delete this in-progress chart download?" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voulez-vous vraiment annuler et supprimer ce téléchargement de carte en cours ?"
+          }
+        }
+      }
     },
     "Are you sure you want to delete \"%@\"? This action cannot be undone." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voulez-vous vraiment supprimer « %@ » ? Cette action est irréversible."
+          }
+        }
+      }
     },
     "Are you sure you want to delete this downloaded chart package? This action cannot be undone." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voulez-vous vraiment supprimer ce pack de cartes téléchargé ? Cette action est irréversible."
+          }
+        }
+      }
     },
     "Are you sure you want to delete this log entry for \"%@\"? This action cannot be undone." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voulez-vous vraiment supprimer cette entrée de journal pour « %@ » ? Cette action est irréversible."
+          }
+        }
+      }
     },
     "Are you sure you want to delete this offline chart package? This action cannot be undone." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voulez-vous vraiment supprimer ce pack de cartes hors ligne ? Cette action est irréversible."
+          }
+        }
+      }
     },
     "Are you sure you want to delete this route? This action cannot be undone." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voulez-vous vraiment supprimer cette route ? Cette action est irréversible."
+          }
+        }
+      }
     },
     "Are you sure you want to delete this track? This action cannot be undone." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voulez-vous vraiment supprimer cette trace ? Cette action est irréversible."
+          }
+        }
+      }
     },
     "Are you sure you want to delete this waypoint? This action cannot be undone." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voulez-vous vraiment supprimer ce waypoint ? Cette action est irréversible."
+          }
+        }
+      }
     },
     "Are you sure you want to log out of your GeoGarage account?" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voulez-vous vraiment vous déconnecter de votre compte GeoGarage ?"
+          }
+        }
+      }
     },
     "Are you sure you want to permanently delete this category?" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voulez-vous vraiment supprimer définitivement cette catégorie ?"
+          }
+        }
+      }
     },
     "Are you sure you want to permanently delete this custom checklist?" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voulez-vous vraiment supprimer définitivement cette checklist personnalisée ?"
+          }
+        }
+      }
     },
     "Are you sure you want to stop recording this track?" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voulez-vous vraiment arrêter l'enregistrement de cette trace ?"
+          }
+        }
+      }
     },
     "Arm Alarm" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Armer l'alarme"
+          }
+        }
+      }
     },
     "Associated Checklists" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checklists associées"
+          }
+        }
+      }
     },
     "Attach chain snubber to take load off the windlass gypsy." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installer la main de fer pour soulager le barbotin du guindeau."
+          }
+        }
+      }
     },
     "Authentication Error" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erreur d'authentification"
+          }
+        }
+      }
     },
     "Authentication failed. Please check your network connection or credentials." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de l'authentification. Veuillez vérifier votre connexion réseau ou vos identifiants."
+          }
+        }
+      }
     },
     "Authentication required. Please check your credentials or log in again." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Authentification requise. Veuillez vérifier vos identifiants ou vous reconnecter."
+          }
+        }
+      }
     },
     "Available Instruments" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instruments disponibles"
+          }
+        }
+      }
     },
     "Average Speed" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vitesse moyenne"
+          }
+        }
+      }
     },
     "Baro Alarm" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alarme baro"
+          }
+        }
+      }
     },
     "Barometer Access" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accès au baromètre"
+          }
+        }
+      }
     },
     "Barometer Alarm" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alarme barométrique"
+          }
+        }
+      }
     },
     "Barometry" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Barométrie"
+          }
+        }
+      }
     },
     "Base OSM tile unavailable at (%lld,%lld,%lld), status: %lld" : {
       "localizations" : {
@@ -355,530 +1149,1756 @@
             "state" : "new",
             "value" : "Base OSM tile unavailable at (%1$lld,%2$lld,%3$lld), status: %4$lld"
           }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tuile OSM de base indisponible en (%1$lld,%2$lld,%3$lld), statut : %4$lld"
+          }
         }
       }
     },
     "BATTERY" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BATTERIE"
+          }
+        }
+      }
     },
     "Bearings & COG" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Relèvements et COG"
+          }
+        }
+      }
     },
     "Begin Williamson Turn or Quick-Stop maneuver back to casualty." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Engager une manœuvre de Boutakoff ou d'arrêt rapide vers la personne à la mer."
+          }
+        }
+      }
     },
     "BRG" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BRG"
+          }
+        }
+      }
     },
     "Broadcast Distress Call" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Émettre l'appel de détresse"
+          }
+        }
+      }
     },
     "BTW" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BTW"
+          }
+        }
+      }
     },
     "Build" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Build"
+          }
+        }
+      }
     },
     "Calculate swing radius including high/low water tidal variance." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calculer le rayon d'évitage en tenant compte du marnage."
+          }
+        }
+      }
     },
     "Calculating area..." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calcul de la surface…"
+          }
+        }
+      }
     },
     "Cancel" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annuler"
+          }
+        }
+      }
     },
     "Cancel Export" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annuler l'export"
+          }
+        }
+      }
     },
     "Cannot delete a track while it is actively recording." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de supprimer une trace pendant son enregistrement."
+          }
+        }
+      }
     },
     "Cannot Delete Active Route" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de supprimer la route active"
+          }
+        }
+      }
     },
     "Cannot show offline chart: boundary data is missing." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d'afficher la carte hors ligne : les limites géographiques sont manquantes."
+          }
+        }
+      }
     },
     "Categories" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Catégories"
+          }
+        }
+      }
     },
     "Category" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Catégorie"
+          }
+        }
+      }
     },
     "Category Name" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nom de la catégorie"
+          }
+        }
+      }
     },
     "Center Coordinates" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coordonnées du centre"
+          }
+        }
+      }
     },
     "Center on Chart" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Centrer sur la carte"
+          }
+        }
+      }
     },
     "Change Zone" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifier la zone"
+          }
+        }
+      }
     },
     "Characteristics" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caractéristiques"
+          }
+        }
+      }
     },
     "Chart" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carte"
+          }
+        }
+      }
     },
     "Chart Name" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nom de la carte"
+          }
+        }
+      }
     },
     "Chart Preferences" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Préférences de carte"
+          }
+        }
+      }
     },
     "Check Bilge & Pumping" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifier les fonds et l'assèchement"
+          }
+        }
+      }
     },
     "Check engine oil, coolant levels, and alternator belt tension." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifier le niveau d'huile moteur, le liquide de refroidissement et la tension de la courroie d'alternateur."
+          }
+        }
+      }
     },
     "Check house and engine start battery voltages (> 12.4V)." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifier la tension des batteries de service et moteur (> 12,4 V)."
+          }
+        }
+      }
     },
     "Checked" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cochée"
+          }
+        }
+      }
     },
     "Checking…" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérification…"
+          }
+        }
+      }
     },
     "Checklist" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checklist"
+          }
+        }
+      }
     },
     "Checklist Activity" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activité des checklists"
+          }
+        }
+      }
     },
     "Checklist Categories" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Catégories de checklists"
+          }
+        }
+      }
     },
     "Checklist Description (Optional)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Description de la checklist (facultatif)"
+          }
+        }
+      }
     },
     "Checklist not found" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checklist introuvable"
+          }
+        }
+      }
     },
     "Checklist Title" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Titre de la checklist"
+          }
+        }
+      }
     },
     "Checklists" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checklists"
+          }
+        }
+      }
     },
     "Checklists can be managed and started from the Checklists panel." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les checklists peuvent être gérées et lancées depuis le panneau Checklists."
+          }
+        }
+      }
     },
     "Checklists In Progress" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checklists en cours"
+          }
+        }
+      }
     },
     "Clear text" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Effacer le texte"
+          }
+        }
+      }
     },
     "Close" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fermer"
+          }
+        }
+      }
     },
     "Close and latch all foredeck hatches and companionway washboards." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fermer et verrouiller tous les panneaux de pont avant et les planches de descente."
+          }
+        }
+      }
     },
     "COG" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "COG"
+          }
+        }
+      }
     },
     "COG Damping" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Amortissement COG"
+          }
+        }
+      }
     },
     "COG Predictor Vector" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vecteur prédictif COG"
+          }
+        }
+      }
     },
     "Color" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couleur"
+          }
+        }
+      }
     },
     "Command Panel" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panneau de commande"
+          }
+        }
+      }
     },
     "Compiled" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compilation"
+          }
+        }
+      }
     },
     "Complete Checklist" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminer la checklist"
+          }
+        }
+      }
     },
     "Completed" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminée"
+          }
+        }
+      }
     },
     "Completed %@" : {
-      "comment" : "Checklist template usage status description when the checklist was previously completed."
+      "comment" : "Checklist template usage status description when the checklist was previously completed.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminée le %@"
+          }
+        }
+      }
     },
     "COMPLETED IN LAST %lldh" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TERMINÉES (DERNIÈRES %lld h)"
+          }
+        }
+      }
     },
     "Computed offline using the NOAA / Jean Meeus solar algorithm anchored to local solar noon for the calendar day in the display time zone. Assumes an unobstructed sea-level horizon with standard refraction, without observer elevation or terrain relief corrections." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calculé hors ligne selon l'algorithme solaire NOAA / Jean Meeus, ancré sur le midi solaire local du jour calendaire dans le fuseau horaire d'affichage. Suppose un horizon dégagé au niveau de la mer avec réfraction standard, sans correction d'altitude de l'observateur ni de relief."
+          }
+        }
+      }
     },
     "Configuration" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Configuration"
+          }
+        }
+      }
     },
     "Confirm" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirmer"
+          }
+        }
+      }
     },
     "Confirm Anchor Drop" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirmer le mouillage"
+          }
+        }
+      }
     },
     "Confirm galley gas isolation solenoid or valve is shut." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifier que la vanne ou l'électrovanne de coupure de gaz de la cuisine est fermée."
+          }
+        }
+      }
     },
     "Confirm holding ground nature (sand, mud) and charted hazards." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifier la nature des fonds (sable, vase) et les dangers portés sur la carte."
+          }
+        }
+      }
     },
     "Continue" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuer"
+          }
+        }
+      }
     },
     "Continue Checklist" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poursuivre la checklist"
+          }
+        }
+      }
     },
     "Continuous Dark" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obscurité continue"
+          }
+        }
+      }
     },
     "Coordinates copied" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coordonnées copiées"
+          }
+        }
+      }
     },
     "Copy coordinates" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier les coordonnées"
+          }
+        }
+      }
     },
     "Copy Coordinates" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier les coordonnées"
+          }
+        }
+      }
     },
     "Could not create the Charts directory." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de créer le dossier des cartes."
+          }
+        }
+      }
     },
     "Create a GeoGarage Account" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Créer un compte GeoGarage"
+          }
+        }
+      }
     },
     "Create Checklist" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Créer une checklist"
+          }
+        }
+      }
     },
     "Create Waypoint…" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Créer un waypoint…"
+          }
+        }
+      }
     },
     "Crew Harnesses & Jackstays" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Harnais et lignes de vie"
+          }
+        }
+      }
     },
     "Crew wear PFDs, tether to deck jacklines; clip-on safety lines." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Porter gilets et harnais, crocher les longes sur les lignes de vie."
+          }
+        }
+      }
     },
     "Critical alerts are disabled. Anchor alarms will not bypass silent mode." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les alertes critiques sont désactivées. Les alarmes de mouillage ne contourneront pas le mode silencieux."
+          }
+        }
+      }
     },
     "Critical emergency procedure for crew recovery at sea." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Procédure d'urgence critique pour la récupération d'un équipier à la mer."
+          }
+        }
+      }
     },
     "Critical GPS accuracy (%@). Anchor alarm is temporarily unreliable." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Précision GPS critique (%@). L'alarme de mouillage est temporairement peu fiable."
+          }
+        }
+      }
     },
     "Critical GPS accuracy. Anchor alarm is temporarily unreliable." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Précision GPS critique. L'alarme de mouillage est temporairement peu fiable."
+          }
+        }
+      }
     },
     "Customize Instruments" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personnaliser les instruments"
+          }
+        }
+      }
     },
     "Customize telemetry instruments" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personnaliser les instruments de télémétrie"
+          }
+        }
+      }
     },
     "Database is unavailable. Recording cannot start." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La base de données est indisponible. L'enregistrement ne peut pas démarrer."
+          }
+        }
+      }
     },
     "Debug simulation anchor alarm triggered." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simulation de debug : alarme de mouillage déclenchée."
+          }
+        }
+      }
     },
     "Decryption failed: %@." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec du déchiffrement : %@."
+          }
+        }
+      }
     },
     "Deg" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deg"
+          }
+        }
+      }
     },
     "Delete" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer"
+          }
+        }
+      }
     },
     "Delete Category" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer la catégorie"
+          }
+        }
+      }
     },
     "Delete Category?" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer la catégorie ?"
+          }
+        }
+      }
     },
     "Delete Chart" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer la carte"
+          }
+        }
+      }
     },
     "Delete Checklist" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer la checklist"
+          }
+        }
+      }
     },
     "Delete Checklist?" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer la checklist ?"
+          }
+        }
+      }
     },
     "Delete Log Entry" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer l'entrée du journal"
+          }
+        }
+      }
     },
     "Delete Log Entry?" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer l'entrée du journal ?"
+          }
+        }
+      }
     },
     "Delete Offline Chart?" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer la carte hors ligne ?"
+          }
+        }
+      }
     },
     "Delete Route" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer la route"
+          }
+        }
+      }
     },
     "Delete Route?" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer la route ?"
+          }
+        }
+      }
     },
     "Delete Track" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer la trace"
+          }
+        }
+      }
     },
     "Delete Track?" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer la trace ?"
+          }
+        }
+      }
     },
     "Delete Waypoint" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer le waypoint"
+          }
+        }
+      }
     },
     "Delete Waypoint?" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer le waypoint ?"
+          }
+        }
+      }
     },
     "Deploy Flotation Gear" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lancer le matériel de flottabilité"
+          }
+        }
+      }
     },
     "Description" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Description"
+          }
+        }
+      }
     },
     "Description (Optional)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Description (facultatif)"
+          }
+        }
+      }
     },
     "Detail / instructions (Optional)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Détails / instructions (facultatif)"
+          }
+        }
+      }
     },
     "Details" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Détails"
+          }
+        }
+      }
     },
     "Device System Time Zone" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fuseau horaire de l'appareil"
+          }
+        }
+      }
     },
     "DIR" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DIR"
+          }
+        }
+      }
     },
     "Direct To" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Direct vers"
+          }
+        }
+      }
     },
     "Direction" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sens"
+          }
+        }
+      }
     },
     "DISARM ANCHOR" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DÉSARMER L'ALARME"
+          }
+        }
+      }
     },
     "Discard" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abandonner"
+          }
+        }
+      }
     },
     "Discard Route?" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abandonner la route ?"
+          }
+        }
+      }
     },
     "Discover GeoGarage" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Découvrir GeoGarage"
+          }
+        }
+      }
     },
     "Display" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affichage"
+          }
+        }
+      }
     },
     "Display Time Zone" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fuseau horaire d'affichage"
+          }
+        }
+      }
     },
     "Displayed Trend" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tendance affichée"
+          }
+        }
+      }
     },
     "Distance" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Distance"
+          }
+        }
+      }
     },
     "DISTANCE" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DISTANCE"
+          }
+        }
+      }
     },
     "Documents directory not found." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dossier Documents introuvable."
+          }
+        }
+      }
     },
     "Done" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminé"
+          }
+        }
+      }
     },
     "Download" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Télécharger"
+          }
+        }
+      }
     },
     "Download a Chart" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Télécharger une carte"
+          }
+        }
+      }
     },
     "Download cancelled by user." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Téléchargement annulé par l'utilisateur."
+          }
+        }
+      }
     },
     "Download failed: %@." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec du téléchargement : %@."
+          }
+        }
+      }
     },
     "Download interrupted." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Téléchargement interrompu."
+          }
+        }
+      }
     },
     "Downloaded On" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Téléchargée le"
+          }
+        }
+      }
     },
     "Downloading" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Téléchargement"
+          }
+        }
+      }
     },
     "Downloading…" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Téléchargement…"
+          }
+        }
+      }
     },
     "Drag an instrument here" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faites glisser un instrument ici"
+          }
+        }
+      }
     },
     "Drag handles to change category order." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faites glisser les poignées pour modifier l'ordre des catégories."
+          }
+        }
+      }
     },
     "Drag handles to change step order." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faites glisser les poignées pour modifier l'ordre des étapes."
+          }
+        }
+      }
     },
     "Drag map to adjust anchor position" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacez la carte pour ajuster la position de l'ancre"
+          }
+        }
+      }
     },
     "Drag map to adjust waypoint position" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacez la carte pour ajuster la position du waypoint"
+          }
+        }
+      }
     },
     "Drag map to place the new route point" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacez la carte pour placer le nouveau point de route"
+          }
+        }
+      }
     },
     "Drag pins or long press chart to reposition" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacez les repères ou appuyez longuement sur la carte pour repositionner"
+          }
+        }
+      }
     },
     "DRAGGING ALERT" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ALERTE CHASSE"
+          }
+        }
+      }
     },
     "DRAGGING ANCHOR" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CHASSE AU MOUILLAGE"
+          }
+        }
+      }
     },
     "Drop ≥ 1.5 hPa / 3h" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chute ≥ 1,5 hPa / 3 h"
+          }
+        }
+      }
     },
     "Drop ≥ 2.0 hPa / 1h" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chute ≥ 2,0 hPa / 1 h"
+          }
+        }
+      }
     },
     "Drop ≥ 3.0 hPa / 3h" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chute ≥ 3,0 hPa / 3 h"
+          }
+        }
+      }
     },
     "Drop ≥ 5.0 hPa / 3h" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chute ≥ 5,0 hPa / 3 h"
+          }
+        }
+      }
     },
     "Drop Anchor" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mouiller l'ancre"
+          }
+        }
+      }
     },
     "Drop Point & Anchor Alarm" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Point de mouillage et alarme"
+          }
+        }
+      }
     },
     "Duplicate Route" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dupliquer la route"
+          }
+        }
+      }
     },
     "Duration" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durée"
+          }
+        }
+      }
     },
     "E" : {
-      "comment" : "East cardinal point"
+      "comment" : "East cardinal point",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "E"
+          }
+        }
+      }
     },
     "Edit" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifier"
+          }
+        }
+      }
     },
     "Edit Category" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifier la catégorie"
+          }
+        }
+      }
     },
     "Edit Chart" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifier la carte"
+          }
+        }
+      }
     },
     "Edit Checklist" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifier la checklist"
+          }
+        }
+      }
     },
     "Edit Track" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifier la trace"
+          }
+        }
+      }
     },
     "Edit Waypoint" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifier le waypoint"
+          }
+        }
+      }
     },
     "Electrical & Battery Banks" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Électricité et parcs batteries"
+          }
+        }
+      }
     },
     "Enable COG Vector" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activer le vecteur COG"
+          }
+        }
+      }
     },
     "End Time" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heure de fin"
+          }
+        }
+      }
     },
     "Engine & Fluid Levels" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moteur et niveaux de fluides"
+          }
+        }
+      }
     },
     "Engine & Technical" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moteur et technique"
+          }
+        }
+      }
     },
     "Engine Raw Water Intake" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vanne d'eau de mer moteur"
+          }
+        }
+      }
     },
     "Error" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erreur"
+          }
+        }
+      }
     },
     "Error Loading Categories" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erreur de chargement des catégories"
+          }
+        }
+      }
     },
     "Error Loading Category" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erreur de chargement de la catégorie"
+          }
+        }
+      }
     },
     "Error loading document" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erreur lors du chargement du document"
+          }
+        }
+      }
     },
     "Essential vessel and crew safety checks before leaving the berth or mooring." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifications essentielles du navire et de l'équipage avant de quitter le quai ou le mouillage."
+          }
+        }
+      }
     },
     "Export GPX" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exporter en GPX"
+          }
+        }
+      }
     },
     "Exporting Track…" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportation de la trace…"
+          }
+        }
+      }
     },
     "Failed" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec"
+          }
+        }
+      }
     },
     "Failed to access the file securely." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d'accéder au fichier de manière sécurisée."
+          }
+        }
+      }
     },
     "Failed to composite OpenSeaMap seamark overlay with base tile." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de la superposition de la couche maritime OpenSeaMap sur la tuile de base."
+          }
+        }
+      }
     },
     "Failed to copy the file: %@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de la copie du fichier : %@"
+          }
+        }
+      }
     },
     "Failed to delete some offline maps. Please check your storage." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de supprimer certaines cartes hors ligne. Veuillez vérifier votre stockage."
+          }
+        }
+      }
     },
     "Failed to delete track. Please try again." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de la suppression de la trace. Veuillez réessayer."
+          }
+        }
+      }
     },
     "Failed to encode the request." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de l'encodage de la requête."
+          }
+        }
+      }
     },
     "Failed to export track: %@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de l'exportation de la trace : %@"
+          }
+        }
+      }
     },
     "Failed to fetch account settings. Server returned code %lld." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de récupérer les paramètres du compte. Le serveur a renvoyé le code %lld."
+          }
+        }
+      }
     },
     "Failed to load layers. Please verify your connection or settings." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de charger les couches cartographiques. Veuillez vérifier votre connexion ou vos réglages."
+          }
+        }
+      }
     },
     "Failed to load track points." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de charger les points de la trace."
+          }
+        }
+      }
     },
     "Failed to load waypoint" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de charger le waypoint"
+          }
+        }
+      }
     },
     "Failed to move the chart file: %@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de déplacer le fichier de carte : %@"
+          }
+        }
+      }
     },
     "Failed to save changes. Please try again." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de l'enregistrement des modifications. Veuillez réessayer."
+          }
+        }
+      }
     },
     "Failed to schedule notification: %@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de planifier la notification : %@"
+          }
+        }
+      }
     },
     "File integrity check failed. Expected %@, got %@." : {
       "localizations" : {
@@ -887,74 +2907,235 @@
             "state" : "new",
             "value" : "File integrity check failed. Expected %1$@, got %2$@."
           }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de la vérification d'intégrité du fichier. Attendu : %1$@, obtenu : %2$@."
+          }
         }
       }
     },
     "File Missing" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fichier manquant"
+          }
+        }
+      }
     },
     "File Not Found on Disk" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fichier introuvable sur le disque"
+          }
+        }
+      }
     },
     "File Size" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taille du fichier"
+          }
+        }
+      }
     },
     "File system error: %@." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erreur du système de fichiers : %@."
+          }
+        }
+      }
     },
     "Finish" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminer"
+          }
+        }
+      }
     },
     "First to Last" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du premier au dernier"
+          }
+        }
+      }
     },
     "Format" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Format"
+          }
+        }
+      }
     },
     "Format: N/S Degrees Minutes." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Format : N/S Degrés Minutes."
+          }
+        }
+      }
     },
     "Gale Warning" : {
-      "comment" : "Weather alarm"
+      "comment" : "Weather alarm",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avis de coup de vent"
+          }
+        }
+      }
     },
     "Gale Warning (Medium)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avis de coup de vent (sens. moyenne)"
+          }
+        }
+      }
     },
     "General" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Général"
+          }
+        }
+      }
     },
     "Generating" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Génération"
+          }
+        }
+      }
     },
     "Geodesy & Calculations" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Géodésie et calculs"
+          }
+        }
+      }
     },
     "Geodetic Datum" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Système géodésique"
+          }
+        }
+      }
     },
     "GeoGarage Account" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compte GeoGarage"
+          }
+        }
+      }
     },
     "GeoGarage Auth Error" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erreur d'authentification GeoGarage"
+          }
+        }
+      }
     },
     "GeoGarage did not provide the decryption secret. Online charts work; offline downloads are disabled until the next sign-in." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GeoGarage n'a pas fourni la clé de déchiffrement. Les cartes en ligne fonctionnent ; les téléchargements hors ligne sont désactivés jusqu'à la prochaine connexion."
+          }
+        }
+      }
     },
     "GeoGarage is unavailable because no client ID is configured in this build. You can still import local .mbtiles charts in Chart Preferences." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GeoGarage est indisponible car aucun identifiant client n'est configuré dans cette version. Vous pouvez toujours importer des cartes locales .mbtiles dans Préférences de carte."
+          }
+        }
+      }
     },
     "GeoGarage is unavailable: no client ID is configured in this build." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GeoGarage est indisponible : aucun identifiant client n'est configuré dans cette version."
+          }
+        }
+      }
     },
     "GeoGarage Login" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion GeoGarage"
+          }
+        }
+      }
     },
     "GeoGarage Required" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GeoGarage requis"
+          }
+        }
+      }
     },
     "GeoGarage sign-in failed (%@). Please try again." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connexion à GeoGarage a échoué (%@). Veuillez réessayer."
+          }
+        }
+      }
     },
     "GeoGarage Sign-In Required" : {
       "localizations" : {
@@ -963,32 +3144,94 @@
             "state" : "translated",
             "value" : "GeoGarage Sign-In Required"
           }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion GeoGarage requise"
+          }
         }
       }
     },
     "GeoGarage sign-in was refused. Please try again and allow Sillage to access your account." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connexion à GeoGarage a été refusée. Veuillez réessayer et autoriser Sillage à accéder à votre compte."
+          }
+        }
+      }
     },
     "GeoGarage Terms of Use" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conditions d'utilisation GeoGarage"
+          }
+        }
+      }
     },
     "Geographic Coverage" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couverture géographique"
+          }
+        }
+      }
     },
     "Geomagnetism" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Géomagnétisme"
+          }
+        }
+      }
     },
     "Git Hash" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hash Git"
+          }
+        }
+      }
     },
     "Global map" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carte mondiale"
+          }
+        }
+      }
     },
     "Glove Mode" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mode gants"
+          }
+        }
+      }
     },
     "Go To" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aller vers"
+          }
+        }
+      }
     },
     "GPS accuracy degraded to %@ (required: %@)." : {
       "localizations" : {
@@ -997,119 +3240,385 @@
             "state" : "new",
             "value" : "GPS accuracy degraded to %1$@ (required: %2$@)."
           }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Précision GPS dégradée à %1$@ (requise : %2$@)."
+          }
         }
       }
     },
     "GPS POSITION" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "POSITION GPS"
+          }
+        }
+      }
     },
     "GPS position signal lost during active anchor watch." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signal de position GPS perdu pendant la veille de mouillage."
+          }
+        }
+      }
     },
     "GPS signal lost" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signal GPS perdu"
+          }
+        }
+      }
     },
     "GPS: %@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPS : %@"
+          }
+        }
+      }
     },
     "GRDB" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GRDB"
+          }
+        }
+      }
     },
     "Hardware barometer readings are smoothed over a 2-minute window to filter wave motion. Displayed trends use least-squares linear regression, whereas safety alarms compare current pressure against the highest peak in the 1h or 3h window according to the selected sensitivity." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les mesures du baromètre matériel sont lissées sur une fenêtre de 2 minutes afin de filtrer le mouvement de la houle. Les tendances affichées utilisent une régression linéaire par moindres carrés, tandis que les alarmes comparent la pression actuelle au pic maximal sur la fenêtre d'1 h ou 3 h selon la sensibilité choisie."
+          }
+        }
+      }
     },
     "Harmonic Degree" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Degré harmonique"
+          }
+        }
+      }
     },
     "Hatches & Companionway" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panneaux de pont et descente"
+          }
+        }
+      }
     },
     "Haversine Sphere (R = 6,371 km)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sphère de Haversine (R = 6 371 km)"
+          }
+        }
+      }
     },
     "Head for" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cap sur"
+          }
+        }
+      }
     },
     "Heading to %@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cap sur %@"
+          }
+        }
+      }
     },
     "Heavy Weather & Reefing" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gros temps et prise de ris"
+          }
+        }
+      }
     },
     "Hemisphere" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hémisphère"
+          }
+        }
+      }
     },
     "Hide" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer"
+          }
+        }
+      }
     },
     "Hide from Chart" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer de la carte"
+          }
+        }
+      }
     },
     "Hide offline chart frame" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer le cadre de la carte hors ligne"
+          }
+        }
+      }
     },
     "High" : {
-      "comment" : "High sensitivity"
+      "comment" : "High sensitivity",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Élevée"
+          }
+        }
+      }
     },
     "hPa" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "hPa"
+          }
+        }
+      }
     },
     "Hull & Seacocks" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coque et vannes passe-coque"
+          }
+        }
+      }
     },
     "I Accept" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "J'accepte"
+          }
+        }
+      }
     },
     "Icon" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Icône"
+          }
+        }
+      }
     },
     "Import Failed" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de l'importation"
+          }
+        }
+      }
     },
     "Import Offline Map (.mbtiles)…" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importer une carte hors ligne (.mbtiles)…"
+          }
+        }
+      }
     },
     "Import succeeded, but failed to clean up the original file: %@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importation réussie, mais échec du nettoyage du fichier d'origine : %@"
+          }
+        }
+      }
     },
     "Imported map" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carte importée"
+          }
+        }
+      }
     },
     "Imported map - %@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carte importée - %@"
+          }
+        }
+      }
     },
     "In progress" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En cours"
+          }
+        }
+      }
     },
     "In Progress" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En cours"
+          }
+        }
+      }
     },
     "Incomplete Category" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Catégorie incomplète"
+          }
+        }
+      }
     },
     "Incomplete Checklist" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checklist incomplète"
+          }
+        }
+      }
     },
     "Information" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Informations"
+          }
+        }
+      }
     },
     "Initialization Failed" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de l'initialisation"
+          }
+        }
+      }
     },
     "Initializing Systems…" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Initialisation des systèmes…"
+          }
+        }
+      }
     },
     "Initiate Recovery Maneuver" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Engager la manœuvre de récupération"
+          }
+        }
+      }
     },
     "Insert Point" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Insérer un point"
+          }
+        }
+      }
     },
     "Inspect bilge levels, verify through-hull valves and seacocks." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inspecter les fonds et vérifier les vannes passe-coque."
+          }
+        }
+      }
     },
     "Instruments" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instruments"
+          }
+        }
+      }
     },
     "Insufficient GPS accuracy (%@, required <= %@)" : {
       "localizations" : {
@@ -1118,281 +3627,928 @@
             "state" : "new",
             "value" : "Insufficient GPS accuracy (%1$@, required <= %2$@)"
           }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Précision GPS insuffisante (%1$@, requise ≤ %2$@)"
+          }
         }
       }
     },
     "Internal error encoding context." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erreur interne lors de l'encodage du contexte."
+          }
+        }
+      }
     },
     "Invalid destination file path." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chemin de destination du fichier invalide."
+          }
+        }
+      }
     },
     "Invalid download URL returned by server: %@." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "URL de téléchargement invalide renvoyée par le serveur : %@."
+          }
+        }
+      }
     },
     "Invalid Latitude" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Latitude invalide"
+          }
+        }
+      }
     },
     "Invalid Longitude" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Longitude invalide"
+          }
+        }
+      }
     },
     "Invalid response from the server." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réponse invalide du serveur."
+          }
+        }
+      }
     },
     "Invalid tile URL: %@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "URL de tuile invalide : %@"
+          }
+        }
+      }
     },
     "Keep Editing" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuer la modification"
+          }
+        }
+      }
     },
     "Keep Routes Unchanged" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laisser les routes inchangées"
+          }
+        }
+      }
     },
     "Lash down dinghy, stow loose gear, and secure galley equipment." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saisir l'annexe, ranger le matériel mobile et sécuriser la cuisine."
+          }
+        }
+      }
     },
     "Last to First" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du dernier au premier"
+          }
+        }
+      }
     },
     "Legal" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mentions légales"
+          }
+        }
+      }
     },
     "Legal & Licenses" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mentions légales et licences"
+          }
+        }
+      }
     },
     "Legs" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Segments"
+          }
+        }
+      }
     },
     "Length" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Longueur"
+          }
+        }
+      }
     },
     "LIMIT" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LIMITE"
+          }
+        }
+      }
     },
     "Linear Regression (≥ 80% Window)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Régression linéaire (≥ 80 % de la fenêtre)"
+          }
+        }
+      }
     },
     "Loading marine charts…" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chargement des cartes marines…"
+          }
+        }
+      }
     },
     "Loading Waypoint..." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chargement du waypoint…"
+          }
+        }
+      }
     },
     "Location" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Position"
+          }
+        }
+      }
     },
     "Log Out" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se déconnecter"
+          }
+        }
+      }
     },
     "Login to GeoGarage" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion à GeoGarage"
+          }
+        }
+      }
     },
     "Long press to customize" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appui long pour personnaliser"
+          }
+        }
+      }
     },
     "Low" : {
-      "comment" : "Low sensitivity"
+      "comment" : "Low sensitivity",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faible"
+          }
+        }
+      }
     },
     "LPG & Galley Gas Shutoff" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coupure de gaz de la cuisine"
+          }
+        }
+      }
     },
     "MAGNETIC DECLINATION" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DÉCLINAISON MAGNÉTIQUE"
+          }
+        }
+      }
     },
     "Magnetic declination is computed offline at sea level without relying on the device's hardware magnetometer (avoiding onboard magnetic interference) and does not account for local crustal magnetic anomalies." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La déclinaison magnétique est calculée hors ligne au niveau de la mer sans utiliser le magnétomètre matériel de l'appareil (évitant ainsi les perturbations magnétiques du bord) et ne tient pas compte des anomalies magnétiques locales."
+          }
+        }
+      }
     },
     "Man Overboard (MOB)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Homme à la mer (MOB)"
+          }
+        }
+      }
     },
     "Manage" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gérer"
+          }
+        }
+      }
     },
     "Manage GeoGarage Account" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gérer le compte GeoGarage"
+          }
+        }
+      }
     },
     "Manage your subscriptions on accounts.geogarage.com." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gérez vos abonnements sur accounts.geogarage.com."
+          }
+        }
+      }
     },
     "Manual debug simulation" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simulation manuelle de debug"
+          }
+        }
+      }
     },
     "Map data © OpenSeaMap contributors" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Données cartographiques © contributeurs OpenSeaMap"
+          }
+        }
+      }
     },
     "Map Sources" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sources cartographiques"
+          }
+        }
+      }
     },
     "MapLibre GL Native (BSD 2-Clause License)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MapLibre GL Native (Licence BSD 2 clauses)"
+          }
+        }
+      }
     },
     "Maritime Navigation Warning" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avertissement de navigation maritime"
+          }
+        }
+      }
     },
     "Max Speed" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vitesse max."
+          }
+        }
+      }
     },
     "Max Zoom Level" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niveau de zoom max."
+          }
+        }
+      }
     },
     "MBTiles" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MBTiles"
+          }
+        }
+      }
     },
     "MBTiles SQLite failure: %@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erreur SQLite MBTiles : %@"
+          }
+        }
+      }
     },
     "Measure Distance" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesurer la distance"
+          }
+        }
+      }
     },
     "Measure Distance…" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesurer la distance…"
+          }
+        }
+      }
     },
     "Medium" : {
-      "comment" : "Medium sensitivity"
+      "comment" : "Medium sensitivity",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moyenne"
+          }
+        }
+      }
     },
     "Min" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Min"
+          }
+        }
+      }
     },
     "Model" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modèle"
+          }
+        }
+      }
     },
     "Models & Data Sources" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modèles et sources de données"
+          }
+        }
+      }
     },
     "Modify Position" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifier la position"
+          }
+        }
+      }
     },
     "Move in Routes Too" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacer aussi dans les routes"
+          }
+        }
+      }
     },
     "Move Waypoint?" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacer le waypoint ?"
+          }
+        }
+      }
     },
     "My Account" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mon compte"
+          }
+        }
+      }
     },
     "N" : {
-      "comment" : "North cardinal point"
+      "comment" : "North cardinal point",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "N"
+          }
+        }
+      }
     },
     "n = 12 (Spherical)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "n = 12 (Sphérique)"
+          }
+        }
+      }
     },
     "Name" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nom"
+          }
+        }
+      }
     },
     "Nautical Dawn" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aube nautique"
+          }
+        }
+      }
     },
     "Nautical Dusk" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crépuscule nautique"
+          }
+        }
+      }
     },
     "Nautical Twilight" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crépuscule nautique"
+          }
+        }
+      }
     },
     "Navigation" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Navigation"
+          }
+        }
+      }
     },
     "Navigation & Anchor" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Navigation et mouillage"
+          }
+        }
+      }
     },
     "Navigation & Maneuver" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Navigation et manœuvre"
+          }
+        }
+      }
     },
     "Navigation Lights & Electronics" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Feux de navigation et électronique"
+          }
+        }
+      }
     },
     "Network connection unavailable: %@." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion réseau indisponible : %@."
+          }
+        }
+      }
     },
     "Network error: %@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erreur réseau : %@"
+          }
+        }
+      }
     },
     "Network error: %@." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erreur réseau : %@."
+          }
+        }
+      }
     },
     "Never used" : {
-      "comment" : "Checklist template usage status description when the checklist has never been executed."
+      "comment" : "Checklist template usage status description when the checklist has never been executed.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jamais utilisée"
+          }
+        }
+      }
     },
     "New Category" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nouvelle catégorie"
+          }
+        }
+      }
     },
     "New Checklist" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nouvelle checklist"
+          }
+        }
+      }
     },
     "New Offline Chart" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nouvelle carte hors ligne"
+          }
+        }
+      }
     },
     "New Route" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nouvelle route"
+          }
+        }
+      }
     },
     "New Waypoint" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nouveau waypoint"
+          }
+        }
+      }
     },
     "Next point snaps to %@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le point suivant s'aimante à %@"
+          }
+        }
+      }
     },
     "Next Waypoint" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waypoint suivant"
+          }
+        }
+      }
     },
     "Next: %@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suivant : %@"
+          }
+        }
+      }
     },
     "No active recording to stop." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun enregistrement actif à arrêter."
+          }
+        }
+      }
     },
     "No Categories" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune catégorie"
+          }
+        }
+      }
     },
     "No categories available" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune catégorie disponible"
+          }
+        }
+      }
     },
     "No categories available. Please create a category first." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune catégorie disponible. Veuillez d'abord créer une catégorie."
+          }
+        }
+      }
     },
     "No chart layer available for download. Please select a valid layer." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune couche cartographique disponible au téléchargement. Veuillez sélectionner une couche valide."
+          }
+        }
+      }
     },
     "No checklists available" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune checklist disponible"
+          }
+        }
+      }
     },
     "No checklists in progress or log entries." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune checklist en cours ni entrée de journal."
+          }
+        }
+      }
     },
     "No checklists in this category" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune checklist dans cette catégorie"
+          }
+        }
+      }
     },
     "No data recorded for this time period" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune donnée enregistrée sur cette période"
+          }
+        }
+      }
     },
     "No Nautical Night" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas de nuit nautique"
+          }
+        }
+      }
     },
     "No Offline Charts" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune carte hors ligne"
+          }
+        }
+      }
     },
     "No saved routes yet" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune route enregistrée"
+          }
+        }
+      }
     },
     "No saved tracks yet" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune trace enregistrée"
+          }
+        }
+      }
     },
     "No saved waypoints yet" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun waypoint enregistré"
+          }
+        }
+      }
     },
     "No significant variation between True and Magnetic bearings." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun écart significatif entre relèvements vrais et magnétiques."
+          }
+        }
+      }
     },
     "No steps added yet" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune étape ajoutée"
+          }
+        }
+      }
     },
     "No steps in this checklist." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune étape dans cette checklist."
+          }
+        }
+      }
     },
     "No visible map viewport found. Pan or zoom the chart first." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune zone de carte visible trouvée. Déplacez ou zoomez d'abord sur la carte."
+          }
+        }
+      }
     },
     "North-East Bound" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limite Nord-Est"
+          }
+        }
+      }
     },
     "Not enough storage space to download this chart (%@ available, %@ required). Free up space or delete an unused chart, then try again." : {
       "localizations" : {
@@ -1401,275 +4557,905 @@
             "state" : "new",
             "value" : "Not enough storage space to download this chart (%1$@ available, %2$@ required). Free up space or delete an unused chart, then try again."
           }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espace de stockage insuffisant pour télécharger cette carte (%1$@ disponible, %2$@ requis). Libérez de l'espace ou supprimez une carte inutilisée, puis réessayez."
+          }
         }
       }
     },
     "Note: The alarm only works in the background if you are recording a track or the anchor alarm is active." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remarque : l'alarme ne fonctionne en arrière-plan que si un enregistrement de trace ou l'alarme de mouillage est actif."
+          }
+        }
+      }
     },
     "Notifications are disabled. Anchor alarms will not appear." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les notifications sont désactivées. Les alarmes de mouillage n'apparaîtront pas."
+          }
+        }
+      }
     },
     "Notifications are disabled. Please enable them in Settings." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les notifications sont désactivées. Veuillez les activer dans Réglages."
+          }
+        }
+      }
     },
     "Offline chart not found (id: %@)." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carte hors ligne introuvable (id : %@)."
+          }
+        }
+      }
     },
     "Offline Charts" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cartes hors ligne"
+          }
+        }
+      }
     },
     "Offline Charts Unavailable" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cartes hors ligne indisponibles"
+          }
+        }
+      }
     },
     "Offline Download Failed" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec du téléchargement hors ligne"
+          }
+        }
+      }
     },
     "Offline map manager unavailable." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gestionnaire de cartes hors ligne indisponible."
+          }
+        }
+      }
     },
     "Offline Maps Error" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erreur de cartes hors ligne"
+          }
+        }
+      }
     },
     "Offline maps work only with GeoGarage charts. Switch to GeoGarage in Chart Preferences to download offline charts." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les cartes hors ligne fonctionnent uniquement avec les cartes GeoGarage. Passez à GeoGarage dans Préférences de carte pour télécharger des cartes hors ligne."
+          }
+        }
+      }
     },
     "Offline maps work only with GeoGarage charts. Switch to GeoGarage in Chart Preferences." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les cartes hors ligne fonctionnent uniquement avec les cartes GeoGarage. Passez à GeoGarage dans Préférences de carte."
+          }
+        }
+      }
     },
     "OFFSET" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ÉCART"
+          }
+        }
+      }
     },
     "OK" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        }
+      }
     },
     "Only one saved track is shown on the chart at a time." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une seule trace enregistrée est affichée sur la carte à la fois."
+          }
+        }
+      }
     },
     "Open Settings" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir Réglages"
+          }
+        }
+      }
     },
     "OpenSeaMap (Free)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenSeaMap (Gratuit)"
+          }
+        }
+      }
     },
     "OpenSeaMap (ODbL)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenSeaMap (ODbL)"
+          }
+        }
+      }
     },
     "OpenSeaMap %@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenSeaMap %@"
+          }
+        }
+      }
     },
     "Operation in progress. Please wait." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opération en cours. Veuillez patienter."
+          }
+        }
+      }
     },
     "OSM tile server rate limit reached (HTTP 429)." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limite de requêtes du serveur de tuiles OSM atteinte (HTTP 429)."
+          }
+        }
+      }
     },
     "Package generation failed: %@." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de la génération du pack : %@."
+          }
+        }
+      }
     },
     "Package generation timed out. Please try again later." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Délai dépassé lors de la génération du pack. Veuillez réessayer plus tard."
+          }
+        }
+      }
     },
     "Package request failed with HTTP status %lld." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de la demande de pack (statut HTTP %lld)."
+          }
+        }
+      }
     },
     "Pay out minimum 4:1 chain scope (5:1 in windy conditions)." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filer au moins 4 fois la hauteur d'eau en chaîne (5 fois par vent fort)."
+          }
+        }
+      }
     },
     "Peak-to-Current Max Drop" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chute max. depuis le pic"
+          }
+        }
+      }
     },
     "Permission Required" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autorisation requise"
+          }
+        }
+      }
     },
     "Pin A" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repère A"
+          }
+        }
+      }
     },
     "Pin B" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repère B"
+          }
+        }
+      }
     },
     "Pin instrument" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Épingler l'instrument"
+          }
+        }
+      }
     },
     "Please add at least one step with a title to your checklist." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veuillez ajouter au moins une étape avec un titre à votre checklist."
+          }
+        }
+      }
     },
     "Please provide a name for this category." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veuillez indiquer un nom pour cette catégorie."
+          }
+        }
+      }
     },
     "Please provide a title and at least one step for your checklist." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veuillez indiquer un titre et au moins une étape pour votre checklist."
+          }
+        }
+      }
     },
     "Please provide a title for your checklist." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veuillez indiquer un titre pour votre checklist."
+          }
+        }
+      }
     },
     "Please select or create a category for your checklist." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veuillez sélectionner ou créer une catégorie pour votre checklist."
+          }
+        }
+      }
     },
     "Point %lld" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Point %lld"
+          }
+        }
+      }
     },
     "Point Information" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Informations sur le point"
+          }
+        }
+      }
     },
     "Points" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Points"
+          }
+        }
+      }
     },
     "Polar Day" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jour polaire"
+          }
+        }
+      }
     },
     "Polar Night" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nuit polaire"
+          }
+        }
+      }
     },
     "Pre-Departure Checklist" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checklist avant départ"
+          }
+        }
+      }
     },
     "Predictor Vector" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vecteur prédictif"
+          }
+        }
+      }
     },
     "Preparing GPX file…" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Préparation du fichier GPX…"
+          }
+        }
+      }
     },
     "Press MOB Button" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appuyer sur le bouton MOB"
+          }
+        }
+      }
     },
     "Pressure" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pression"
+          }
+        }
+      }
     },
     "Previous Waypoint" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waypoint précédent"
+          }
+        }
+      }
     },
     "Propeller Safety & Engine" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hélice et moteur"
+          }
+        }
+      }
     },
     "Queued" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En file d'attente"
+          }
+        }
+      }
     },
     "Quick Actions" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actions rapides"
+          }
+        }
+      }
     },
     "Radius" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rayon"
+          }
+        }
+      }
     },
     "Raise Vocal Alarm" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Donner l'alerte vocale"
+          }
+        }
+      }
     },
     "Raw sensor: %@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capteur brut : %@"
+          }
+        }
+      }
     },
     "Recenter on offline chart: %@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recentrer sur la carte hors ligne : %@"
+          }
+        }
+      }
     },
     "RECIPROCAL" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "INVERSE"
+          }
+        }
+      }
     },
     "Record anchor drop coordinate and activate Sillage anchor watch." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrer le point de mouillage et activer la veille de mouillage Sillage."
+          }
+        }
+      }
     },
     "Record Track" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrer la trace"
+          }
+        }
+      }
     },
     "Recording aborted. No GPS fix was obtained." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrement annulé. Aucun fix GPS obtenu."
+          }
+        }
+      }
     },
     "Recording Status" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "État de l'enregistrement"
+          }
+        }
+      }
     },
     "Reef Sail Plan" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réduire la voilure"
+          }
+        }
+      }
     },
     "Reference Altitude" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Altitude de référence"
+          }
+        }
+      }
     },
     "Release to remove" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Relâcher pour retirer"
+          }
+        }
+      }
     },
     "Reorder" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réorganiser"
+          }
+        }
+      }
     },
     "Replace" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remplacer"
+          }
+        }
+      }
     },
     "Replace Current Navigation?" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remplacer la navigation en cours ?"
+          }
+        }
+      }
     },
     "Requesting" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demande en cours"
+          }
+        }
+      }
     },
     "Requesting package…" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demande du pack…"
+          }
+        }
+      }
     },
     "Reset" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialiser"
+          }
+        }
+      }
     },
     "Reset instruments to default?" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialiser les instruments par défaut ?"
+          }
+        }
+      }
     },
     "Reset Progress" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialiser la progression"
+          }
+        }
+      }
     },
     "Reset Progress?" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialiser la progression ?"
+          }
+        }
+      }
     },
     "Reset to Default" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Valeurs par défaut"
+          }
+        }
+      }
     },
     "Retry" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réessayer"
+          }
+        }
+      }
     },
     "Reverse Direction" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inverser le sens"
+          }
+        }
+      }
     },
     "Reverse Route" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inverser la route"
+          }
+        }
+      }
     },
     "Review coastal forecast, gale warnings, and tidal stream times." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consulter le bulletin côtier, les BMS et les horaires de courants de marée."
+          }
+        }
+      }
     },
     "Rhumb Line (Loxodromic)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loxodromie"
+          }
+        }
+      }
     },
     "RNG" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RNG"
+          }
+        }
+      }
     },
     "Rode Scope Determination" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calcul de la touée"
+          }
+        }
+      }
     },
     "Route" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Route"
+          }
+        }
+      }
     },
     "Route complete" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Route terminée"
+          }
+        }
+      }
     },
     "Route in progress" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Route en cours"
+          }
+        }
+      }
     },
     "Route Not Found" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Route introuvable"
+          }
+        }
+      }
     },
     "Route not found in the database." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Route introuvable dans la base de données."
+          }
+        }
+      }
     },
     "Routes" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Routes"
+          }
+        }
+      }
     },
     "Routine" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Routine"
+          }
+        }
+      }
     },
     "S" : {
-      "comment" : "South cardinal point"
+      "comment" : "South cardinal point",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "S"
+          }
+        }
+      }
     },
     "Safety" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sécurité"
+          }
+        }
+      }
     },
     "Safety & Emergency" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sécurité et urgence"
+          }
+        }
+      }
     },
     "Safety Equipment & Lifejackets" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Équipement de sécurité et gilets"
+          }
+        }
+      }
     },
     "Safety measures and sail plan reduction for rising sea state and squalls." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesures de sécurité et réduction de voilure face à la mer formée et aux grains."
+          }
+        }
+      }
     },
     "Safety radius exceeded (%@ / %@)" : {
       "localizations" : {
@@ -1678,80 +5464,254 @@
             "state" : "new",
             "value" : "Safety radius exceeded (%1$@ / %2$@)"
           }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rayon de sécurité dépassé (%1$@ / %2$@)"
+          }
         }
       }
     },
     "Same position as the previous point" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Même position que le point précédent"
+          }
+        }
+      }
     },
     "Save" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrer"
+          }
+        }
+      }
     },
     "Saved Routes" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Routes enregistrées"
+          }
+        }
+      }
     },
     "Saved Tracks" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traces enregistrées"
+          }
+        }
+      }
     },
     "Saved Waypoints" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waypoints enregistrés"
+          }
+        }
+      }
     },
     "Sea Level (0 m WGS-84)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niveau de la mer (0 m WGS-84)"
+          }
+        }
+      }
     },
     "Seabed & Chart Survey" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nature des fonds et carte"
+          }
+        }
+      }
     },
     "Secure Deck & Below" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sécuriser le pont et l'intérieur"
+          }
+        }
+      }
     },
     "Segment" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Segment"
+          }
+        }
+      }
     },
     "Segments" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Segments"
+          }
+        }
+      }
     },
     "Select an area on the chart to download marine charts for offline navigation." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sélectionnez une zone sur la carte pour télécharger des cartes marines pour la navigation hors ligne."
+          }
+        }
+      }
     },
     "Select Drop Point" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir le point de mouillage"
+          }
+        }
+      }
     },
     "Sensor Offset" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Décalage du capteur"
+          }
+        }
+      }
     },
     "Sensor Smoothing" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lissage du capteur"
+          }
+        }
+      }
     },
     "Settings" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réglages"
+          }
+        }
+      }
     },
     "Should these routes follow the new position?" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ces routes doivent-elles suivre la nouvelle position ?"
+          }
+        }
+      }
     },
     "Shout 'Man Overboard!' and appoint a dedicated visual spotter." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crier « Homme à la mer ! » et désigner un guetteur dédié."
+          }
+        }
+      }
     },
     "Show" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher"
+          }
+        }
+      }
     },
     "Show Details" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher les détails"
+          }
+        }
+      }
     },
     "Show on Chart" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher sur la carte"
+          }
+        }
+      }
     },
     "Show Time Ticks" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher les repères temporels"
+          }
+        }
+      }
     },
     "Show your Vessel" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher votre navire"
+          }
+        }
+      }
     },
     "Sign in on accounts.geogarage.com to stream and download your GeoGarage charts. Sillage never sees your password." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connectez-vous sur accounts.geogarage.com pour consulter en ligne et télécharger vos cartes GeoGarage. Sillage ne voit jamais votre mot de passe."
+          }
+        }
+      }
     },
     "Sign in to GeoGarage" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se connecter à GeoGarage"
+          }
+        }
+      }
     },
     "Sign in to your GeoGarage account to display online marine charts, or switch to OpenSeaMap in Chart Preferences." : {
       "localizations" : {
@@ -1760,83 +5720,265 @@
             "state" : "translated",
             "value" : "Sign in to your GeoGarage account to display online marine charts, or switch to OpenSeaMap in Chart Preferences."
           }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connectez-vous à votre compte GeoGarage pour afficher les cartes marines en ligne, ou passez à OpenSeaMap dans Préférences de carte."
+          }
         }
       }
     },
     "Sign in to your GeoGarage account to download and access certified marine charts offline." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connectez-vous à votre compte GeoGarage pour télécharger et consulter hors ligne des cartes marines officielles."
+          }
+        }
+      }
     },
     "Sign in to your GeoGarage account to download new offline charts." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connectez-vous à votre compte GeoGarage pour télécharger de nouvelles cartes hors ligne."
+          }
+        }
+      }
     },
     "Sign in with GeoGarage" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se connecter avec GeoGarage"
+          }
+        }
+      }
     },
     "Sign-in was cancelled." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connexion a été annulée."
+          }
+        }
+      }
     },
     "SILENCE ALERT" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "COUPER L'ALERTE"
+          }
+        }
+      }
     },
     "Sillage Terminated" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sillage a été fermé"
+          }
+        }
+      }
     },
     "SLIDE TO CANCEL" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GLISSER POUR ANNULER"
+          }
+        }
+      }
     },
     "SLIDE TO DISARM" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GLISSER POUR DÉSARMER"
+          }
+        }
+      }
     },
     "SLIDE TO WEIGH ANCHOR" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GLISSER POUR RELEVER"
+          }
+        }
+      }
     },
     "Snubber / Chain Hook" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Main de fer / Bosse de chaîne"
+          }
+        }
+      }
     },
     "SOG" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SOG"
+          }
+        }
+      }
     },
     "Solar Ephemeris" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Éphémérides solaires"
+          }
+        }
+      }
     },
     "SOLAR EPHEMERIS - %@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ÉPHÉMÉRIDES SOLAIRES - %@"
+          }
+        }
+      }
     },
     "South-West Bound" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limite Sud-Ouest"
+          }
+        }
+      }
     },
     "SQLCipher (BSD 3-Clause License)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQLCipher (Licence BSD 3 clauses)"
+          }
+        }
+      }
     },
     "Squall Imminent" : {
-      "comment" : "Weather alarm"
+      "comment" : "Weather alarm",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grain imminent"
+          }
+        }
+      }
     },
     "Squall Imminent (High)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grain imminent (sens. élevée)"
+          }
+        }
+      }
     },
     "Standard anchoring procedure and safety radius verification." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Procédure standard de mouillage et vérification du rayon de sécurité."
+          }
+        }
+      }
     },
     "Start" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Démarrer"
+          }
+        }
+      }
     },
     "Start Checklist" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Démarrer la checklist"
+          }
+        }
+      }
     },
     "Start engine; confirm trailing lines are clear of propeller." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Démarrer le moteur ; vérifier qu'aucun bout ne traîne près de l'hélice."
+          }
+        }
+      }
     },
     "Start Route" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Démarrer la route"
+          }
+        }
+      }
     },
     "Start Route…" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Démarrer la route…"
+          }
+        }
+      }
     },
     "Start Time" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heure de début"
+          }
+        }
+      }
     },
     "Started %@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Démarrée le %@"
+          }
+        }
+      }
     },
     "Started %@ • %lld/%lld checked" : {
       "comment" : "Checklist template usage status description when an execution session is currently in progress.",
@@ -1846,209 +5988,710 @@
             "state" : "new",
             "value" : "Started %1$@ • %2$lld/%3$lld checked"
           }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Démarrée le %1$@ • %2$lld/%3$lld %#@checked@"
+          },
+          "substitutions" : {
+            "checked" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "cochée"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "cochées"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
     "Starting Go To stops the navigation in progress." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lancer « Aller vers » arrête la navigation en cours."
+          }
+        }
+      }
     },
     "Starting this route stops the navigation in progress." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Démarrer cette route arrête la navigation en cours."
+          }
+        }
+      }
     },
     "Step title" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Titre de l'étape"
+          }
+        }
+      }
     },
     "Steps" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Étapes"
+          }
+        }
+      }
     },
     "Stop" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrêter"
+          }
+        }
+      }
     },
     "Stop Go To" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrêter « Aller vers »"
+          }
+        }
+      }
     },
     "Stop Route" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrêter la route"
+          }
+        }
+      }
     },
     "Stop Route?" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrêter la route ?"
+          }
+        }
+      }
     },
     "Stop the route before deleting it." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrêtez la route avant de la supprimer."
+          }
+        }
+      }
     },
     "Stop Track Recording" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrêter l'enregistrement de la trace"
+          }
+        }
+      }
     },
     "Storm Warning" : {
-      "comment" : "Weather alarm"
+      "comment" : "Weather alarm",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avis de tempête"
+          }
+        }
+      }
     },
     "Storm Warning (Low)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avis de tempête (sens. faible)"
+          }
+        }
+      }
     },
     "Summary" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Résumé"
+          }
+        }
+      }
     },
     "Sunrise" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lever du soleil"
+          }
+        }
+      }
     },
     "Sunrise / Sunset" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lever / Coucher du soleil"
+          }
+        }
+      }
     },
     "Sunset" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coucher du soleil"
+          }
+        }
+      }
     },
     "Surface Area" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Superficie"
+          }
+        }
+      }
     },
     "Swinging Room & Depth" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cercle d'évitage et profondeur"
+          }
+        }
+      }
     },
     "Swipe a leg to insert a point on it." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Balayez un segment pour y insérer un point."
+          }
+        }
+      }
     },
     "Swipe to delete." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Balayez pour supprimer."
+          }
+        }
+      }
     },
     "Swipe to delete. Tap Reorder to change step order." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Balayez pour supprimer. Touchez Réorganiser pour modifier l'ordre des étapes."
+          }
+        }
+      }
     },
     "System" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Système"
+          }
+        }
+      }
     },
     "Tap Reorder to change category order." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touchez Réorganiser pour modifier l'ordre des catégories."
+          }
+        }
+      }
     },
     "Test electric windlass controls and engage clutch securely." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tester les commandes du guindeau électrique et verrouiller correctement l'embrayage."
+          }
+        }
+      }
     },
     "Test manual and electric bilge pumps for immediate readiness." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tester les pompes de cale manuelles et électriques."
+          }
+        }
+      }
     },
     "Test masthead, steaming, and port/starboard navigation lights." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tester les feux de tête de mât, de hune et bâbord/tribord."
+          }
+        }
+      }
     },
     "The application has been closed by iOS. Active services (like tracking or anchor watch) have been stopped." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'application a été fermée par iOS. Les services actifs (comme l'enregistrement de trace ou la veille de mouillage) ont été arrêtés."
+          }
+        }
+      }
     },
     "The first leg goes directly from your position to the chosen point." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le premier segment va directement de votre position au point choisi."
+          }
+        }
+      }
     },
     "The navigation in progress will end." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La navigation en cours sera arrêtée."
+          }
+        }
+      }
     },
     "The point cannot be placed at that position in the route." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le point ne peut pas être placé à cet endroit dans la route."
+          }
+        }
+      }
     },
     "The points you placed will be lost." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les points que vous avez placés seront perdus."
+          }
+        }
+      }
     },
     "The provided URL is not a valid file." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'URL fournie ne correspond pas à un fichier valide."
+          }
+        }
+      }
     },
     "The route cannot be started from that point." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La route ne peut pas être démarrée depuis ce point."
+          }
+        }
+      }
     },
     "The underlying .mbtiles file is missing or unreachable in local storage. You can delete this orphaned record." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le fichier .mbtiles associé est manquant ou inaccessible dans le stockage local. Vous pouvez supprimer cette entrée orpheline."
+          }
+        }
+      }
     },
     "Their points stay in place as free points." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leurs points restent en place en tant que points libres."
+          }
+        }
+      }
     },
     "Third-Party Licenses" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licences tierces"
+          }
+        }
+      }
     },
     "This category cannot be deleted because it contains checklists." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette catégorie ne peut pas être supprimée car elle contient des checklists."
+          }
+        }
+      }
     },
     "This category cannot be deleted while it contains checklists." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette catégorie ne peut pas être supprimée tant qu'elle contient des checklists."
+          }
+        }
+      }
     },
     "This checklist cannot be deleted because it has log entries." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette checklist ne peut pas être supprimée car elle possède des entrées dans le journal."
+          }
+        }
+      }
     },
     "This checklist category no longer exists." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette catégorie de checklists n'existe plus."
+          }
+        }
+      }
     },
     "This checklist is already finished." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette checklist est déjà terminée."
+          }
+        }
+      }
     },
     "This checklist is no longer available." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette checklist n'est plus disponible."
+          }
+        }
+      }
     },
     "This checklist no longer exists." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette checklist n'existe plus."
+          }
+        }
+      }
     },
     "This route is being sailed. Stop the navigation to change it." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette route est en cours de navigation. Arrêtez la navigation pour la modifier."
+          }
+        }
+      }
     },
     "This step no longer exists in the checklist." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette étape n'existe plus dans la checklist."
+          }
+        }
+      }
     },
     "This waypoint belongs to the route being sailed and cannot be moved. Stop the navigation first." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce waypoint appartient à la route en cours de navigation et ne peut pas être déplacé. Arrêtez d'abord la navigation."
+          }
+        }
+      }
     },
     "This will clear your current progress on \"%@\"." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cela effacera votre progression actuelle sur « %@ »."
+          }
+        }
+      }
     },
     "This will clear your current progress." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cela effacera votre progression actuelle."
+          }
+        }
+      }
     },
     "This will permanently delete this log entry." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cela supprimera définitivement cette entrée du journal."
+          }
+        }
+      }
     },
     "Throw horseshoe buoy, Danbuoy, and strobe light immediately." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lancer immédiatement la bouée fer à cheval, la perche IOR et le feu à retournement."
+          }
+        }
+      }
     },
     "Time" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heure"
+          }
+        }
+      }
     },
     "Time Horizon" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Horizon temporel"
+          }
+        }
+      }
     },
     "Time Sensitive alerts are disabled. Focus modes may silence anchor alarms." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les alertes urgentes sont désactivées. Les modes de concentration peuvent mettre en sourdine les alarmes de mouillage."
+          }
+        }
+      }
     },
     "Title" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Titre"
+          }
+        }
+      }
     },
     "To alert you if your vessel drags anchor, %@ needs continuous background GPS access." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour vous alerter si votre navire chasse sur son ancre, %@ a besoin d'un accès continu au GPS en arrière-plan."
+          }
+        }
+      }
     },
     "Today" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aujourd'hui"
+          }
+        }
+      }
     },
     "Total size: %@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taille totale : %@"
+          }
+        }
+      }
     },
     "Track" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trace"
+          }
+        }
+      }
     },
     "Track Log Distance" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Distance de trace"
+          }
+        }
+      }
     },
     "Track Recording" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrement de trace"
+          }
+        }
+      }
     },
     "Tracks" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traces"
+          }
+        }
+      }
     },
     "Transmit VHF DSC Alert and Mayday call on Channel 16." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Émettre une alerte VHF ASN et un appel Mayday sur le canal 16."
+          }
+        }
+      }
     },
     "Trigger MOB waypoint on GPS/plotter to record recovery datum." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déclencher un waypoint MOB sur le GPS/traceur pour enregistrer la position de récupération."
+          }
+        }
+      }
     },
     "Triggers on drops ≥ 1.5 hPa within 3h or ≥ 2.0 hPa within 1h. Ideal for squall detection." : {
-      "comment" : "High sensitivity explanation"
+      "comment" : "High sensitivity explanation",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se déclenche dès une chute ≥ 1,5 hPa en 3 h ou ≥ 2,0 hPa en 1 h. Idéal pour détecter les grains."
+          }
+        }
+      }
     },
     "Triggers on drops ≥ 3.0 hPa within 3h. Standard setting for gale warnings." : {
-      "comment" : "Medium sensitivity explanation"
+      "comment" : "Medium sensitivity explanation",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se déclenche dès une chute ≥ 3,0 hPa en 3 h. Réglage standard pour les avis de coup de vent."
+          }
+        }
+      }
     },
     "Triggers on drops ≥ 5.0 hPa within 3h. Recommended offshore to avoid alarm fatigue." : {
-      "comment" : "Low sensitivity explanation"
+      "comment" : "Low sensitivity explanation",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se déclenche dès une chute ≥ 5,0 hPa en 3 h. Recommandé au large pour éviter la saturation d'alarmes."
+          }
+        }
+      }
     },
     "True North (°T)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nord vrai (°V)"
+          }
+        }
+      }
     },
     "True to Magnetic: add %@ • Magnetic to True: subtract %@" : {
       "localizations" : {
@@ -2056,6 +6699,12 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "True to Magnetic: add %1$@ • Magnetic to True: subtract %2$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vrai vers magnétique : ajouter %1$@ • Magnétique vers vrai : soustraire %2$@"
           }
         }
       }
@@ -2067,80 +6716,254 @@
             "state" : "new",
             "value" : "True to Magnetic: subtract %1$@ • Magnetic to True: add %2$@"
           }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vrai vers magnétique : soustraire %1$@ • Magnétique vers vrai : ajouter %2$@"
+          }
         }
       }
     },
     "TTG" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TTG"
+          }
+        }
+      }
     },
     "Tuck in reef 1 or 2 before boat becomes over-canvassed." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prendre un ou deux ris avant que le bateau ne soit surtoilé."
+          }
+        }
+      }
     },
     "Two consecutive route points cannot share the same position." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deux points consécutifs d'une route ne peuvent pas partager la même position."
+          }
+        }
+      }
     },
     "Unable to load category details. Please try again." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de charger les détails de la catégorie. Veuillez réessayer."
+          }
+        }
+      }
     },
     "Unable to load checklist categories. Please try again." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de charger les catégories de checklists. Veuillez réessayer."
+          }
+        }
+      }
     },
     "Unable to Save Route" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d'enregistrer la route"
+          }
+        }
+      }
     },
     "Unable to verify available storage space. Download cancelled to protect existing offline charts." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de vérifier l'espace de stockage disponible. Téléchargement annulé pour protéger les cartes hors ligne existantes."
+          }
+        }
+      }
     },
     "Unavailable" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indisponible"
+          }
+        }
+      }
     },
     "Unchecked" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non cochée"
+          }
+        }
+      }
     },
     "Undo" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annuler"
+          }
+        }
+      }
     },
     "Unknown" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inconnu"
+          }
+        }
+      }
     },
     "Unknown Chart" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carte inconnue"
+          }
+        }
+      }
     },
     "Unnamed Chart" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carte sans nom"
+          }
+        }
+      }
     },
     "Unnamed Track" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trace sans nom"
+          }
+        }
+      }
     },
     "Unnamed Waypoint" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waypoint sans nom"
+          }
+        }
+      }
     },
     "Unpin instrument" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Désépingler l'instrument"
+          }
+        }
+      }
     },
     "Used in routes: %@." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilisé dans les routes : %@."
+          }
+        }
+      }
     },
     "User is not authenticated with GeoGarage. Please login first." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilisateur non authentifié sur GeoGarage. Veuillez d'abord vous connecter."
+          }
+        }
+      }
     },
     "Valid until %@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Valide jusqu'au %@"
+          }
+        }
+      }
     },
     "Validity Period" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Période de validité"
+          }
+        }
+      }
     },
     "Variation" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déclinaison"
+          }
+        }
+      }
     },
     "Verify PFDs/harnesses, flares, and VHF channel 16 radio." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifier les gilets/harnais, les fusées de détresse et la VHF sur le canal 16."
+          }
+        }
+      }
     },
     "Verify seawater cooling intake valve is open." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifier que la vanne d'eau de mer de refroidissement est ouverte."
+          }
+        }
+      }
     },
     "Version" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version"
+          }
+        }
+      }
     },
     "Vessel position is %@ from anchor point (radius limit: %@)." : {
       "localizations" : {
@@ -2149,41 +6972,126 @@
             "state" : "new",
             "value" : "Vessel position is %1$@ from anchor point (radius limit: %2$@)."
           }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le navire se trouve à %1$@ du point de mouillage (rayon limite : %2$@)."
+          }
         }
       }
     },
     "Vigilance" : {
-      "comment" : "Weather alarm"
+      "comment" : "Weather alarm",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vigilance"
+          }
+        }
+      }
     },
     "Vigilance (High)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vigilance (sens. élevée)"
+          }
+        }
+      }
     },
     "Visible on chart" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visible sur la carte"
+          }
+        }
+      }
     },
     "W" : {
-      "comment" : "West cardinal point"
+      "comment" : "West cardinal point",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O"
+          }
+        }
+      }
     },
     "Waiting for connection" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente de connexion"
+          }
+        }
+      }
     },
     "Waiting for GPS fix. Alarm will sound if the signal is not restored." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente d'un fix GPS. L'alarme retentira si le signal n'est pas rétabli."
+          }
+        }
+      }
     },
     "Waiting for GPS..." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente du GPS…"
+          }
+        }
+      }
     },
     "Waiting for network connection…" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente d'une connexion réseau…"
+          }
+        }
+      }
     },
     "Waiting in download queue…" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente dans la file de téléchargement…"
+          }
+        }
+      }
     },
     "WARNING: %@ is an electronic navigational aid designed for situational awareness only. It must not be used as the primary means of navigation. This application does not replace official government charts, official notices to mariners, or prudent seamanship. The captain of the vessel assumes all responsibility and liability for the safety of the ship and its crew. Never rely on a single source of information and always maintain a proper visual lookout." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AVERTISSEMENT : %@ est une aide électronique à la navigation conçue uniquement comme aide à l'appréciation de la situation. Elle ne doit pas être utilisée comme moyen principal de navigation. Cette application ne remplace pas les cartes marines officielles, les avis aux navigateurs ni le sens marin. Le chef de bord assume l'entière responsabilité de la sécurité du navire et de son équipage. Ne vous fiez jamais à une seule source d'information et maintenez toujours une veille visuelle appropriée."
+          }
+        }
+      }
     },
     "Waypoint" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waypoint"
+          }
+        }
+      }
     },
     "Waypoint %lld of %lld" : {
       "localizations" : {
@@ -2192,71 +7100,236 @@
             "state" : "new",
             "value" : "Waypoint %1$lld of %2$lld"
           }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waypoint %1$lld sur %2$lld"
+          }
         }
       }
     },
     "Waypoint bearings, cross-track error (XTE), ruler measurements, and anchor swing distances use spherical Great Circle trigonometry (R = 6,371 km). Recorded track distances use the WGS-84 ellipsoid, while the COG predictor vector projects along a Mercator rhumb line." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les relèvements de waypoints, l'écart de route (XTE), les mesures à la règle et les distances d'évitage au mouillage utilisent la trigonométrie sphérique orthodromique (R = 6 371 km). Les distances des traces enregistrées utilisent l'ellipsoïde WGS-84, tandis que le vecteur prédictif COG est projeté selon une loxodromie de Mercator."
+          }
+        }
+      }
     },
     "Waypoint in Use" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waypoint utilisé"
+          }
+        }
+      }
     },
     "Waypoint not found in the database." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waypoint introuvable dans la base de données."
+          }
+        }
+      }
     },
     "Waypoints" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waypoints"
+          }
+        }
+      }
     },
     "Weather & Tides" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Météo et marées"
+          }
+        }
+      }
     },
     "Weather Alarm: %@" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alarme météo : %@"
+          }
+        }
+      }
     },
     "Weather Alarms" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alarmes météo"
+          }
+        }
+      }
     },
     "Weather Alerts" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alertes météo"
+          }
+        }
+      }
     },
     "Website" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Site web"
+          }
+        }
+      }
     },
     "WGS-84 Ellipsoid" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ellipsoïde WGS-84"
+          }
+        }
+      }
     },
     "WIND" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VENT"
+          }
+        }
+      }
     },
     "Windlass Pre-check" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérification du guindeau"
+          }
+        }
+      }
     },
     "Wintering & Maintenance" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hivernage et entretien"
+          }
+        }
+      }
     },
     "WPT" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WPT"
+          }
+        }
+      }
     },
     "XTE" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "XTE"
+          }
+        }
+      }
     },
     "Yesterday" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier"
+          }
+        }
+      }
     },
     "You can change this at any time in the Settings app." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous pouvez modifier ce réglage à tout moment dans l'app Réglages."
+          }
+        }
+      }
     },
     "You have ^[%lld offline chart](inflect: true) downloaded with this account. If you log out, your offline charts will be deleted. Are you sure you want to log out?" : {
-
+      "localizations" : {
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Vous avez %lld carte hors ligne téléchargée avec ce compte. Si vous vous déconnectez, votre carte hors ligne sera supprimée. Voulez-vous vraiment vous déconnecter ?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Vous avez %lld cartes hors ligne téléchargées avec ce compte. Si vous vous déconnectez, vos cartes hors ligne seront supprimées. Voulez-vous vraiment vous déconnecter ?"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Your session has expired. Please log in again." : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre session a expiré. Veuillez vous reconnecter."
+          }
+        }
+      }
     },
     "Zenith 90.83° (-0.833°)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zénith 90,83° (-0,833°)"
+          }
+        }
+      }
     },
     "Zenith 102° (-12°)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zénith 102° (-12°)"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

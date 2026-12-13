@@ -28,10 +28,24 @@
       "shouldTranslate" : false
     },
     "GPS Exchange Format (GPX)" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Format d'échange GPS (GPX)"
+          }
+        }
+      }
     },
     "MBTiles Map Archive" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archive de carte MBTiles"
+          }
+        }
+      }
     },
     "NSLocationAlwaysAndWhenInUseUsageDescription" : {
       "comment" : "Privacy - Location Always and When In Use Usage Description",
@@ -41,6 +55,12 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Sillage requires your background location to record your GPS track and maintain navigation alarms while the screen is off."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sillage a besoin de votre position en arrière-plan pour enregistrer votre trace GPS et maintenir les alarmes de navigation lorsque l'écran est éteint."
           }
         }
       }
@@ -54,6 +74,12 @@
             "state" : "new",
             "value" : "Sillage requires your location to display your vessel on the chart in real-time."
           }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sillage a besoin de votre position pour afficher votre navire sur la carte en temps réel."
+          }
         }
       }
     },
@@ -65,6 +91,12 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Sillage requires access to the barometer to monitor for rapid pressure drops and trigger weather alarms."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sillage a besoin d'accéder au baromètre pour surveiller les chutes rapides de pression et déclencher les alarmes météo."
           }
         }
       }
