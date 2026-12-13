@@ -42,6 +42,74 @@ final class TelemetrySpotlightOverlayTests: XCTestCase {
     XCTAssertNil(TelemetrySpotlightOverlay.steppedMetric(from: .xte, in: [.sog, .cog], offset: 1))
   }
 
+  func testSwipeStep_CommitsOnDistanceOrVelocityAndCancelsOnReverseFlick() {
+    let width: CGFloat = 340
+
+    // Slow drag past 20% of width commits in drag direction.
+    XCTAssertEqual(
+      TelemetrySpotlightOverlay.swipeStep(translation: -75, predictedTranslation: -75, pageWidth: width),
+      1
+    )
+    XCTAssertEqual(
+      TelemetrySpotlightOverlay.swipeStep(translation: 75, predictedTranslation: 75, pageWidth: width),
+      -1
+    )
+
+    // Short fast flick commits via predicted velocity.
+    XCTAssertEqual(
+      TelemetrySpotlightOverlay.swipeStep(translation: -28, predictedTranslation: -160, pageWidth: width),
+      1
+    )
+    XCTAssertEqual(
+      TelemetrySpotlightOverlay.swipeStep(translation: 28, predictedTranslation: 160, pageWidth: width),
+      -1
+    )
+
+    // Too short and slow returns nil.
+    XCTAssertNil(
+      TelemetrySpotlightOverlay.swipeStep(translation: -25, predictedTranslation: -35, pageWidth: width)
+    )
+    XCTAssertNil(
+      TelemetrySpotlightOverlay.swipeStep(translation: 0, predictedTranslation: -150, pageWidth: width)
+    )
+
+    // Reversing back past zero cancels the swipe instead of flipping direction.
+    XCTAssertNil(
+      TelemetrySpotlightOverlay.swipeStep(translation: -85, predictedTranslation: 20, pageWidth: width)
+    )
+    XCTAssertNil(
+      TelemetrySpotlightOverlay.swipeStep(translation: 85, predictedTranslation: -20, pageWidth: width)
+    )
+  }
+
+  func testSwipeStep_ClampsDistanceThresholdAcrossCompactAndWideCards() {
+    // Zero / very narrow width clamps distance threshold to 40pt minimum.
+    XCTAssertNil(
+      TelemetrySpotlightOverlay.swipeStep(translation: -39, predictedTranslation: -39, pageWidth: 0)
+    )
+    XCTAssertEqual(
+      TelemetrySpotlightOverlay.swipeStep(translation: -40, predictedTranslation: -40, pageWidth: 0),
+      1
+    )
+
+    // Wide iPad card (460pt) clamps distance threshold to 80pt maximum (not 92pt).
+    XCTAssertNil(
+      TelemetrySpotlightOverlay.swipeStep(translation: -79, predictedTranslation: -79, pageWidth: 460)
+    )
+    XCTAssertEqual(
+      TelemetrySpotlightOverlay.swipeStep(translation: -80, predictedTranslation: -80, pageWidth: 460),
+      1
+    )
+  }
+
+  func testShouldDismissVertically_HandlesDistanceVelocityAndCancel() {
+    XCTAssertTrue(TelemetrySpotlightOverlay.shouldDismissVertically(translation: 70, predictedTranslation: 70))
+    XCTAssertTrue(TelemetrySpotlightOverlay.shouldDismissVertically(translation: 30, predictedTranslation: 160))
+    XCTAssertFalse(TelemetrySpotlightOverlay.shouldDismissVertically(translation: 30, predictedTranslation: 45))
+    XCTAssertFalse(TelemetrySpotlightOverlay.shouldDismissVertically(translation: -80, predictedTranslation: -80))
+    XCTAssertFalse(TelemetrySpotlightOverlay.shouldDismissVertically(translation: 80, predictedTranslation: -10))
+  }
+
   func testTelemetrySpotlightOverlay_RendersInUIHostingController() throws {
     let defaults = try XCTUnwrap(isolatedDefaults?.defaults)
     let preferences = PreferencesService(defaults: defaults)
