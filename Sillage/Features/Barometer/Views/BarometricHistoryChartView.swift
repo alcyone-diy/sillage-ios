@@ -36,11 +36,14 @@ public struct BarometricHistoryChartView: View {
   /// Width of the chart plot area in points (excluding Y-axis labels), dynamically updated via `ChartProxy.plotFrame`
   @State private var plotWidth: CGFloat = 300.0
 
+  /// Horizontal leading offset of the visible plot viewport in Chart coordinates (width of the leading Y-axis)
+  @State private var plotLeadingX: CGFloat = 0.0
+
   /// Live rendered width of the inspection callout badge so clamping matches actual Dynamic Type layout
   @State private var measuredCalloutWidth: CGFloat?
-  
-  /// UI font matching the Day AxisValueLabel for exact typographical width measurement
-  private let labelFont = UIFont.systemFont(ofSize: 11, weight: .bold)
+
+  /// Minimum visual clearance (in points) between a day label and the dashed midnight divider
+  private let dayBoundaryPadding: CGFloat = 4.0
   
   public init(viewModel: BarometerViewModel) {
     self.viewModel = viewModel
@@ -54,53 +57,51 @@ public struct BarometricHistoryChartView: View {
     )
     let xAxisTicks = Self.xAxisHourTicks(in: xDomain, hourStride: xAxisHourStride)
     let yAxis = yAxisScale
-    Chart {
-      pressureLineMarks
-      inspectionMarks(topY: yAxis.domain.upperBound)
-    }
-    .chartScrollableAxes(.horizontal)
-    .chartXVisibleDomain(length: visibleDurationSeconds)
-    .chartScrollPosition(x: $scrollPosition)
-    .chartXSelection(value: $selectedDate)
-    .chartXScale(domain: xDomain)
-    .chartYScale(domain: yAxis.domain)
-    .chartYAxis {
-      leadingPressureAxisMarks(values: yAxis.ticks)
-    }
-    .chartXAxis {
-      topMidnightGridMarks
-      topDayLabelMarks
-      bottomHourAxisMarks(values: xAxisTicks)
-    }
-    .overlay {
-      if viewModel.chartData.isEmpty {
-        Text("No data recorded for this time period")
-          .marineFont(.caption)
-          .foregroundColor(marineTheme.colors.textSecondary)
+    VStack(spacing: 2) {
+      // Rendered above `Chart` (not as `AxisMarks`) so labels clip cleanly at the plot edges and never pop mid-exit.
+      dayHeaderStrip(in: xDomain)
+      Chart {
+        pressureLineMarks
+        inspectionMarks(topY: yAxis.domain.upperBound)
       }
-    }
-    .chartBackground { proxy in
-      // Measure the *visible* 24h plot width, NOT `geometry[plotFrame].width`:
-      // on a `.chartScrollableAxes(.horizontal)` chart, `plotFrame.width` is the entire 7-day scrollable
-      // content width (~7x the viewport), which would under-clamp the callout by 7x.
-      GeometryReader { geometry in
-        let resolvedPlotWidth = Self.visiblePlotWidth(
-          proxy: proxy,
-          geometry: geometry,
-          domainEnd: viewModel.latestTimestamp,
-          visibleDuration: visibleDurationSeconds
-        )
-        Color.clear
-          .onAppear {
-            if resolvedPlotWidth > 0 && resolvedPlotWidth != plotWidth {
-              plotWidth = resolvedPlotWidth
+      .chartScrollableAxes(.horizontal)
+      .chartXVisibleDomain(length: visibleDurationSeconds)
+      .chartScrollPosition(x: $scrollPosition)
+      .chartXSelection(value: $selectedDate)
+      .chartXScale(domain: xDomain)
+      .chartYScale(domain: yAxis.domain)
+      .chartYAxis {
+        leadingPressureAxisMarks(values: yAxis.ticks)
+      }
+      .chartXAxis {
+        // Midnight gridlines stay in `Chart` while day names render in `dayHeaderStrip` above.
+        topMidnightGridMarks
+        bottomHourAxisMarks(values: xAxisTicks)
+      }
+      .overlay {
+        if viewModel.chartData.isEmpty {
+          Text("No data recorded for this time period")
+            .marineFont(.caption)
+            .foregroundColor(marineTheme.colors.textSecondary)
+        }
+      }
+      .chartBackground { proxy in
+        // Keep plot metrics independent of `scrollPosition` and `plotFrame.minX` so scrolling never mutates `@State`.
+        GeometryReader { geometry in
+          let metrics = Self.visiblePlotMetrics(
+            proxy: proxy,
+            geometry: geometry,
+            domainEnd: viewModel.latestTimestamp,
+            visibleDuration: visibleDurationSeconds
+          )
+          Color.clear
+            .onAppear {
+              updatePlotMetrics(metrics)
             }
-          }
-          .onChange(of: resolvedPlotWidth) { _, newWidth in
-            if newWidth > 0 && newWidth != plotWidth {
-              plotWidth = newWidth
+            .onChange(of: metrics) { _, newMetrics in
+              updatePlotMetrics(newMetrics)
             }
-          }
+        }
       }
     }
     .onChange(of: selectedDate) { _, newDate in
@@ -213,24 +214,6 @@ public struct BarometricHistoryChartView: View {
     AxisMarks(position: .top, values: .stride(by: .day)) { (_: AxisValue) in
       AxisGridLine(stroke: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
         .foregroundStyle(marineTheme.colors.textSecondary.opacity(0.45))
-    }
-  }
-  
-  /// Day name labels dynamically positioned following rules:
-  /// 1. Never crosses day boundaries (previous/next day)
-  /// 2. If insufficient visible space, placed at day edge and clipped by chart bounds
-  /// 3. When sufficient space is available, centered in the visible day section
-  @AxisContentBuilder
-  private var topDayLabelMarks: some AxisContent {
-    AxisMarks(position: .top, values: visibleDayAnchors.map(\.date)) { (value: AxisValue) in
-      if let date = value.as(Date.self),
-         let label = visibleDayAnchors.first(where: { $0.date == date })?.label {
-        AxisValueLabel(anchor: .bottom, collisionResolution: .disabled) {
-          Text(label)
-            .font(.system(size: 11, weight: .bold))
-            .foregroundColor(marineTheme.colors.textSecondary)
-        }
-      }
     }
   }
   
@@ -555,6 +538,43 @@ public struct BarometricHistoryChartView: View {
     }
   }
 
+  /// Measured horizontal geometry of the visible 24-hour plot viewport in the Chart's coordinate space.
+  struct VisiblePlotMetrics: Equatable, Sendable {
+    let leadingX: CGFloat
+    let width: CGFloat
+  }
+
+  /// Resolves both the leading X offset (Y-axis width) and visible 24-hour plot width on a horizontally scrollable chart.
+  /// Strictly independent of `scrollPosition` and `plotFrame.minX` so it never triggers `@State` updates mid-scroll.
+  static func visiblePlotMetrics(
+    proxy: ChartProxy,
+    geometry: GeometryProxy,
+    domainEnd: Date,
+    visibleDuration: TimeInterval
+  ) -> VisiblePlotMetrics {
+    let width = visiblePlotWidth(
+      proxy: proxy,
+      geometry: geometry,
+      domainEnd: domainEnd,
+      visibleDuration: visibleDuration
+    )
+    // Only a leading Y-axis is present (no trailing Y-axis), so the remaining leading inset equals `totalWidth - plotWidth`.
+    let leadingX = max(geometry.size.width - width, 0)
+    return VisiblePlotMetrics(leadingX: leadingX, width: width)
+  }
+
+  private func updatePlotMetrics(_ metrics: VisiblePlotMetrics) {
+    // Ignore transient zero-width layout passes (e.g. rotation or sheet transitions) so `plotLeadingX`
+    // is never reset to 0 over the leading Y-axis.
+    guard metrics.width > 0 else { return }
+    if abs(metrics.width - plotWidth) > 0.5 {
+      plotWidth = metrics.width
+    }
+    if metrics.leadingX >= 0 && abs(metrics.leadingX - plotLeadingX) > 0.5 {
+      plotLeadingX = metrics.leadingX
+    }
+  }
+
   /// Resolves the visible plot viewport width (excluding the leading Y-axis) on a horizontally scrollable chart.
   /// Uses the pixel span of one `visibleDuration` via `proxy.position(forX:)` because `proxy.plotFrame.width`
   /// spans the full scrollable content domain (7 days) rather than the visible 24-hour viewport.
@@ -636,63 +656,180 @@ public struct BarometricHistoryChartView: View {
   }
   
   // MARK: - Day Label Positioning Helpers
-  
-  private struct DayAnchorItem: Identifiable, Equatable {
-    var id: Date { date }
-    let date: Date
+
+  /// Represents a calendar day overlapping the visible 24-hour chart viewport, with its midnight bounds expressed
+  /// as normalized fractions of the visible 24-hour viewport (`0.0` = leading plot edge, `1.0` = trailing plot edge).
+  struct DayHeaderSegment: Identifiable, Equatable, Sendable {
+    var id: Date { dayStart }
+    let dayStart: Date
+    let nextDayStart: Date
     let label: String
-  }
-  
-  /// Converts the exact typographic point width of a label into a TimeInterval in the 24-hour viewport
-  private func labelWidthTime(for label: String) -> TimeInterval {
-    let size = (label as NSString).size(withAttributes: [.font: labelFont])
-    let widthInPoints = size.width
-    let effectiveChartWidth = max(plotWidth, 100.0)
-    return (Double(widthInPoints) / Double(effectiveChartWidth)) * visibleDurationSeconds
-  }
-  
-  /// Computes the dynamic horizontal anchors for day labels adhering to rules 1, 2, and 3
-  private var visibleDayAnchors: [DayAnchorItem] {
-    let calendar = Calendar.current
-    let visibleStart = scrollPosition
-    let visibleEnd = scrollPosition.addingTimeInterval(visibleDurationSeconds)
-    let startOfToday = calendar.startOfDay(for: viewModel.latestTimestamp)
-    
-    return (0...7).compactMap { daysAgo -> DayAnchorItem? in
-      guard let dayStart = calendar.date(byAdding: .day, value: -daysAgo, to: startOfToday),
-            let nextDayStart = calendar.date(byAdding: .day, value: 1, to: dayStart) else {
-        return nil
-      }
-      
-      let dayEnd = min(nextDayStart, viewModel.latestTimestamp)
-      let segmentStart = max(dayStart, visibleStart)
-      let segmentEnd = min(dayEnd, visibleEnd)
-      
-      // Ensure the day intersects the current viewport
-      guard segmentEnd > segmentStart else {
-        return nil
-      }
-      
-      let label = formatDayLabel(dayStart)
-      // Exact typographic half-width converted to time domain
-      let exactLabelDuration = labelWidthTime(for: label)
-      let labelMargin: TimeInterval = exactLabelDuration / 2.0
-      
-      let fullDayDuration = dayEnd.timeIntervalSince(dayStart)
-      let visibleDuration = segmentEnd.timeIntervalSince(segmentStart)
-      let visibleMidpoint = segmentStart.addingTimeInterval(visibleDuration / 2.0)
-      let minAnchor = dayStart.addingTimeInterval(labelMargin)
-      let maxAnchor = dayEnd.addingTimeInterval(-labelMargin)
-      
-      let anchorDate: Date
-      if fullDayDuration < labelMargin * 2 {
-        anchorDate = dayStart.addingTimeInterval(fullDayDuration / 2.0)
-      } else {
-        anchorDate = min(max(visibleMidpoint, minAnchor), maxAnchor)
-      }
-      
-      return DayAnchorItem(date: anchorDate, label: label)
+    let leftFraction: CGFloat
+    let rightFraction: CGFloat
+
+    /// Returns whether this day's label has at least one visible pixel inside `[0, plotWidth]` after respecting
+    /// `boundaryPadding` from midnight. Independent of `labelWidth` because narrow labels pin to their midnight edge.
+    nonisolated func hasVisibleLabelPixels(plotWidth: CGFloat, boundaryPadding: CGFloat = 4.0) -> Bool {
+      guard plotWidth.isFinite, plotWidth > 0 else { return false }
+      let dayLeftX = leftFraction * plotWidth
+      let dayRightX = rightFraction * plotWidth
+      return (dayLeftX + boundaryPadding) < plotWidth && (dayRightX - boundaryPadding) > 0
     }
+  }
+
+  /// Positions day header labels using their exact rendered SwiftUI widths so they stay centered when space allows,
+  /// clamp smoothly against midnight boundaries when space is narrow, and clip cleanly at the plot viewport edges.
+  ///
+  /// `segmentFractions` is stored directly on the `Layout` (not via `LayoutValueKey`) so SwiftUI reliably invalidates
+  /// and re-runs `placeSubviews` on every scroll frame even when the visible day labels and IDs remain unchanged.
+  struct DayHeaderStripLayout: Layout {
+    let segmentFractions: [ClosedRange<CGFloat>]
+    let boundaryPadding: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+      let width = proposal.width ?? 0
+      let maxHeight = subviews.reduce(CGFloat.zero) { currentMax, subview in
+        max(currentMax, subview.sizeThatFits(.unspecified).height)
+      }
+      return CGSize(width: width, height: maxHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+      for (subview, fraction) in zip(subviews, segmentFractions) {
+        let dayLeftX = fraction.lowerBound * bounds.width
+        let dayRightX = fraction.upperBound * bounds.width
+        let labelSize = subview.sizeThatFits(.unspecified)
+        let centerX = BarometricHistoryChartView.dayLabelCenterX(
+          dayLeftX: dayLeftX,
+          dayRightX: dayRightX,
+          plotWidth: bounds.width,
+          labelWidth: labelSize.width,
+          boundaryPadding: boundaryPadding
+        )
+        // If an entire calendar day were ever narrower than the label itself (extreme narrow viewport),
+        // constrain the proposed width to the day band so the text still cannot cross midnight.
+        let maxDayWidth = max(dayRightX - dayLeftX - (boundaryPadding * 2.0), 0)
+        let placedWidth = labelSize.width <= maxDayWidth ? labelSize.width : maxDayWidth
+        subview.place(
+          at: CGPoint(x: bounds.minX + centerX, y: bounds.midY),
+          anchor: .center,
+          proposal: ProposedViewSize(width: placedWidth, height: labelSize.height)
+        )
+      }
+    }
+  }
+
+  /// Horizontally clipped header strip aligned directly above the visible 24-hour plot area.
+  /// Lives outside `AxisMarks` because Swift Charts drops axis labels once their center exits the viewport
+  /// and lets them bleed over the leading Y-axis.
+  @ViewBuilder
+  private func dayHeaderStrip(in domain: ClosedRange<Date>) -> some View {
+    let segments = Self.visibleDayHeaderSegments(
+      visibleStart: scrollPosition,
+      visibleDuration: visibleDurationSeconds,
+      domain: domain,
+      labelProvider: formatDayLabel
+    )
+    let accessibleDayLabels = segments
+      .filter { $0.hasVisibleLabelPixels(plotWidth: plotWidth, boundaryPadding: dayBoundaryPadding) }
+      .map(\.label)
+
+    ZStack(alignment: .leading) {
+      // Invisible height baseline prevents vertical layout jitter if the strip ever re-evaluates with zero segments.
+      Text(verbatim: "M")
+        .marineFont(.caption2)
+        .fontWeight(.bold)
+        .hidden()
+        .accessibilityHidden(true)
+
+      DayHeaderStripLayout(
+        segmentFractions: segments.map { $0.leftFraction...$0.rightFraction },
+        boundaryPadding: dayBoundaryPadding
+      ) {
+        ForEach(segments) { segment in
+          Text(segment.label)
+            .marineFont(.caption2)
+            .fontWeight(.bold)
+            .lineLimit(1)
+            .foregroundColor(marineTheme.colors.textSecondary)
+        }
+      }
+    }
+    // Cap Dynamic Type on the container so the `"M"` height baseline and day labels stay synced within the 175pt chart.
+    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .clipped()
+    .padding(.leading, plotLeadingX)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(accessibleDayLabels.joined(separator: ", "))
+    .accessibilityHidden(accessibleDayLabels.isEmpty)
+  }
+
+  /// Enumerates all calendar days intersecting both the visible 24-hour viewport and the chart's history domain,
+  /// projecting each day's midnight boundaries (`dayStart`, `nextDayStart`) into normalized viewport fractions (`0...1`).
+  static func visibleDayHeaderSegments(
+    visibleStart: Date,
+    visibleDuration: TimeInterval,
+    domain: ClosedRange<Date>,
+    calendar: Calendar = .current,
+    labelProvider: (Date) -> String
+  ) -> [DayHeaderSegment] {
+    guard visibleDuration.isFinite, visibleDuration > 0, domain.lowerBound <= domain.upperBound else { return [] }
+    let visibleEnd = visibleStart.addingTimeInterval(visibleDuration)
+    var segments: [DayHeaderSegment] = []
+    var dayStart = calendar.startOfDay(for: visibleStart)
+
+    while dayStart < visibleEnd {
+      guard let nextDay = calendar.date(byAdding: .day, value: 1, to: dayStart) else { break }
+      let nextDayStart = calendar.startOfDay(for: nextDay)
+      guard nextDayStart > dayStart else { break }
+
+      if dayStart < domain.upperBound && nextDayStart > domain.lowerBound {
+        // Project full calendar midnight bounds [dayStart, nextDayStart] — never clamp to `domain`.
+        // Clamping Today (e.g. at 00:16) or D-7 (at 23:45) to `domain` would collapse the day span
+        // below the label width and cause the label to spill across midnight into the adjacent day.
+        let leftFraction = CGFloat(dayStart.timeIntervalSince(visibleStart) / visibleDuration)
+        let rightFraction = CGFloat(nextDayStart.timeIntervalSince(visibleStart) / visibleDuration)
+        segments.append(
+          DayHeaderSegment(
+            dayStart: dayStart,
+            nextDayStart: nextDayStart,
+            label: labelProvider(dayStart),
+            leftFraction: leftFraction,
+            rightFraction: rightFraction
+          )
+        )
+      }
+      dayStart = nextDayStart
+    }
+    return segments
+  }
+
+  /// Computes the continuous horizontal center X (in plot coordinates `0...plotWidth`) for a day header label.
+  ///
+  /// - Rule 1: Never crosses either midnight boundary (`dayLeftX` / `dayRightX`), preserving `boundaryPadding` clearance.
+  /// - Rule 2: When the visible portion of the day is wide enough for the full label, centers the label in that visible band.
+  /// - Rule 3: When the visible portion is narrower, pins the label symmetrically against the visible midnight boundary
+  ///   with the adjacent day so it glides smoothly in/out behind the plot edge clip with zero jumps.
+  nonisolated static func dayLabelCenterX(
+    dayLeftX: CGFloat,
+    dayRightX: CGFloat,
+    plotWidth: CGFloat,
+    labelWidth: CGFloat,
+    boundaryPadding: CGFloat = 4.0
+  ) -> CGFloat {
+    let visibleLeft = max(dayLeftX, 0)
+    let visibleRight = min(dayRightX, plotWidth)
+    let visibleCenter = (visibleLeft + visibleRight) / 2.0
+
+    let halfSpan = (labelWidth / 2.0) + boundaryPadding
+    let minCenter = dayLeftX + halfSpan
+    let maxCenter = dayRightX - halfSpan
+
+    guard minCenter <= maxCenter else {
+      return (dayLeftX + dayRightX) / 2.0
+    }
+    return min(max(visibleCenter, minCenter), maxCenter)
   }
   
   /// Formats a legible day label for a given midnight boundary date ("Today", "Yesterday", or "<Weekday> (D-<N>)").
