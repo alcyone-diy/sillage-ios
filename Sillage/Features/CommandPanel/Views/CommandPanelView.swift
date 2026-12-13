@@ -15,6 +15,7 @@ import CoreLocation
 struct CommandPanelView: View {
   @Environment(PanelManagerViewModel.self) private var viewModel
   @Environment(ChartViewModel.self) private var chartViewModel
+  @Environment(SavedTrackDisplayViewModel.self) private var savedTrackDisplayViewModel
   @Environment(AppViewModel.self) private var appViewModel
   @Environment(AppEnvironment.self) private var appEnvironment
   @Environment(\.marineTheme) private var marineTheme
@@ -267,7 +268,8 @@ struct CommandPanelView: View {
         trackService: appEnvironment.trackService,
         trackRecordingService: trackRecordingService,
         onViewRequested: { id in
-          try await chartViewModel.loadAndDisplaySavedTrack(sessionID: id)
+          guard let framing = try await savedTrackDisplayViewModel.loadAndDisplaySavedTrack(sessionID: id) else { return }
+          chartViewModel.frame(framing)
           viewModel.closePanel()
         }
       )

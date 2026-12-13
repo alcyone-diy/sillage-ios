@@ -130,44 +130,22 @@ struct ActiveTrackViewModelTests {
       messageService: messageService
     )
 
-    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
-    let anchorService = AnchorService(
-      positioningService: positioningService,
-      preferencesService: preferencesService,
-      notificationService: notificationService,
-      permissionService: permissionService,
-      backgroundMonitoringService: backgroundMonitoringService,
-      stateStore: MockAnchorStateStore()
-    )
-    let waypointService = WaypointService(databaseManager: databaseManager)
-    let activeNavigationService = ActiveNavigationService(
-      databaseManager: databaseManager,
-      instrumentDampingService: instrumentDampingService
-    )
-
-    let chartViewModel = ChartViewModel(
-      positioningService: positioningService,
-      instrumentDampingService: instrumentDampingService,
-      preferencesService: preferencesService,
-      anchorService: anchorService,
+    let savedTrackDisplayViewModel = SavedTrackDisplayViewModel(
       trackService: trackService,
       trackRecordingService: trackRecordingService,
-      waypointService: waypointService,
-      activeNavigationService: activeNavigationService,
-      messageService: messageService,
-      configuration: AppConfiguration(geoGarageClientID: nil)
+      preferencesService: preferencesService
     )
+    savedTrackDisplayViewModel.start()
+    defer { savedTrackDisplayViewModel.stop() }
 
     let activeTrackViewModel = ActiveTrackViewModel(
       trackRecordingService: trackRecordingService,
       permissionService: permissionService
     )
 
-    #expect(chartViewModel.displayedTrackSessionID == nil)
-    #expect(chartViewModel.savedTrackVisualState == nil)
+    #expect(savedTrackDisplayViewModel.displayedTrackSessionID == nil)
+    #expect(savedTrackDisplayViewModel.savedTrackVisualState == nil)
 
-    try await waitUntil { positioningService.subscriberCount >= 1 }
     let initialSubscribers = positioningService.subscriberCount
 
     // 1. Start recording
@@ -197,14 +175,14 @@ struct ActiveTrackViewModelTests {
     activeTrackViewModel.toggleRecording()
 
     try await waitUntil {
-      trackRecordingService.state == .idle && chartViewModel.displayedTrackSessionID != nil
+      trackRecordingService.state == .idle && savedTrackDisplayViewModel.displayedTrackSessionID != nil
     }
 
     // 4. Assert that track is saved and automatically displayed on the chart
     let savedID = activeTrackViewModel.recentlySavedSessionID
     #expect(savedID != nil)
-    #expect(chartViewModel.displayedTrackSessionID == savedID)
-    #expect(chartViewModel.savedTrackVisualState != nil)
-    #expect(chartViewModel.savedTrackVisualState?.segments.isEmpty == false)
+    #expect(savedTrackDisplayViewModel.displayedTrackSessionID == savedID)
+    #expect(savedTrackDisplayViewModel.savedTrackVisualState != nil)
+    #expect(savedTrackDisplayViewModel.savedTrackVisualState?.segments.isEmpty == false)
   }
 }

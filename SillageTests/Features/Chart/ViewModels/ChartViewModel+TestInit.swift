@@ -12,7 +12,7 @@ import Foundation
 @testable import Sillage
 
 extension ChartViewModel {
-  /// Test-only convenience initializer creating in-memory tracking and catalog dependencies.
+  /// Test-only convenience initializer creating in-memory navigation and catalog dependencies.
   /// Calls `start()` by default, like the app bootstrap does.
   @MainActor
   convenience init(
@@ -21,8 +21,6 @@ extension ChartViewModel {
     preferencesService: PreferencesServiceProtocol,
     anchorService: AnchorService,
     databaseManager: DatabaseManager? = nil,
-    trackService: TrackService? = nil,
-    trackRecordingService: TrackRecordingService? = nil,
     waypointService: WaypointService? = nil,
     activeNavigationService: ActiveNavigationService? = nil,
     activeRouteService: ActiveRouteService? = nil,
@@ -31,17 +29,11 @@ extension ChartViewModel {
     configuration: AppConfiguration = AppConfiguration(geoGarageClientID: "test_client_id"),
     autoStart: Bool = true
   ) {
+    _ = positioningService
+    _ = messageService
     let db = databaseManager ?? (try? DatabaseManager.inMemory()) ?? {
       fatalError("Failed to initialize in-memory DatabaseManager for test")
     }()
-    let resolvedTrackService = trackService ?? TrackService(databaseManager: db)
-    let resolvedMessageService = messageService ?? MessageService()
-    let resolvedTrackRecordingService = trackRecordingService ?? TrackRecordingService(
-      positioningService: positioningService,
-      databaseManager: db,
-      preferencesService: preferencesService,
-      messageService: resolvedMessageService
-    )
     let resolvedWaypointService = waypointService ?? WaypointService(databaseManager: db)
     let resolvedActiveNavigationService = activeNavigationService ?? ActiveNavigationService(
       databaseManager: db,
@@ -62,8 +54,6 @@ extension ChartViewModel {
       preferencesService: preferencesService,
       chartCatalogService: resolvedCatalogService,
       anchorService: anchorService,
-      trackService: resolvedTrackService,
-      trackRecordingService: resolvedTrackRecordingService,
       waypointService: resolvedWaypointService,
       activeNavigationService: resolvedActiveNavigationService,
       activeRouteService: resolvedActiveRouteService

@@ -55,7 +55,6 @@ final class ChartViewModelLifecycleTests: XCTestCase {
       preferencesService: preferencesService,
       anchorService: anchorService,
       databaseManager: db,
-      trackRecordingService: trackRecordingService,
       waypointService: waypointService,
       autoStart: autoStart
     )
@@ -162,31 +161,6 @@ final class ChartViewModelLifecycleTests: XCTestCase {
     try await waitFor { !received.isEmpty }
 
     XCTAssertEqual(received, [sessionID])
-  }
-
-  func testChartViewModelDisplaysTrackFinalizedAfterStart() async throws {
-    let fixture = try makeFixture(autoStart: true)
-    let service = fixture.trackRecordingService
-
-    service.startRecording()
-    try await waitFor { fixture.positioningService.isSubscribed }
-    let start = Date()
-    for (index, offset) in [0.0, 0.001, 0.002].enumerated() {
-      fixture.positioningService.yieldLocation(.active(NavigationFix(
-        coordinate: CLLocationCoordinate2D(latitude: 45.0 + offset, longitude: -1.0 + offset),
-        horizontalAccuracy: Measurement(value: 5, unit: .meters),
-        courseOverGround: nil,
-        courseOverGroundAccuracy: nil,
-        speedOverGround: Measurement(value: 5, unit: .metersPerSecond),
-        speedOverGroundAccuracy: nil,
-        timestamp: start.addingTimeInterval(Double(index) * 10)
-      )))
-      try await Task.sleep(for: .milliseconds(30))
-    }
-    try await waitFor { service.state == .recording }
-
-    let sessionID = try await service.stopRecording()
-    try await waitFor { fixture.chartVM.displayedTrackSessionID == sessionID }
   }
 
   // MARK: - 3. Waypoint adjustment without ViewModel coupling

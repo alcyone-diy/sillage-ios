@@ -15,7 +15,7 @@ import SwiftUI
 struct TrackDetailView: View {
   @State private var viewModel: TrackDetailViewModel
   @Environment(\.marineTheme) private var marineTheme
-  @Environment(ChartViewModel.self) private var chartViewModel
+  @Environment(SavedTrackDisplayViewModel.self) private var savedTrackDisplayViewModel
   
   var onViewRequested: ((String) async throws -> Void)?
   
@@ -240,22 +240,22 @@ struct TrackDetailView: View {
   // MARK: - Chart
 
   private var isDisplayedOnChart: Bool {
-    chartViewModel.displayedTrackSessionID == viewModel.sessionID
+    savedTrackDisplayViewModel.displayedTrackSessionID == viewModel.sessionID
   }
 
   /// Shows or hides the track without moving the camera (the user may just want to see it under the panel).
   private func setDisplayedOnChart(_ shouldDisplay: Bool) {
     guard !isChartBusy else { return }
-    let chartViewModel = self.chartViewModel
+    let savedTrackDisplayViewModel = self.savedTrackDisplayViewModel
     let sessionID = viewModel.sessionID
     isChartBusy = true
     Task {
       defer { isChartBusy = false }
       do {
         if shouldDisplay {
-          try await chartViewModel.loadAndDisplaySavedTrack(sessionID: sessionID, centerOnTrack: false)
+          try await savedTrackDisplayViewModel.loadAndDisplaySavedTrack(sessionID: sessionID)
         } else {
-          chartViewModel.clearSavedTrack()
+          savedTrackDisplayViewModel.clearSavedTrack()
         }
       } catch {
         Logger.chart.error("Failed to load and display track \(sessionID, privacy: .public): \(error.localizedDescription, privacy: .public)")

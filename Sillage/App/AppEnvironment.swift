@@ -313,14 +313,19 @@ final class AppEnvironment {
       preferencesService: preferencesService,
       chartCatalogService: chartCatalogService,
       anchorService: anchorService,
-      trackService: navServices.trackService,
-      trackRecordingService: navServices.trackRecordingService,
       waypointService: navServices.waypointService,
       activeNavigationService: navServices.activeNavigationService,
       activeRouteService: navServices.activeRouteService
     )
     // Streams/observations start here (never in `init`) so the ViewModel stays pure and testable.
     chartViewModel.start()
+
+    let savedTrackDisplayViewModel = SavedTrackDisplayViewModel(
+      trackService: navServices.trackService,
+      trackRecordingService: navServices.trackRecordingService,
+      preferencesService: preferencesService
+    )
+    savedTrackDisplayViewModel.start()
     let activeTrackViewModel = ActiveTrackViewModel(
       trackRecordingService: navServices.trackRecordingService,
       permissionService: navServices.permissionService
@@ -359,9 +364,10 @@ final class AppEnvironment {
     await geoGarage.downloadService.resumePendingDownloadIfNeeded()
 
     if let displayedTrackID = preferencesService.displayedTrackSessionID {
-      Task { @MainActor in
+      Task { @MainActor [weak savedTrackDisplayViewModel] in
+        guard let savedTrackDisplayViewModel else { return }
         do {
-          try await chartViewModel.loadAndDisplaySavedTrack(sessionID: displayedTrackID, edgePadding: 50, centerOnTrack: false)
+          try await savedTrackDisplayViewModel.loadAndDisplaySavedTrack(sessionID: displayedTrackID)
         } catch {
           Logger.system.error("❌ Failed to reload previous active track: \(error.localizedDescription, privacy: .public)")
         }
@@ -397,6 +403,7 @@ final class AppEnvironment {
       kinematicsService: navServices.kinematicsService,
       appViewModel: appViewModel,
       chartViewModel: chartViewModel,
+      savedTrackDisplayViewModel: savedTrackDisplayViewModel,
       activeTrackViewModel: activeTrackViewModel,
       barometerViewModel: barometerViewModel,
       anchorViewModel: anchorViewModel,

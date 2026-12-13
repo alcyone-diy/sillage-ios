@@ -1214,176 +1214,62 @@ final class ChartViewModelTests: XCTestCase {
     XCTAssertNil(receivedEvent, "Auto-centering must be suspended while isAdjustingAnchor is true to prevent rubber-banding crosshair aiming")
   }
 
-  func testDeletingDisplayedTrackClearsFromChart() async throws {
-    let dbManager = try DatabaseManager.inMemory()
-    let trackService = TrackService(databaseManager: dbManager)
-    let positioningService = MockPositioningService()
-    let preferencesService = MockPreferencesService()
-    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
-    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
-    let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let messageService = MessageService()
-    let trackRecordingService = TrackRecordingService(
-      positioningService: positioningService,
-      databaseManager: dbManager,
-      preferencesService: preferencesService,
-      messageService: messageService
-    )
-    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let waypointService = WaypointService(databaseManager: dbManager)
-    let activeNavigationService = ActiveNavigationService(
-      databaseManager: dbManager,
-      instrumentDampingService: instrumentDampingService
-    )
+  func testFrameEmitsFitBoundsForBoundsTarget() async {
+    let viewModel = makeChartViewModel()
+    viewModel.trackingMode = .northUp
 
-    let viewModel = ChartViewModel(
-      positioningService: positioningService,
-      instrumentDampingService: instrumentDampingService,
-      preferencesService: preferencesService,
-      anchorService: anchorService,
-      trackService: trackService,
-      trackRecordingService: trackRecordingService,
-      waypointService: waypointService,
-      activeNavigationService: activeNavigationService,
-      messageService: messageService,
-      configuration: AppConfiguration(geoGarageClientID: nil)
-    )
-
-    let sessionID = "session-to-delete-and-clear"
-    let session = TrackSessionRecord(id: sessionID, startTime: Date())
-    let point1 = TrackPointRecord(
-      id: nil,
-      sessionID: sessionID,
-      timestamp: Date(),
-      segmentIndex: 0,
-      coordinate: CLLocationCoordinate2D(latitude: 45.0, longitude: -1.0),
-      horizontalAccuracy: Measurement(value: 5.0, unit: .meters)
-    )
-    let point2 = TrackPointRecord(
-      id: nil,
-      sessionID: sessionID,
-      timestamp: Date().addingTimeInterval(10),
-      segmentIndex: 0,
-      coordinate: CLLocationCoordinate2D(latitude: 45.1, longitude: -1.1),
-      horizontalAccuracy: Measurement(value: 5.0, unit: .meters)
-    )
-
-    try await dbManager.write { db in
-      try session.insert(db)
-      try point1.insert(db)
-      try point2.insert(db)
+    var receivedEvents: [CameraMoveEvent] = []
+    let stream = viewModel.cameraMoveStream
+    let collector = Task { @MainActor in
+      for await event in stream {
+        receivedEvents.append(event)
+        break
+      }
     }
 
-    try await viewModel.loadAndDisplaySavedTrack(sessionID: sessionID, centerOnTrack: false)
+    let bounds = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: 45.0, longitude: -1.5),
+      northEast: CLLocationCoordinate2D(latitude: 46.0, longitude: -1.0)
+    )
+    viewModel.frame(.bounds(bounds), edgePadding: 32)
+    await collector.value
 
-    XCTAssertNotNil(viewModel.savedTrackVisualState, "Saved track visual state should be populated")
-    XCTAssertEqual(viewModel.displayedTrackSessionID, sessionID)
-
-    try await trackService.deleteSession(id: sessionID)
-
-    // Wait for the reactive observation to clear the track
-    let deadline = Date().addingTimeInterval(2.0)
-    while viewModel.savedTrackVisualState != nil && Date() < deadline {
-      try await Task.sleep(for: .milliseconds(50))
+    XCTAssertEqual(viewModel.trackingMode, .free)
+    guard case .fitBounds(let emittedBounds, let padding, let animated) = receivedEvents.first else {
+      XCTFail("Expected .fitBounds camera move event")
+      return
     }
-
-    XCTAssertNil(viewModel.savedTrackVisualState, "Saved track visual state must be cleared after session deletion")
-    XCTAssertNil(viewModel.displayedTrackSessionID, "Displayed track session ID must be nil after deletion")
+    XCTAssertEqual(emittedBounds, bounds)
+    XCTAssertEqual(padding, UIEdgeInsets(top: 32, left: 32, bottom: 32, right: 32))
+    XCTAssertTrue(animated)
   }
 
-  func testDeletingNonDisplayedTrackDoesNotClearCurrentTrack() async throws {
-    let dbManager = try DatabaseManager.inMemory()
-    let trackService = TrackService(databaseManager: dbManager)
-    let positioningService = MockPositioningService()
-    let preferencesService = MockPreferencesService()
-    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
-    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
-    let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let messageService = MessageService()
-    let trackRecordingService = TrackRecordingService(
-      positioningService: positioningService,
-      databaseManager: dbManager,
-      preferencesService: preferencesService,
-      messageService: messageService
-    )
-    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let waypointService = WaypointService(databaseManager: dbManager)
-    let activeNavigationService = ActiveNavigationService(
-      databaseManager: dbManager,
-      instrumentDampingService: instrumentDampingService
-    )
+  func testFrameEmitsCenterForCenterTarget() async {
+    let viewModel = makeChartViewModel()
+    viewModel.trackingMode = .courseUp
 
-    let viewModel = ChartViewModel(
-      positioningService: positioningService,
-      instrumentDampingService: instrumentDampingService,
-      preferencesService: preferencesService,
-      anchorService: anchorService,
-      trackService: trackService,
-      trackRecordingService: trackRecordingService,
-      waypointService: waypointService,
-      activeNavigationService: activeNavigationService,
-      messageService: messageService,
-      configuration: AppConfiguration(geoGarageClientID: nil)
-    )
-
-    let session1ID = "session-1"
-    let session2ID = "session-2"
-    let session1 = TrackSessionRecord(id: session1ID, startTime: Date())
-    let session2 = TrackSessionRecord(id: session2ID, startTime: Date())
-
-    let s1p1 = TrackPointRecord(
-      id: nil,
-      sessionID: session1ID,
-      timestamp: Date(),
-      segmentIndex: 0,
-      coordinate: CLLocationCoordinate2D(latitude: 45.0, longitude: -1.0),
-      horizontalAccuracy: Measurement(value: 5.0, unit: .meters)
-    )
-    let s1p2 = TrackPointRecord(
-      id: nil,
-      sessionID: session1ID,
-      timestamp: Date().addingTimeInterval(10),
-      segmentIndex: 0,
-      coordinate: CLLocationCoordinate2D(latitude: 45.1, longitude: -1.1),
-      horizontalAccuracy: Measurement(value: 5.0, unit: .meters)
-    )
-
-    let s2p1 = TrackPointRecord(
-      id: nil,
-      sessionID: session2ID,
-      timestamp: Date(),
-      segmentIndex: 0,
-      coordinate: CLLocationCoordinate2D(latitude: 46.0, longitude: -2.0),
-      horizontalAccuracy: Measurement(value: 5.0, unit: .meters)
-    )
-    let s2p2 = TrackPointRecord(
-      id: nil,
-      sessionID: session2ID,
-      timestamp: Date().addingTimeInterval(10),
-      segmentIndex: 0,
-      coordinate: CLLocationCoordinate2D(latitude: 46.1, longitude: -2.1),
-      horizontalAccuracy: Measurement(value: 5.0, unit: .meters)
-    )
-
-    try await dbManager.write { db in
-      try session1.insert(db)
-      try session2.insert(db)
-      try s1p1.insert(db)
-      try s1p2.insert(db)
-      try s2p1.insert(db)
-      try s2p2.insert(db)
+    var receivedEvents: [CameraMoveEvent] = []
+    let stream = viewModel.cameraMoveStream
+    let collector = Task { @MainActor in
+      for await event in stream {
+        receivedEvents.append(event)
+        break
+      }
     }
 
-    try await viewModel.loadAndDisplaySavedTrack(sessionID: session1ID, centerOnTrack: false)
-    XCTAssertNotNil(viewModel.savedTrackVisualState)
-    XCTAssertEqual(viewModel.displayedTrackSessionID, session1ID)
+    let fallback = CLLocationCoordinate2D(latitude: -17.5, longitude: 179.9)
+    viewModel.frame(.center(fallback))
+    await collector.value
 
-    try await trackService.deleteSession(id: session2ID)
-
-    try await Task.sleep(for: .milliseconds(200))
-
-    XCTAssertNotNil(viewModel.savedTrackVisualState, "Current track should still be displayed")
-    XCTAssertEqual(viewModel.displayedTrackSessionID, session1ID, "Current track session ID should remain unchanged")
+    XCTAssertEqual(viewModel.trackingMode, .free)
+    guard case .center(let coordinate, let zoom, let heading) = receivedEvents.first else {
+      XCTFail("Expected .center camera move event")
+      return
+    }
+    XCTAssertEqual(coordinate.latitude, fallback.latitude, accuracy: 1e-6)
+    XCTAssertEqual(coordinate.longitude, fallback.longitude, accuracy: 1e-6)
+    XCTAssertEqual(zoom, 10.0)
+    XCTAssertNil(heading)
   }
 
   func testStartMeasuring_activatesMeasureToolAtFixedScreenDistance() {

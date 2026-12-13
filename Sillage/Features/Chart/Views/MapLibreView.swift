@@ -18,6 +18,7 @@ struct MapLibreView: UIViewRepresentable {
   @Environment(\.marineTheme) var marineTheme
   @Environment(ChartCatalogService.self) private var chartCatalogService
   @Environment(TrackRecordingService.self) private var trackRecordingService
+  @Environment(SavedTrackDisplayViewModel.self) private var savedTrackDisplayViewModel
   @Environment(RouteService.self) private var routeService
   @Environment(OfflineSelectionViewModel.self) private var offlineSelectionViewModel
   @Environment(NetworkMonitorService.self) private var networkMonitorService
@@ -163,7 +164,7 @@ struct MapLibreView: UIViewRepresentable {
       offlineHighlight: chartCatalogService.highlightedOfflineRegion,
       offlineSelectionBounds: activeSelectionBounds,
       gpsAccuracy: viewModel.gpsAccuracyVisualState,
-      savedTrack: viewModel.savedTrackVisualState,
+      savedTrack: savedTrackDisplayViewModel.savedTrackVisualState,
       activeTrack: ActiveTrackFingerprint(points: activeTrackPoints),
       bearingLine: viewModel.bearingLineVisualState,
       measureState: viewModel.measureToolViewModel.state,

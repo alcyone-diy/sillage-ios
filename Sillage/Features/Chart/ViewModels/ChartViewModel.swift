@@ -104,7 +104,6 @@ final class ChartViewModel {
   var vesselVisualState: VesselVisualState?
   var headingVectorData: HeadingVectorData?
   var gpsAccuracyVisualState: GpsAccuracyVisualState?
-  var savedTrackVisualState: SavedTrackVisualState?
   var goToWaypointVisualState: WaypointVisualState?
   var visibleWaypointVisualStates: [WaypointVisualState] = []
   var draftWaypointID: String? {
@@ -112,11 +111,6 @@ final class ChartViewModel {
   }
   var bearingLineVisualState: BearingLineVisualState?
   var anchorVisualState: AnchorVisualState?
-  var displayedTrackSessionID: String? {
-    didSet {
-      preferencesService.displayedTrackSessionID = displayedTrackSessionID
-    }
-  }
 
   // MARK: - Magnetic Placement
 
@@ -151,8 +145,6 @@ final class ChartViewModel {
   private let waypointService: WaypointService
   private let activeNavigationService: ActiveNavigationService
   private let activeRouteService: ActiveRouteService
-  private let trackService: TrackService
-  private let trackRecordingService: TrackRecordingService
   private let anchorService: AnchorService
   let calloutViewModel = MapCalloutViewModel()
   let measureToolViewModel = MeasureToolViewModel()
@@ -172,15 +164,10 @@ final class ChartViewModel {
   @ObservationIgnored private var cameraDefaultsTask: TaskCancellable?
   @ObservationIgnored private var navigationActivationTask: TaskCancellable?
   @ObservationIgnored private var anchorObservationTask: TaskCancellable?
-  @ObservationIgnored private var finalizedTrackSessionsTask: TaskCancellable?
   @ObservationIgnored private var centerCoordinateThrottleTask: TaskCancellable?
   @ObservationIgnored private var mapScaleThrottleTask: TaskCancellable?
   @ObservationIgnored private var pendingCenterCoordinate: CLLocationCoordinate2D?
   @ObservationIgnored private var pendingScaleAndZoom: (metersPerPoint: Double, zoomLevel: Double)?
-
-  @ObservationIgnored private var displayedTrackObservationTask: TaskCancellable?
-  /// Bumped on every saved-track load so a slower, older load can never overwrite a newer one.
-  @ObservationIgnored private var savedTrackLoadGeneration: UInt64 = 0
 
   // MARK: - Lifecycle State
 
@@ -318,8 +305,6 @@ final class ChartViewModel {
     preferencesService: PreferencesServiceProtocol,
     chartCatalogService: ChartCatalogService,
     anchorService: AnchorService,
-    trackService: TrackService,
-    trackRecordingService: TrackRecordingService,
     waypointService: WaypointService,
     activeNavigationService: ActiveNavigationService,
     activeRouteService: ActiveRouteService
@@ -331,8 +316,6 @@ final class ChartViewModel {
     self.waypointService = waypointService
     self.activeNavigationService = activeNavigationService
     self.activeRouteService = activeRouteService
-    self.trackService = trackService
-    self.trackRecordingService = trackRecordingService
     self.trackingMode = self.preferencesService.lastMapTrackingMode ?? .free
 
     // Pure init: only synchronous in-memory state (no Task, no observation, no stream subscription).
@@ -356,18 +339,13 @@ final class ChartViewModel {
     setupInstrumentTask()
     setupWaypointService(generation: generation)
     setupAnchorService()
-    setupTrackRecordingService()
     observePreferences(generation: generation)
-    if let displayedTrackSessionID {
-      setupDisplayedTrackObservation(sessionID: displayedTrackSessionID)
-    }
   }
 
   /// Cancels every task and invalidates pending observation loops.
   /// Camera subscribers (`cameraMoveStream`) are owned by the UI and stay registered across a restart.
   func stop() {
     observationGeneration &+= 1
-    savedTrackLoadGeneration &+= 1
     isStarted = false
     instrumentTask?.cancel()
     instrumentTask = nil
@@ -379,10 +357,6 @@ final class ChartViewModel {
     navigationActivationTask = nil
     anchorObservationTask?.cancel()
     anchorObservationTask = nil
-    finalizedTrackSessionsTask?.cancel()
-    finalizedTrackSessionsTask = nil
-    displayedTrackObservationTask?.cancel()
-    displayedTrackObservationTask = nil
     centerCoordinateThrottleTask?.cancel()
     centerCoordinateThrottleTask = nil
     mapScaleThrottleTask?.cancel()
@@ -465,28 +439,6 @@ final class ChartViewModel {
         self.observeWaypointsList(generation: generation)
       }
     }
-  }
-  
-  /// Observes finalized track sessions via the typed multicast stream of `TrackRecordingService`.
-  /// Automatically loads and renders newly saved tracks onto the chart in a decoupled, data-driven manner.
-  private func setupTrackRecordingService() {
-    finalizedTrackSessionsTask?.cancel()
-    // Subscribe synchronously so a session finalized right after `start()` is never missed.
-    let stream = trackRecordingService.finalizedSessionsStream
-    self.finalizedTrackSessionsTask = TaskCancellable(Task { @MainActor [weak self] in
-      for await sessionID in stream {
-        guard !Task.isCancelled, let self else { break }
-        do {
-          try await self.loadAndDisplaySavedTrack(
-            sessionID: sessionID,
-            edgePadding: MarineTheme.Spacing.large,
-            centerOnTrack: false
-          )
-        } catch {
-          Logger.chart.error("Failed to auto-display saved track \(sessionID, privacy: .public): \(error.localizedDescription, privacy: .public)")
-        }
-      }
-    })
   }
   
   private func syncActiveGoToVisualState() {
@@ -875,11 +827,11 @@ final class ChartViewModel {
     centerCamera(on: coordinate)
   }
 
-  /// Centers the chart camera on the specified coordinate while strictly preserving the current zoom level.
-  func centerCamera(on coordinate: CLLocationCoordinate2D) {
+  /// Centers the chart camera on the specified coordinate. Preserves the current zoom level when `zoom` is `nil`.
+  func centerCamera(on coordinate: CLLocationCoordinate2D, zoom: Double? = nil) {
     self.trackingMode = .free
     self.preferencesService.lastMapTrackingMode = .free
-    let event = CameraMoveEvent.center(coordinate: coordinate, zoom: nil, heading: nil)
+    let event = CameraMoveEvent.center(coordinate: coordinate, zoom: zoom, heading: nil)
     emitCameraMove(event)
   }
 
@@ -1015,80 +967,19 @@ final class ChartViewModel {
     emitCameraMove(event)
   }
 
-  // MARK: - Saved Tracks
-  
-  func loadAndDisplaySavedTrack(
-    sessionID: String,
-    edgePadding: CGFloat? = nil,
-    centerOnTrack: Bool = true
-  ) async throws {
-    let resolvedPadding = edgePadding ?? MarineTheme.Spacing.large
-    // Only the most recently requested load may publish its result (two awaits below can interleave calls).
-    savedTrackLoadGeneration &+= 1
-    let generation = savedTrackLoadGeneration
-    // Switch to free tracking mode when viewing a saved track
-    if centerOnTrack {
-      trackingMode = .free
-      preferencesService.lastMapTrackingMode = .free
+  /// Frames a `ChartFramingTarget` on the chart, fitting its bounding box or centering on a fallback coordinate
+  /// (e.g. for tracks crossing the ±180° anti-meridian where a bounding box would span the full globe).
+  func frame(
+    _ target: ChartFramingTarget,
+    edgePadding: CGFloat = MarineTheme.Spacing.large
+  ) {
+    switch target {
+    case .bounds(let bounds):
+      let insets = UIEdgeInsets(top: edgePadding, left: edgePadding, bottom: edgePadding, right: edgePadding)
+      fitBounds(bounds, padding: insets, animated: true)
+    case .center(let coordinate):
+      centerCamera(on: coordinate, zoom: 10.0)
     }
-
-    let points = try await trackService.fetchTrackPoints(for: sessionID)
-    guard generation == savedTrackLoadGeneration else { return }
-    guard !points.isEmpty else {
-      clearSavedTrack()
-      return
-    }
-    
-    let geometry = await Task.detached(priority: .userInitiated) {
-      TrackGeometryBuilder.build(from: points)
-    }.value
-
-    guard generation == savedTrackLoadGeneration else { return }
-    guard let geometry else {
-      clearSavedTrack()
-      return
-    }
-    
-    self.savedTrackVisualState = SavedTrackVisualState(segments: geometry.segments)
-    self.displayedTrackSessionID = sessionID
-    setupDisplayedTrackObservation(sessionID: sessionID)
-    
-    if centerOnTrack {
-      if let bounds = geometry.bounds {
-        let event = CameraMoveEvent.fitBounds(bounds: bounds, padding: UIEdgeInsets(top: resolvedPadding, left: resolvedPadding, bottom: resolvedPadding, right: resolvedPadding), animated: true)
-        emitCameraMove(event)
-      } else if let firstPoint = points.first {
-        let center = firstPoint.coordinate
-        let event = CameraMoveEvent.center(coordinate: center, zoom: 10.0, heading: nil)
-        emitCameraMove(event)
-      }
-    }
-  }
-  
-  private func setupDisplayedTrackObservation(sessionID: String) {
-    displayedTrackObservationTask?.cancel()
-    // The stream is captured up front and `self` is only bound per element: a long-lived strong `self`
-    // across the `for await` would keep the ViewModel alive for as long as the database stream stays open.
-    let sessionStream = trackService.observeTrackSession(id: sessionID)
-    displayedTrackObservationTask = TaskCancellable(Task { @MainActor [weak self] in
-      for await session in sessionStream {
-        guard !Task.isCancelled, let self else { break }
-        if session == nil {
-          Logger.chart.info("Displayed track \(sessionID, privacy: .public) was deleted, clearing from chart")
-          self.clearSavedTrack()
-          break
-        }
-      }
-    })
-  }
-
-  func clearSavedTrack() {
-    // Invalidate any in-flight load so it cannot re-display a track the user just cleared.
-    savedTrackLoadGeneration &+= 1
-    displayedTrackObservationTask?.cancel()
-    displayedTrackObservationTask = nil
-    self.savedTrackVisualState = nil
-    self.displayedTrackSessionID = nil
   }
 
   // MARK: - Persistence

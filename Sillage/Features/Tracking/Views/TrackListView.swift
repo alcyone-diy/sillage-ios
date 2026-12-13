@@ -16,6 +16,7 @@ struct TrackListView: View {
   @Environment(AppEnvironment.self) private var appEnvironment
   @Environment(TrackRecordingService.self) private var trackRecordingService
   @Environment(ChartViewModel.self) private var chartViewModel
+  @Environment(SavedTrackDisplayViewModel.self) private var savedTrackDisplayViewModel
   @Environment(PanelManagerViewModel.self) private var panelManager
   @Environment(\.marineTheme) private var marineTheme
   
@@ -33,7 +34,7 @@ struct TrackListView: View {
           .marineListCell()
       } else {
         ForEach(viewModel.sessions) { session in
-          let isVisible = chartViewModel.displayedTrackSessionID == session.id
+          let isVisible = savedTrackDisplayViewModel.displayedTrackSessionID == session.id
           NavigationLink(value: PanelManagerViewModel.CommandDestination.trackSessionDetail(sessionID: session.id, session: session)) {
             TrackRowView(
               session: session,
@@ -46,22 +47,14 @@ struct TrackListView: View {
           .swipeActions(edge: .leading, allowsFullSwipe: true) {
             if isVisible {
               Button {
-                chartViewModel.clearSavedTrack()
+                savedTrackDisplayViewModel.clearSavedTrack()
               } label: {
                 Label("Hide from Chart", systemImage: MarineIcon.visibilityOff.rawValue)
               }
               .tint(marineTheme.colors.cancelAction)
             } else {
               Button {
-                Task {
-                  do {
-                    try await chartViewModel.loadAndDisplaySavedTrack(sessionID: session.id)
-                    panelManager.closePanel()
-                  } catch {
-                    Logger.chart.error("Failed to display track \(session.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
-                    viewModel.activeError = .loadFailed
-                  }
-                }
+                showTrackOnChart(sessionID: session.id)
               } label: {
                 Label("Show on Chart", systemImage: MarineIcon.visibilityOn.rawValue)
               }
@@ -118,6 +111,23 @@ struct TrackListView: View {
     }
     .task {
       await viewModel.observe(trackService: appEnvironment.trackService)
+    }
+  }
+
+  private func showTrackOnChart(sessionID: String) {
+    let savedTrackDisplayViewModel = self.savedTrackDisplayViewModel
+    let chartViewModel = self.chartViewModel
+    let panelManager = self.panelManager
+    let viewModel = self.viewModel
+    Task {
+      do {
+        guard let framing = try await savedTrackDisplayViewModel.loadAndDisplaySavedTrack(sessionID: sessionID) else { return }
+        chartViewModel.frame(framing)
+        panelManager.closePanel()
+      } catch {
+        Logger.chart.error("Failed to display track \(sessionID, privacy: .public): \(error.localizedDescription, privacy: .public)")
+        viewModel.activeError = .loadFailed
+      }
     }
   }
 

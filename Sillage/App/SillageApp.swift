@@ -57,6 +57,7 @@ struct SillageApp: App {
           }
           .environment(container.appViewModel)
           .environment(container.chartViewModel)
+          .environment(container.savedTrackDisplayViewModel)
           .environment(container.activeTrackViewModel)
           .environment(container.barometerViewModel)
           .environment(container.anchorViewModel)
