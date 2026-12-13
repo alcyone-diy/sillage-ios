@@ -256,6 +256,8 @@ struct MapLibreView: UIViewRepresentable {
     coordinator.compassTransformObservation?.invalidate()
     coordinator.compassTransformObservation = nil
     coordinator.parent.chartViewModel.isCoordinateVisible = nil
+    coordinator.parent.chartViewModel.onRestoreCalloutRequested = nil
+    coordinator.parent.chartViewModel.measureToolViewModel.onEnsureVisibleRequested = nil
     coordinator.parent.offlineSelectionViewModel.defaultSelectionBoundsProvider = nil
     coordinator.cancelTasks()
   }
@@ -363,6 +365,12 @@ struct MapLibreView: UIViewRepresentable {
             )
           }
         )
+      }
+
+      parent.chartViewModel.onRestoreCalloutRequested = { [weak self, weak mapView] in
+        guard let self, let mapView else { return }
+        self.measureController.cancelActiveInteraction(measureViewModel: self.parent.chartViewModel.measureToolViewModel)
+        self.calloutController.restoreCalloutTarget(in: mapView, chartViewModel: self.parent.chartViewModel)
       }
 
       networkObservationTask?.cancel()

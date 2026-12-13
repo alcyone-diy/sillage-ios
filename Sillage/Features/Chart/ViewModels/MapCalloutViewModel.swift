@@ -179,6 +179,19 @@ final class MapCalloutViewModel {
     self.magneticDeclination = nil
   }
 
+  /// Suspends active aiming/centering and transient alerts when pushing Measure Distance on top
+  /// of the callout sheet, preserving `isCalloutVisible`, `targetCoordinate`, and `targetWaypointID`
+  /// so tapping Back restores the exact callout the user came from.
+  func suspendForMeasure() {
+    guard isCalloutVisible else { return }
+    dismissPointInfo()
+    self.aimingCoordinate = nil
+    self.isCentering = false
+    self.reticleVisualOffset = .zero
+    self.pendingGoToWaypointID = nil
+    self.activeError = nil
+  }
+
   /// Dismisses the callout only when transient state is active, avoiding redundant `@Observable` writes when idle.
   func dismissIfNeeded() {
     guard isCalloutVisible || isPointInfoPresented || aimingCoordinate != nil || pendingGoToWaypointID != nil || activeError != nil else {

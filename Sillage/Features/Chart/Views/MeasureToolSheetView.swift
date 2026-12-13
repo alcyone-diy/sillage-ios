@@ -10,15 +10,17 @@
 
 import SwiftUI
 
-/// Bottom sheet root content for the 2-point nautical measurement tool.
-/// Hosted inside the shared `MapCalloutView` sheet so switching from a callout to Measure Distance
-/// transitions seamlessly without dismissing and re-presenting the sheet.
+/// Bottom sheet content for the 2-point nautical measurement tool.
+/// Pushed onto the shared `MapCalloutView` `NavigationStack` when opened from a callout so the
+/// user gets a native system Back button to return to the callout alongside a trailing close button.
 struct MeasureToolSheetView: View {
   @Environment(\.marineTheme) private var marineTheme
   @Environment(\.locale) private var locale
 
   let measureViewModel: MeasureToolViewModel
+  let isPushed: Bool
   let onCenterOnPin: @MainActor (ActiveMeasurePin) -> Void
+  let onClose: @MainActor () -> Void
   let onHeightChange: @MainActor (CGFloat) -> Void
 
   var body: some View {
@@ -36,13 +38,22 @@ struct MeasureToolSheetView: View {
     .navigationBarTitleDisplayMode(.inline)
     .toolbarVisibility(.visible, for: .navigationBar)
     .toolbar {
-      ToolbarItem(placement: .cancellationAction) {
-        MarineCloseButton {
-          measureViewModel.stop()
+      if isPushed {
+        // Leave the leading slot to NavigationStack's native Back button and mirror PointInformationDestinationView's trailing close.
+        ToolbarItem(placement: .topBarTrailing) {
+          MarineCloseButton {
+            onClose()
+          }
         }
-      }
+      } else {
+        ToolbarItem(placement: .cancellationAction) {
+          MarineCloseButton {
+            onClose()
+          }
+        }
 
-      CalloutTrailingBalanceToolbarItem()
+        CalloutTrailingBalanceToolbarItem()
+      }
 
       ToolbarItem(placement: .principal) {
         CalloutNavigationPrincipalView(

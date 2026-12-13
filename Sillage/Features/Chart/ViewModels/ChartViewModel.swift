@@ -616,12 +616,16 @@ final class ChartViewModel: ChartCameraControlling {
   // MARK: - Measure Tool
 
   @ObservationIgnored var isCoordinateVisible: ((CLLocationCoordinate2D) -> Bool)?
+  @ObservationIgnored var onRestoreCalloutRequested: (@MainActor () -> Void)? = nil
 
   /// Activates the 2-point measurement tool starting from `coordinate`, computing an initial end point
   /// positioned at a fixed screen distance independent of the map's zoom level.
   func startMeasuring(from coordinate: CLLocationCoordinate2D) {
-    // Dismiss any open callout here so callers do not have to remember to coordinate both tools.
-    calloutViewModel.dismissIfNeeded()
+    // Preserve an open callout underneath so the pushed measure sheet's Back button returns to it;
+    // clear only transient aiming/centering state so no GPU aiming pin stays visible while measuring.
+    if calloutViewModel.isCalloutVisible {
+      calloutViewModel.suspendForMeasure()
+    }
     chartInteractedByUser()
     let initialEnd = MeasureToolGeometry.initialEndCoordinate(
       from: coordinate,
@@ -631,6 +635,19 @@ final class ChartViewModel: ChartCameraControlling {
       screenDistancePoints: Double(AppConstants.Map.measureInitialPinScreenDistance)
     )
     measureToolViewModel.start(at: coordinate, initialEnd: initialEnd)
+  }
+
+  /// Exits the 2-point measurement tool. When opened from an active callout, requests restoring
+  /// the callout aiming reticle (and recentering the chart onto the callout target if moved).
+  func stopMeasuring() {
+    guard measureToolViewModel.isActive else { return }
+    measureToolViewModel.stop()
+    if calloutViewModel.isCalloutVisible {
+      // Release vessel auto-follow if the user tapped Locate while measuring so incoming GPS fixes
+      // do not pull the camera away from the restored callout target (and course-up inset resets).
+      chartInteractedByUser()
+      onRestoreCalloutRequested?()
+    }
   }
 
   /// Returns whether a coordinate is currently visible in the visible map area.

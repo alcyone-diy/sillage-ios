@@ -1275,22 +1275,90 @@ final class ChartViewModelTests: XCTestCase {
     XCTAssertNotEqual(viewModel.measureToolViewModel.startCoordinate, viewModel.measureToolViewModel.endCoordinate)
   }
 
-  func testStartMeasuring_dismissesOpenCalloutAndDoesNotReappearOnStop() {
+  func testStartMeasuringFromCallout_preservesCalloutForBackAndDismissesBothOnClose() {
     let viewModel = makeChartViewModel()
     let targetCoord = CLLocationCoordinate2D(latitude: 47.0, longitude: -3.0)
-    viewModel.calloutViewModel.beginAiming(at: targetCoord, needsCentering: false)
+    var restoreCalloutCount = 0
+    viewModel.onRestoreCalloutRequested = {
+      restoreCalloutCount += 1
+    }
+
+    // Start from an open callout (even while centering is still in flight).
+    viewModel.calloutViewModel.beginAiming(at: targetCoord, waypointID: "wp-callout", needsCentering: true)
     XCTAssertEqual(viewModel.interactionState, .callout)
 
     viewModel.startMeasuring(from: targetCoord)
 
     XCTAssertTrue(viewModel.measureToolViewModel.isActive)
+    XCTAssertTrue(viewModel.calloutViewModel.isCalloutVisible)
+    XCTAssertEqual(viewModel.calloutViewModel.targetWaypointID, "wp-callout")
+    XCTAssertNil(viewModel.calloutViewModel.aimingCoordinate, "GPU aiming pin must be cleared while measuring")
+    XCTAssertFalse(viewModel.calloutViewModel.isCentering)
+    XCTAssertEqual(viewModel.interactionState, .measuring)
+
+    // Tapping Back pops back to the callout and requests reticle/camera restoration.
+    viewModel.stopMeasuring()
+
+    XCTAssertFalse(viewModel.measureToolViewModel.isActive)
+    XCTAssertTrue(viewModel.calloutViewModel.isCalloutVisible)
+    XCTAssertEqual(viewModel.calloutViewModel.targetWaypointID, "wp-callout")
+    XCTAssertEqual(viewModel.interactionState, .callout)
+    XCTAssertEqual(restoreCalloutCount, 1)
+
+    // Re-entering measure and tapping Close (`dismissTransientTools`) closes both tools.
+    viewModel.startMeasuring(from: targetCoord)
+    XCTAssertEqual(viewModel.interactionState, .measuring)
+
+    viewModel.dismissTransientTools()
+
+    XCTAssertFalse(viewModel.measureToolViewModel.isActive)
+    XCTAssertFalse(viewModel.calloutViewModel.isCalloutVisible)
+    XCTAssertEqual(viewModel.interactionState, .browsing)
+    XCTAssertEqual(restoreCalloutCount, 1)
+  }
+
+  func testStopMeasuring_whenStartedWithoutCallout_returnsToBrowsingWithoutRestore() {
+    let viewModel = makeChartViewModel()
+    let startCoord = CLLocationCoordinate2D(latitude: 47.0, longitude: -3.0)
+    var restoreCalloutCount = 0
+    viewModel.onRestoreCalloutRequested = {
+      restoreCalloutCount += 1
+    }
+
+    viewModel.startMeasuring(from: startCoord)
     XCTAssertFalse(viewModel.calloutViewModel.isCalloutVisible)
     XCTAssertEqual(viewModel.interactionState, .measuring)
 
-    viewModel.measureToolViewModel.stop()
+    viewModel.stopMeasuring()
 
+    XCTAssertFalse(viewModel.measureToolViewModel.isActive)
     XCTAssertFalse(viewModel.calloutViewModel.isCalloutVisible)
     XCTAssertEqual(viewModel.interactionState, .browsing)
+    XCTAssertEqual(restoreCalloutCount, 0)
+  }
+
+  func testStopMeasuring_restoringCallout_releasesActiveTrackingMode() {
+    let viewModel = makeChartViewModel()
+    let targetCoord = CLLocationCoordinate2D(latitude: 47.0, longitude: -3.0)
+    var trackingModeAtRestore: ChartTrackingMode? = nil
+    viewModel.onRestoreCalloutRequested = {
+      trackingModeAtRestore = viewModel.trackingMode
+    }
+
+    viewModel.calloutViewModel.beginAiming(at: targetCoord, needsCentering: false)
+    viewModel.startMeasuring(from: targetCoord)
+    // Simulate the user tapping Locate while measuring (re-enabling course-up tracking).
+    viewModel.trackingMode = .courseUp
+
+    viewModel.stopMeasuring()
+
+    XCTAssertEqual(viewModel.trackingMode, .free)
+    XCTAssertEqual(
+      trackingModeAtRestore,
+      .free,
+      "Tracking mode must be released before restoreCalloutTarget runs so course-up contentInset resets cleanly"
+    )
+    XCTAssertEqual(viewModel.interactionState, .callout)
   }
 
   func testStartWaypointPositionAdjustment_preemptsCalloutAndMeasureTool() {

@@ -1025,4 +1025,27 @@ final class MapCalloutViewModelTests: XCTestCase {
     XCTAssertEqual(draft?.coordinate.longitude, coord.longitude)
     XCTAssertEqual(draft?.defaultName, "\(String(localized: "Waypoint")) 1")
   }
+
+  func testSuspendForMeasure_preservesCalloutTargetAndClearsTransientState() {
+    let viewModel = MapCalloutViewModel()
+    let coord = CLLocationCoordinate2D(latitude: 47.25, longitude: -3.15)
+
+    viewModel.beginAiming(at: coord, waypointID: "wp-measure", needsCentering: true)
+    viewModel.updateReticleVisualOffset(CGSize(width: 8, height: -4))
+    viewModel.pendingGoToWaypointID = "wp-measure"
+    viewModel.presentPointInfo()
+
+    viewModel.suspendForMeasure()
+
+    XCTAssertTrue(viewModel.isCalloutVisible)
+    XCTAssertEqual(viewModel.targetCoordinate?.latitude, coord.latitude)
+    XCTAssertEqual(viewModel.targetCoordinate?.longitude, coord.longitude)
+    XCTAssertEqual(viewModel.targetWaypointID, "wp-measure")
+    XCTAssertNil(viewModel.aimingCoordinate)
+    XCTAssertFalse(viewModel.isCentering)
+    XCTAssertEqual(viewModel.reticleVisualOffset, .zero)
+    XCTAssertNil(viewModel.pendingGoToWaypointID)
+    XCTAssertNil(viewModel.activeError)
+    XCTAssertFalse(viewModel.isPointInfoPresented)
+  }
 }

@@ -35,6 +35,9 @@ final class CalloutAimingController {
   var isMagneticRecentering: Bool { capture.isMagneticRecentering }
   var isStartingMagneticRecenter: Bool { capture.isStartingMagneticRecenter }
   private(set) var isZoomMoveActive: Bool = false
+  /// `true` only while `restoreCalloutTarget` triggers `setCenter(..., animated: true)`, ignoring
+  /// MapLibre's synchronous inertia-cancellation `regionDidChangeWith` callback before the flight arrives.
+  private(set) var isStartingCalloutRestore: Bool = false
 
   private let snapFeedbackGenerator = UISelectionFeedbackGenerator()
   private var lastLongPressUpdateTime: CFTimeInterval = 0
@@ -122,6 +125,7 @@ final class CalloutAimingController {
     isMeasureActive: Bool
   ) -> Bool {
     !capture.isStartingMagneticRecenter &&
+    !isStartingCalloutRestore &&
     !isLongPressActive &&
     calloutViewModel.isCalloutVisible &&
     !isMeasureActive
@@ -131,6 +135,68 @@ final class CalloutAimingController {
   /// `isStartingMagneticRecenter` re-entrancy guard across the stack frame.
   func performMagneticRecenter(_ synchronousCenterAction: () -> Void) {
     capture.performRecenter(synchronousCenterAction)
+  }
+
+  /// Runs a synchronous camera recenter when returning from Measure Distance to Callout while holding
+  /// the `isStartingCalloutRestore` re-entrancy guard across the stack frame.
+  func performCalloutRestore(_ synchronousCenterAction: () -> Void) {
+    isStartingCalloutRestore = true
+    defer { isStartingCalloutRestore = false }
+    synchronousCenterAction()
+  }
+
+  /// Restores the callout aiming reticle onto its preserved target after returning from Measure Distance.
+  /// Flies the camera back so the target lands under the 40% reticle if the chart moved while measuring,
+  /// or restores the SwiftUI crosshair immediately when already centered within 1 pt.
+  func restoreCalloutTarget(
+    in mapView: MLNMapView,
+    chartViewModel: ChartViewModel
+  ) {
+    let calloutVM = chartViewModel.calloutViewModel
+    guard calloutVM.isCalloutVisible,
+          !chartViewModel.measureToolViewModel.isActive,
+          let targetCoordinate = calloutVM.targetCoordinate,
+          CLLocationCoordinate2DIsValid(targetCoordinate),
+          let targetScreenPoint = Self.reticleScreenPoint(in: mapView.bounds) else {
+      return
+    }
+
+    let resolvedScreenPoint = mapView.convert(targetCoordinate, toPointTo: mapView)
+    let isNearCenter = hypot(
+      resolvedScreenPoint.x - targetScreenPoint.x,
+      resolvedScreenPoint.y - targetScreenPoint.y
+    ) < 1.0
+
+    capture.reset()
+
+    if !isNearCenter {
+      styleSynchronizer.updateAimingCoordinate(targetCoordinate, in: mapView.style)
+      calloutVM.beginAiming(
+        at: targetCoordinate,
+        waypointID: calloutVM.targetWaypointID,
+        needsCentering: true
+      )
+      performCalloutRestore {
+        cameraController.centerCoordinate(
+          targetCoordinate,
+          atScreenPoint: targetScreenPoint,
+          in: mapView,
+          resetContentInset: chartViewModel.trackingMode != .courseUp,
+          animated: true
+        )
+      }
+    } else {
+      styleSynchronizer.updateAimingCoordinate(nil, in: mapView.style)
+      var transaction = Transaction()
+      transaction.disablesAnimations = true
+      withTransaction(transaction) {
+        calloutVM.beginAiming(
+          at: targetCoordinate,
+          waypointID: calloutVM.targetWaypointID,
+          needsCentering: false
+        )
+      }
+    }
   }
 
   // MARK: - Viewport Resize Handling

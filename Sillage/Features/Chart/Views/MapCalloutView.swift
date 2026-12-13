@@ -29,6 +29,13 @@ struct MapCalloutView: View {
   @Bindable var calloutViewModel: MapCalloutViewModel
   var chartViewModel: ChartViewModel
 
+  private enum CalloutSheetDestination: Hashable {
+    case pointInfo
+    case measure
+  }
+
+  @State private var calloutMeasuredHeight: CGFloat = 220
+  @State private var measureMeasuredHeight: CGFloat = 0
   @State private var measuredHeight: CGFloat = 220
   @State private var hasMeasuredInitialHeight: Bool = false
   @State private var selectedDetent: PresentationDetent = .height(220)
@@ -56,15 +63,55 @@ struct MapCalloutView: View {
     )
   }
 
+  private var activeSheetDestination: Binding<CalloutSheetDestination?> {
+    Binding(
+      get: {
+        if chartViewModel.measureToolViewModel.isActive {
+          return .measure
+        }
+        if calloutViewModel.isPointInfoPresented {
+          return .pointInfo
+        }
+        return nil
+      },
+      set: { destination in
+        guard destination == nil else { return }
+        if chartViewModel.measureToolViewModel.isActive {
+          chartViewModel.stopMeasuring()
+        }
+        if calloutViewModel.isPointInfoPresented {
+          calloutViewModel.dismissPointInfo()
+        }
+      }
+    )
+  }
+
   private func notifySheetHeightChanged(_ height: CGFloat) {
     chartViewModel.measureToolViewModel.ensureVisible(sheetHeight: height)
   }
 
-  private func updateMeasuredHeight(_ newHeight: CGFloat) {
+  private func updateCalloutHeight(_ newHeight: CGFloat) {
     guard newHeight > 0 else { return }
+    calloutMeasuredHeight = newHeight
+    if !chartViewModel.measureToolViewModel.isActive {
+      updateMeasuredHeight(newHeight)
+    }
+  }
+
+  private func updateMeasureHeight(_ newHeight: CGFloat) {
+    guard newHeight > 0 else { return }
+    measureMeasuredHeight = newHeight
+    if chartViewModel.measureToolViewModel.isActive {
+      updateMeasuredHeight(newHeight)
+    }
+  }
+
+  @discardableResult
+  private func updateMeasuredHeight(_ newHeight: CGFloat) -> Bool {
+    guard newHeight > 0 else { return false }
     let shouldAnimate = hasMeasuredInitialHeight
     hasMeasuredInitialHeight = true
-    guard abs(measuredHeight - newHeight) > 1.0 else { return }
+    guard abs(measuredHeight - newHeight) > 1.0 else { return false }
     if shouldAnimate {
       withAnimation(.snappy(duration: 0.25)) {
         measuredHeight = newHeight
@@ -79,6 +126,7 @@ struct MapCalloutView: View {
       }
     }
     notifySheetHeightChanged(newHeight)
+    return true
   }
 
   var body: some View {
@@ -112,6 +160,18 @@ struct MapCalloutView: View {
             }
           }
         }
+        .onChange(of: chartViewModel.measureToolViewModel.isActive) { _, isActive in
+          if isActive {
+            let didNotify = measureMeasuredHeight > 0 && updateMeasuredHeight(measureMeasuredHeight)
+            if !didNotify {
+              notifySheetHeightChanged(measuredHeight)
+            }
+          } else if calloutViewModel.isCalloutVisible && calloutMeasuredHeight > 0 {
+            // Restore callout height explicitly: the root CalloutMeasuredSheetContainer stays mounted
+            // beneath the pushed measure screen so its onGeometryChange will not fire again on pop.
+            updateMeasuredHeight(calloutMeasuredHeight)
+          }
+        }
     }
   }
 
@@ -120,16 +180,20 @@ struct MapCalloutView: View {
   @ViewBuilder
   private var calloutSheetContent: some View {
     NavigationStack {
-      if chartViewModel.measureToolViewModel.isActive {
+      if !calloutViewModel.isCalloutVisible && chartViewModel.measureToolViewModel.isActive {
         MeasureToolSheetView(
           measureViewModel: chartViewModel.measureToolViewModel,
+          isPushed: false,
           onCenterOnPin: { pin in
             chartViewModel.centerOnMeasurePinIfNeeded(pin)
           },
-          onHeightChange: updateMeasuredHeight
+          onClose: {
+            chartViewModel.dismissTransientTools()
+          },
+          onHeightChange: updateMeasureHeight
         )
       } else {
-        CalloutMeasuredSheetContainer(onHeightChange: updateMeasuredHeight) {
+        CalloutMeasuredSheetContainer(onHeightChange: updateCalloutHeight) {
           standardCalloutSheetContent
         }
         .navigationTitle("")
@@ -160,8 +224,23 @@ struct MapCalloutView: View {
             }
           }
         }
-        .navigationDestination(isPresented: $calloutViewModel.isPointInfoPresented) {
-          PointInformationDestinationView(calloutViewModel: calloutViewModel)
+        .navigationDestination(item: activeSheetDestination) { destination in
+          switch destination {
+          case .pointInfo:
+            PointInformationDestinationView(calloutViewModel: calloutViewModel)
+          case .measure:
+            MeasureToolSheetView(
+              measureViewModel: chartViewModel.measureToolViewModel,
+              isPushed: true,
+              onCenterOnPin: { pin in
+                chartViewModel.centerOnMeasurePinIfNeeded(pin)
+              },
+              onClose: {
+                chartViewModel.dismissTransientTools()
+              },
+              onHeightChange: updateMeasureHeight
+            )
+          }
         }
       }
     }
@@ -200,6 +279,7 @@ struct MapCalloutView: View {
     }
     .onDisappear {
       hasMeasuredInitialHeight = false
+      measureMeasuredHeight = 0
       selectedDetent = .height(measuredHeight)
     }
   }
@@ -387,10 +467,12 @@ struct MapCalloutView: View {
     let waypointService = self.waypointService
     let appViewModel = self.appViewModel
     let calloutViewModel = self.calloutViewModel
-    Task { @MainActor [weak waypointService, weak appViewModel, weak calloutViewModel] in
-      guard let waypointService, let appViewModel, let calloutViewModel,
+    let measureToolViewModel = self.chartViewModel.measureToolViewModel
+    Task { @MainActor [weak waypointService, weak appViewModel, weak calloutViewModel, weak measureToolViewModel] in
+      guard let waypointService, let appViewModel, let calloutViewModel, let measureToolViewModel,
             let draftCoord = await calloutViewModel.makeWaypointDraft(using: waypointService),
-            calloutViewModel.isCalloutVisible else { return }
+            calloutViewModel.isCalloutVisible,
+            !measureToolViewModel.isActive else { return }
       appViewModel.prepareWaypointDraftViewModel(for: draftCoord, waypointService: waypointService)
       calloutViewModel.dismiss()
       appViewModel.waypointDraft = draftCoord

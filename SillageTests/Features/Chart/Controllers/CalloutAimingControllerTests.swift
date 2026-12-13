@@ -85,6 +85,28 @@ struct CalloutAimingControllerTests {
     )
   }
 
+  @Test("performCalloutRestore blocks synchronous re-entrant regionDidChange while allowing final arrival callback")
+  func performCalloutRestoreSynchronousReentrancyGuard() {
+    let (sut, _, _, calloutVM) = makeSUT()
+    calloutVM.beginAiming(at: Self.laRochelle, waypointID: "wp-1", needsCentering: true)
+
+    var canProcessDuringSynchronousCancellationCallback = true
+
+    sut.performCalloutRestore {
+      #expect(sut.isStartingCalloutRestore == true)
+      canProcessDuringSynchronousCancellationCallback = sut.shouldProcessRegionDidChange(
+        calloutViewModel: calloutVM,
+        isMeasureActive: false
+      )
+    }
+
+    #expect(canProcessDuringSynchronousCancellationCallback == false)
+    #expect(sut.isStartingCalloutRestore == false)
+    #expect(
+      sut.shouldProcessRegionDidChange(calloutViewModel: calloutVM, isMeasureActive: false) == true
+    )
+  }
+
   @Test("cancelLongPressSession cleans up controller flags, aiming preview, and GPU aiming coordinate in synchronizer")
   func cancelLongPressSessionFullCleanup() {
     let (sut, sync, _, calloutVM) = makeSUT()
