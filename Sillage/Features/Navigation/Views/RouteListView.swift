@@ -16,7 +16,7 @@ struct RouteListView: View {
   @Environment(RouteService.self) private var routeService
   @Environment(ChartViewModel.self) private var chartViewModel
   @Environment(PanelManagerViewModel.self) private var panelManager
-  @Environment(ActiveRouteService.self) private var activeRouteService
+  @Environment(ActiveNavigationService.self) private var activeNavigationService
 
   @State private var routeToDelete: Route?
   @State private var activeError: (any Error)?
@@ -135,7 +135,7 @@ struct RouteListView: View {
     }
     .alert("Stop Route?", isPresented: $showStopConfirmation) {
       Button("Stop Route", role: .destructive) {
-        activeRouteService.stopRoute()
+        activeNavigationService.stopRoute()
       }
       Button("Cancel", role: .cancel) { }
     } message: {

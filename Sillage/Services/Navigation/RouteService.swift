@@ -24,7 +24,7 @@ public final class RouteService {
   public private(set) var currentRoutes: [Route] = []
 
   /// The route being sailed, if any. Its geometry cannot be edited or deleted: the boat is steering by it. Set by
-  /// `ActiveRouteService`, which owns the navigation state.
+  /// `ActiveNavigationService`, which owns the navigation state.
   public private(set) var lockedRouteID: String?
 
   /// Edit failure raised from a flow whose ViewModel may no longer exist when it fails (placing a point on the chart

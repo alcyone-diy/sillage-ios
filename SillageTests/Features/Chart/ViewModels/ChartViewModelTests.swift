@@ -930,6 +930,7 @@ final class ChartViewModelTests: XCTestCase {
     let waypointService = WaypointService(databaseManager: db)
     let activeNavigationService = ActiveNavigationService(
       databaseManager: db,
+      routeService: RouteService(databaseManager: db),
       instrumentDampingService: instrumentDampingService
     )
     let waypoint = Waypoint(
@@ -1541,7 +1542,7 @@ final class ChartViewModelTests: XCTestCase {
       keychainManager: keychainManager ?? MockKeychainManager(),
       configuration: configuration,
       isNavigationOrRecordingActive: { [weak activeNavigationService] in
-        activeNavigationService?.goToWaypointID != nil
+        activeNavigationService?.isActive == true
       }
     )
     sessionService.start()

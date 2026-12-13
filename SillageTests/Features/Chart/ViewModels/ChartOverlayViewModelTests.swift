@@ -25,7 +25,6 @@ final class ChartOverlayViewModelTests: XCTestCase {
     let waypointService: WaypointService
     let activeNavigationService: ActiveNavigationService
     let routeService: RouteService
-    let activeRouteService: ActiveRouteService
   }
 
   private func makeFixture(autoStart: Bool = true) throws -> Fixture {
@@ -49,12 +48,7 @@ final class ChartOverlayViewModelTests: XCTestCase {
     let routeService = RouteService(databaseManager: db)
     let activeNavigationService = ActiveNavigationService(
       databaseManager: db,
-      instrumentDampingService: instrumentDampingService
-    )
-    let activeRouteService = ActiveRouteService(
-      databaseManager: db,
       routeService: routeService,
-      activeNavigationService: activeNavigationService,
       instrumentDampingService: instrumentDampingService
     )
     let sut = ChartOverlayViewModel(
@@ -62,8 +56,7 @@ final class ChartOverlayViewModelTests: XCTestCase {
       preferencesService: preferencesService,
       anchorService: anchorService,
       waypointService: waypointService,
-      activeNavigationService: activeNavigationService,
-      activeRouteService: activeRouteService
+      activeNavigationService: activeNavigationService
     )
     if autoStart {
       sut.start()
@@ -76,8 +69,7 @@ final class ChartOverlayViewModelTests: XCTestCase {
       anchorService: anchorService,
       waypointService: waypointService,
       activeNavigationService: activeNavigationService,
-      routeService: routeService,
-      activeRouteService: activeRouteService
+      routeService: routeService
     )
   }
 
@@ -283,11 +275,11 @@ final class ChartOverlayViewModelTests: XCTestCase {
   func testActiveRouteTargetTakesPrecedenceAndProjectsRouteColorOntoBearingLine() async throws {
     let fixture = try makeFixture()
     await fixture.routeService.start()
-    await fixture.activeRouteService.start()
+    await fixture.activeNavigationService.start()
     fixture.instrumentDampingService.start()
     defer {
       fixture.instrumentDampingService.stop()
-      fixture.activeRouteService.stop()
+      fixture.activeNavigationService.stop()
       fixture.routeService.stop()
     }
     try await waitFor { fixture.positioningService.locationUpdatesAccessCount >= 2 }
@@ -312,7 +304,7 @@ final class ChartOverlayViewModelTests: XCTestCase {
     )
     try await waitFor { fixture.routeService.currentRoutes.contains(where: { $0.id == route.id }) }
 
-    try await fixture.activeRouteService.start(routeID: route.id, direction: .forward, startIndex: 0)
+    try await fixture.activeNavigationService.startRoute(routeID: route.id, direction: .forward, startIndex: 0)
     try await waitFor { fixture.sut.goToWaypointVisualState?.id == point1.id }
 
     XCTAssertEqual(fixture.sut.goToWaypointVisualState?.name, "Buoy A")
@@ -321,7 +313,7 @@ final class ChartOverlayViewModelTests: XCTestCase {
     XCTAssertEqual(fixture.sut.bearingLineVisualState?.coordinates.last, point1.coordinate)
 
     // Advancing to the next waypoint updates the projected GoTo target and bearing line
-    XCTAssertTrue(fixture.activeRouteService.nextWaypoint())
+    XCTAssertTrue(fixture.activeNavigationService.nextWaypoint())
     try await waitFor { fixture.sut.goToWaypointVisualState?.id == point2.id }
     XCTAssertEqual(fixture.sut.goToWaypointVisualState?.name, "Buoy B")
     XCTAssertEqual(fixture.sut.bearingLineVisualState?.coordinates.last, point2.coordinate)

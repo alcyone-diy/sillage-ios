@@ -89,6 +89,7 @@ final class VitalTelemetryHUDTests: XCTestCase {
 
     let activeNavService = ActiveNavigationService(
       databaseManager: db,
+      routeService: RouteService(databaseManager: db),
       instrumentDampingService: dampingService
     )
     await activeNavService.start()
@@ -106,7 +107,7 @@ final class VitalTelemetryHUDTests: XCTestCase {
     XCTAssertNotNil(host.view)
   }
 
-  func testVitalTelemetryHUD_RendersWPTWithActiveRouteService() async throws {
+  func testVitalTelemetryHUD_RendersWPTWithActiveRoute() async throws {
     let defaults = try XCTUnwrap(isolatedDefaults?.defaults)
     let preferences = PreferencesService(defaults: defaults)
     preferences.activeTelemetryMetrics = [.sog, .cog, .btw, .rng, .wpt]
@@ -132,29 +133,20 @@ final class VitalTelemetryHUDTests: XCTestCase {
 
     let activeNavService = ActiveNavigationService(
       databaseManager: db,
+      routeService: routeService,
       instrumentDampingService: dampingService
     )
     await activeNavService.start()
     defer { activeNavService.stop() }
 
-    let activeRouteService = ActiveRouteService(
-      databaseManager: db,
-      routeService: routeService,
-      activeNavigationService: activeNavService,
-      instrumentDampingService: dampingService
-    )
-    await activeRouteService.start()
-    defer { activeRouteService.stop() }
-
-    try await activeRouteService.start(routeID: route.id, direction: .forward, startIndex: 1)
-    XCTAssertEqual(activeRouteService.resolved?.targetPosition, 2)
-    XCTAssertEqual(activeRouteService.resolved?.pointCount, 3)
+    try await activeNavService.startRoute(routeID: route.id, direction: .forward, startIndex: 1)
+    XCTAssertEqual(activeNavService.resolvedRoute?.targetPosition, 2)
+    XCTAssertEqual(activeNavService.resolvedRoute?.pointCount, 3)
 
     let hud = VitalTelemetryHUD()
       .environment(preferences)
       .environment(dampingService)
       .environment(activeNavService)
-      .environment(activeRouteService)
 
     let host = UIHostingController(rootView: hud)
     host.view.layoutIfNeeded()

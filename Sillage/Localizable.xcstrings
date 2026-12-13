@@ -1930,9 +1930,6 @@
     "The application has been closed by iOS. Active services (like tracking or anchor watch) have been stopped." : {
 
     },
-    "The current Go To could not be cancelled, so the route was not started." : {
-
-    },
     "The first leg goes directly from your position to the chosen point." : {
 
     },

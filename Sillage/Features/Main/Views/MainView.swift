@@ -23,7 +23,7 @@ struct ContentView: View {
   @Environment(AnchorViewModel.self) private var anchorViewModel
   @Environment(PermissionService.self) private var permissionService
   @Environment(ActiveTrackViewModel.self) private var activeTrackViewModel
-  @Environment(ActiveRouteService.self) private var activeRouteService
+  @Environment(ActiveNavigationService.self) private var activeNavigationService
   @Environment(ActiveRouteAlertViewModel.self) private var activeRouteAlerts
   @Environment(OfflineSelectionViewModel.self) private var offlineSelectionViewModel
   @Environment(\.marineTheme) private var marineTheme
@@ -175,7 +175,7 @@ struct ContentView: View {
               Spacer()
 
               if !interactionState.isActionConfirmationCardActive {
-                let resolvedRoute = activeRouteService.resolved
+                let resolvedRoute = activeNavigationService.resolvedRoute
                 VStack(spacing: MarineTheme.Spacing.extraLarge) {
                   if checklistOverlayViewModel.hasActiveChecklists {
                     checklistButton
@@ -586,7 +586,7 @@ struct ContentView: View {
 
   @ViewBuilder
   private var routeButton: some View {
-    if let resolvedRoute = activeRouteService.resolved {
+    if let resolvedRoute = activeNavigationService.resolvedRoute {
       ActiveRouteButtonView(
         progress: resolvedRoute.progressRatio,
         targetPosition: resolvedRoute.targetPosition,
@@ -602,7 +602,7 @@ struct ContentView: View {
     var controls: Set<MapControl> = [.location, .compass]
     guard !interactionState.isActionConfirmationCardActive else { return controls }
     controls.insert(.command)
-    if activeRouteService.resolved != nil { controls.insert(.route) }
+    if activeNavigationService.resolvedRoute != nil { controls.insert(.route) }
     if checklistOverlayViewModel.hasActiveChecklists { controls.insert(.checklist) }
     return controls
   }

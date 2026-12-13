@@ -67,7 +67,6 @@ struct SillageApp: App {
           .environment(container.waypointService)
           .environment(container.routeService)
           .environment(container.activeNavigationService)
-          .environment(container.activeRouteService)
           .environment(container.instrumentDampingService)
           .environment(container.chartCatalogService)
           .environment(container.geoGarageSessionService)

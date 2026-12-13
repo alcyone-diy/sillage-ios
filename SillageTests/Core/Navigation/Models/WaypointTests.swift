@@ -616,6 +616,7 @@ final class WaypointTests: XCTestCase {
     // 2. Open Waypoint in detail view and adjust position
     let activeNavigationService = ActiveNavigationService(
       databaseManager: dbManager,
+      routeService: RouteService(databaseManager: dbManager),
       instrumentDampingService: instrumentDampingService
     )
     let vm = WaypointDetailViewModel(
@@ -692,6 +693,7 @@ final class WaypointTests: XCTestCase {
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
     let activeNavigationService = ActiveNavigationService(
       databaseManager: dbManager,
+      routeService: RouteService(databaseManager: dbManager),
       instrumentDampingService: instrumentDampingService
     )
     await activeNavigationService.start()
@@ -710,6 +712,8 @@ final class WaypointTests: XCTestCase {
       waypointService: service,
       activeNavigationService: activeNavigationService
     )
+    overlayVM.start()
+    defer { overlayVM.stop() }
     let appVM = AppViewModel(preferencesService: preferencesService)
     
     let originalCoord = CLLocationCoordinate2D(latitude: 46.16, longitude: -1.15)
@@ -820,6 +824,7 @@ final class WaypointTests: XCTestCase {
     // Open in read-only mode (startEditable: false)
     let activeNavigationService = ActiveNavigationService(
       databaseManager: dbManager,
+      routeService: RouteService(databaseManager: dbManager),
       instrumentDampingService: instrumentDampingService
     )
     let vm = WaypointDetailViewModel(
@@ -855,6 +860,7 @@ final class WaypointTests: XCTestCase {
 
     let navService = ActiveNavigationService(
       databaseManager: dbManager,
+      routeService: RouteService(databaseManager: dbManager),
       currentInstrumentState: { nil },
       observeInstrumentState: { AsyncStream { $0.finish() } }
     )
@@ -1056,6 +1062,7 @@ final class WaypointTests: XCTestCase {
 
     let navService = ActiveNavigationService(
       databaseManager: dbManager,
+      routeService: RouteService(databaseManager: dbManager),
       currentInstrumentState: { nil },
       observeInstrumentState: { AsyncStream { $0.finish() } }
     )
@@ -1102,6 +1109,7 @@ final class WaypointTests: XCTestCase {
 
     let navService = ActiveNavigationService(
       databaseManager: dbManager,
+      routeService: RouteService(databaseManager: dbManager),
       currentInstrumentState: { nil },
       observeInstrumentState: { AsyncStream { $0.finish() } }
     )
@@ -1146,6 +1154,7 @@ final class WaypointTests: XCTestCase {
 
     let navService = ActiveNavigationService(
       databaseManager: dbManager,
+      routeService: RouteService(databaseManager: dbManager),
       currentInstrumentState: { nil },
       observeInstrumentState: { AsyncStream { $0.finish() } }
     )
@@ -1182,6 +1191,7 @@ final class WaypointTests: XCTestCase {
 
     let navService = ActiveNavigationService(
       databaseManager: dbManager,
+      routeService: RouteService(databaseManager: dbManager),
       currentInstrumentState: { nil },
       observeInstrumentState: { AsyncStream { $0.finish() } }
     )

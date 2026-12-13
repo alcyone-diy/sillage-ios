@@ -20,7 +20,6 @@ import SwiftUI
 public struct VitalTelemetryHUD: View {
   @Environment(InstrumentDampingService<ContinuousClock>.self) private var instrumentDampingService: InstrumentDampingService<ContinuousClock>?
   @Environment(ActiveNavigationService.self) private var activeNavigationService: ActiveNavigationService?
-  @Environment(ActiveRouteService.self) private var activeRouteService: ActiveRouteService?
   @Environment(PreferencesService.self) private var preferencesService
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @Environment(\.locale) private var locale
@@ -525,7 +524,6 @@ public struct VitalTelemetryHUD: View {
     TelemetryItemFactory(
       instrumentDampingService: instrumentDampingService,
       activeNavigationService: activeNavigationService,
-      activeRouteService: activeRouteService,
       secondaryViewModel: secondaryViewModel,
       locale: locale
     )

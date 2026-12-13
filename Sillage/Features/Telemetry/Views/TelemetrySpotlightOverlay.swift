@@ -40,7 +40,6 @@ public struct TelemetrySpotlightOverlay: View {
 
   @Environment(InstrumentDampingService<ContinuousClock>.self) private var instrumentDampingService: InstrumentDampingService<ContinuousClock>?
   @Environment(ActiveNavigationService.self) private var activeNavigationService: ActiveNavigationService?
-  @Environment(ActiveRouteService.self) private var activeRouteService: ActiveRouteService?
   @Environment(PreferencesService.self) private var preferencesService
   @Environment(SecondaryTelemetryViewModel.self) private var secondaryViewModel: SecondaryTelemetryViewModel?
   @Environment(\.locale) private var locale
@@ -71,7 +70,6 @@ public struct TelemetrySpotlightOverlay: View {
     TelemetryItemFactory(
       instrumentDampingService: instrumentDampingService,
       activeNavigationService: activeNavigationService,
-      activeRouteService: activeRouteService,
       secondaryViewModel: secondaryViewModel,
       locale: locale
     )

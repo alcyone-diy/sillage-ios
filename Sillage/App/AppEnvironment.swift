@@ -78,7 +78,6 @@ final class AppEnvironment {
     let waypointService: WaypointService
     let routeService: RouteService
     let activeNavigationService: ActiveNavigationService
-    let activeRouteService: ActiveRouteService
   }
 
   private struct GeoGarageServices {
@@ -286,12 +285,11 @@ final class AppEnvironment {
     )
 
     navServices.instrumentDampingService.start()
-    await navServices.activeNavigationService.start(legacyDefaults: self.userDefaults)
     await navServices.routeService.start()
     // Subscribed before the service starts so no passage or arrival can be missed, and owned by the app (not a view).
-    activeRouteAlertViewModel.start(events: navServices.activeRouteService.events)
-    // After the routes are loaded: the persisted progress is validated against them.
-    await navServices.activeRouteService.start()
+    activeRouteAlertViewModel.start(events: navServices.activeNavigationService.routeEvents)
+    // After the routes are loaded: any persisted active route progress is validated against them.
+    await navServices.activeNavigationService.start(legacyDefaults: self.userDefaults)
     await chartCatalogService.start()
 
     let geoGarageSessionService = GeoGarageSessionService(
@@ -300,10 +298,9 @@ final class AppEnvironment {
       messageService: messageService,
       keychainManager: keychainManager,
       configuration: configuration,
-      isNavigationOrRecordingActive: { [weak trackRecordingService = navServices.trackRecordingService, weak activeNavigationService = navServices.activeNavigationService, weak activeRouteService = navServices.activeRouteService] in
+      isNavigationOrRecordingActive: { [weak trackRecordingService = navServices.trackRecordingService, weak activeNavigationService = navServices.activeNavigationService] in
         (trackRecordingService?.state ?? .idle) != .idle
-          || activeNavigationService?.goToWaypointID != nil
-          || activeRouteService?.activeRoute != nil
+          || activeNavigationService?.isActive == true
       }
     )
     geoGarageSessionService.start()
@@ -314,8 +311,7 @@ final class AppEnvironment {
       chartCatalogService: chartCatalogService,
       anchorService: anchorService,
       waypointService: navServices.waypointService,
-      activeNavigationService: navServices.activeNavigationService,
-      activeRouteService: navServices.activeRouteService
+      activeNavigationService: navServices.activeNavigationService
     )
     // Streams/observations start here (never in `init`) so the ViewModels stay pure and testable.
     chartViewModel.start()
@@ -325,8 +321,7 @@ final class AppEnvironment {
       preferencesService: preferencesService,
       anchorService: anchorService,
       waypointService: navServices.waypointService,
-      activeNavigationService: navServices.activeNavigationService,
-      activeRouteService: navServices.activeRouteService
+      activeNavigationService: navServices.activeNavigationService
     )
     chartOverlayViewModel.start()
 
@@ -398,7 +393,6 @@ final class AppEnvironment {
       waypointService: navServices.waypointService,
       routeService: navServices.routeService,
       activeNavigationService: navServices.activeNavigationService,
-      activeRouteService: navServices.activeRouteService,
       instrumentDampingService: navServices.instrumentDampingService,
       chartCatalogService: chartCatalogService,
       geoGarageAuthService: geoGarage.authService,
@@ -525,13 +519,7 @@ final class AppEnvironment {
     let routeService = RouteService(databaseManager: databaseManager)
     let activeNavigationService = ActiveNavigationService(
       databaseManager: databaseManager,
-      instrumentDampingService: instrumentDampingService
-    )
-
-    let activeRouteService = ActiveRouteService(
-      databaseManager: databaseManager,
       routeService: routeService,
-      activeNavigationService: activeNavigationService,
       instrumentDampingService: instrumentDampingService
     )
 
@@ -546,8 +534,7 @@ final class AppEnvironment {
       trackService: trackService,
       waypointService: waypointService,
       routeService: routeService,
-      activeNavigationService: activeNavigationService,
-      activeRouteService: activeRouteService
+      activeNavigationService: activeNavigationService
     )
   }
 

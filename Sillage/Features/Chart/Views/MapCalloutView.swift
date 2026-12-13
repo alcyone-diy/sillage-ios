@@ -20,7 +20,6 @@ struct MapCalloutView: View {
   @Environment(\.marineTheme) private var marineTheme
   @Environment(WaypointService.self) private var waypointService
   @Environment(ActiveNavigationService.self) private var activeNavigationService
-  @Environment(ActiveRouteService.self) private var activeRouteService
   @Environment(InstrumentDampingService<ContinuousClock>.self) private var instrumentDampingService
   @Environment(PanelManagerViewModel.self) private var panelManager
   @Environment(AppViewModel.self) private var appViewModel
@@ -435,14 +434,12 @@ struct MapCalloutView: View {
   private func toggleDestination(waypointID: String, isCurrentTarget: Bool) {
     let calloutViewModel = self.calloutViewModel
     let activeNavigationService = self.activeNavigationService
-    let activeRouteService = self.activeRouteService
-    Task { @MainActor [weak calloutViewModel, weak activeNavigationService, weak activeRouteService] in
-      guard let calloutViewModel, let activeNavigationService, let activeRouteService else { return }
+    Task { @MainActor [weak calloutViewModel, weak activeNavigationService] in
+      guard let calloutViewModel, let activeNavigationService else { return }
       await calloutViewModel.requestDestinationToggle(
         waypointID: waypointID,
         isCurrentTarget: isCurrentTarget,
-        activeNavigationService: activeNavigationService,
-        activeRouteService: activeRouteService
+        activeNavigationService: activeNavigationService
       )
     }
   }
@@ -450,13 +447,11 @@ struct MapCalloutView: View {
   private func confirmReplaceDestination(waypointID: String) {
     let calloutViewModel = self.calloutViewModel
     let activeNavigationService = self.activeNavigationService
-    let activeRouteService = self.activeRouteService
-    Task { @MainActor [weak calloutViewModel, weak activeNavigationService, weak activeRouteService] in
-      guard let calloutViewModel, let activeNavigationService, let activeRouteService else { return }
+    Task { @MainActor [weak calloutViewModel, weak activeNavigationService] in
+      guard let calloutViewModel, let activeNavigationService else { return }
       await calloutViewModel.confirmReplaceDestination(
         waypointID: waypointID,
-        activeNavigationService: activeNavigationService,
-        activeRouteService: activeRouteService
+        activeNavigationService: activeNavigationService
       )
     }
   }

@@ -138,7 +138,6 @@ final class ChartViewModel: ChartCameraControlling {
   private let preferencesService: PreferencesServiceProtocol
   private let waypointService: WaypointService
   private let activeNavigationService: ActiveNavigationService
-  private let activeRouteService: ActiveRouteService
   private let anchorService: AnchorService
 
   // MARK: - Lifecycle & Tasks
@@ -195,8 +194,7 @@ final class ChartViewModel: ChartCameraControlling {
     chartCatalogService: ChartCatalogService,
     anchorService: AnchorService,
     waypointService: WaypointService,
-    activeNavigationService: ActiveNavigationService,
-    activeRouteService: ActiveRouteService
+    activeNavigationService: ActiveNavigationService
   ) {
     self.instrumentDampingService = instrumentDampingService
     self.preferencesService = preferencesService
@@ -204,7 +202,6 @@ final class ChartViewModel: ChartCameraControlling {
     self.anchorService = anchorService
     self.waypointService = waypointService
     self.activeNavigationService = activeNavigationService
-    self.activeRouteService = activeRouteService
     self.trackingMode = self.preferencesService.lastMapTrackingMode ?? .free
 
     // Pure init: only synchronous in-memory state (no Task, no observation, no stream subscription).
@@ -372,9 +369,9 @@ final class ChartViewModel: ChartCameraControlling {
   private func setupNavigationActivationTask() {
     let activationStream = activeNavigationService.navigationActivationStream
     navigationActivationTask = TaskCancellable(Task { @MainActor [weak self] in
-      for await waypoint in activationStream {
+      for await activation in activationStream {
         guard !Task.isCancelled, let self else { break }
-        self.handleExplicitNavigationActivation(waypoint: waypoint)
+        self.handleExplicitNavigationActivation(activation)
       }
     })
   }
@@ -525,33 +522,19 @@ final class ChartViewModel: ChartCameraControlling {
     emitCameraMove(.positionAtScreenFraction(coordinate: coordinate, yFraction: yFraction, xFraction: xFraction))
   }
 
-  /// Frames the boat and the waypoint it is heading for after the user starts a route (never on cold-start
-  /// restoration, so the saved camera and tracking mode stay intact).
-  func frameActiveRouteLeg() {
-    guard let resolved = activeRouteService.resolved else { return }
-    let target = resolved.target.coordinate
-    self.trackingMode = .free
-    self.preferencesService.lastMapTrackingMode = .free
-
-    if let boatCoordinate = instrumentDampingService.state?.liveCoordinate {
-      emitCameraMove(.fitBounds(
-        bounds: GeographicBoundingBox.enclosing(target, boatCoordinate),
-        padding: MarineTheme.navigationTargetFramingPadding(hudBottomEdge: hudBottomEdge),
-        animated: true
-      ))
-    } else {
-      emitCameraMove(.center(coordinate: target, zoom: nil, heading: nil))
-    }
-  }
-
-  /// Frames the viewport onto the newly activated GoTo leg when triggered by an explicit user command.
+  /// Frames the viewport onto the newly activated Go To or route leg when triggered by an explicit user command.
   /// Cold-start restoration bypasses this path so the user's saved camera position and tracking mode stay intact.
-  private func handleExplicitNavigationActivation(waypoint: Waypoint) {
+  private func handleExplicitNavigationActivation(_ activation: ActiveNavigationActivation) {
     let targetCoordinate: CLLocationCoordinate2D
-    if let preview = waypointService.editPreview, preview.waypointID == waypoint.id {
-      targetCoordinate = preview.coordinate
-    } else {
-      targetCoordinate = waypoint.coordinate
+    switch activation {
+    case .goTo(let waypoint):
+      if let preview = waypointService.editPreview, preview.waypointID == waypoint.id {
+        targetCoordinate = preview.coordinate
+      } else {
+        targetCoordinate = waypoint.coordinate
+      }
+    case .route(let resolved):
+      targetCoordinate = resolved.target.coordinate
     }
 
     self.trackingMode = .free

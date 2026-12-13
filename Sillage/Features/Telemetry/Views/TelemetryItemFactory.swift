@@ -17,40 +17,21 @@ import Foundation
 struct TelemetryItemFactory {
   let instrumentDampingService: InstrumentDampingService<ContinuousClock>?
   let activeNavigationService: ActiveNavigationService?
-  let activeRouteService: ActiveRouteService?
   let secondaryViewModel: SecondaryTelemetryViewModel?
   let locale: Locale
 
-  /// The route being sailed drives BTW / RNG / XTE / TTG; otherwise the Go To leg does (only one is ever active).
-  private var isRouteActive: Bool {
-    activeRouteService?.activeRoute != nil
-  }
-
-  private var bearingToWaypoint: Measurement<UnitAngle>? {
-    isRouteActive ? activeRouteService?.bearingToWaypoint : activeNavigationService?.bearingToWaypoint
-  }
-
-  private var rangeToWaypoint: Measurement<UnitLength>? {
-    isRouteActive ? activeRouteService?.rangeToWaypoint : activeNavigationService?.rangeToWaypoint
-  }
-
-  private var crossTrackError: Measurement<UnitLength>? {
-    isRouteActive ? activeRouteService?.crossTrackError : activeNavigationService?.crossTrackError
-  }
-
-  private var timeToGo: Measurement<UnitDuration>? {
-    isRouteActive ? activeRouteService?.timeToGo : activeNavigationService?.timeToGo
-  }
-
   /// Waypoint progress for `WPT`: `n/N` along an active route, `1/1` during a single-waypoint Go To, `nil` when idle.
   private var waypointProgress: TelemetryDisplayValue? {
-    if let resolved = activeRouteService?.resolved {
+    guard let activeNavigationService else { return nil }
+    switch activeNavigationService.activeNavigation {
+    case .route:
+      guard let resolved = activeNavigationService.resolvedRoute else { return nil }
       return TelemetryDisplayValue.waypointProgress(target: resolved.targetPosition, total: resolved.pointCount)
-    }
-    if activeNavigationService?.activeLeg != nil {
+    case .goTo:
       return TelemetryDisplayValue.waypointProgress(target: 1, total: 1)
+    case nil:
+      return nil
     }
-    return nil
   }
 
   /// Strictly enforces "No Data" formatting ("---") when values are missing.
@@ -72,7 +53,7 @@ struct TelemetryItemFactory {
       )
 
     case .btw:
-      let value = bearingToWaypoint
+      let value = activeNavigationService?.bearingToWaypoint
       let display = value?.marineBearingDisplayValue
       return MarineTelemetryItem(
         id: metric.id, label: metric.label, value: value?.marineBearingFormatted ?? "---",
@@ -80,14 +61,14 @@ struct TelemetryItemFactory {
       )
 
     case .rng:
-      let value = rangeToWaypoint
+      let value = activeNavigationService?.rangeToWaypoint
       return MarineTelemetryItem(
         id: metric.id, label: metric.label, value: value?.marineContextualDistanceFormatted(locale: locale) ?? "---",
         isPlaceholder: value == nil, displayValue: value?.marineContextualDistanceDisplayValue(locale: locale)
       )
 
     case .xte:
-      let value = crossTrackError
+      let value = activeNavigationService?.crossTrackError
       let cross = value?.marineCrossTrackDisplay(locale: locale)
       return MarineTelemetryItem(
         id: metric.id, label: metric.label, value: value?.marineCrossTrackFormatted(locale: locale) ?? "---",
@@ -96,7 +77,7 @@ struct TelemetryItemFactory {
       )
 
     case .ttg:
-      let value = timeToGo
+      let value = activeNavigationService?.timeToGo
       let display = value?.marineTimeToGoDisplayValue
       return MarineTelemetryItem(
         id: metric.id, label: metric.label, value: value?.marineTimeToGoFormatted ?? "---",

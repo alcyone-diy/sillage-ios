@@ -1,6 +1,6 @@
 //
 //  ActiveNavigationServiceTests.swift
-//  Alcyone Sillage
+//  Alcyone SillageTests
 //
 //  Created by Alcyone on 2026-11-27.
 //  Copyright © 2026 Alcyone.
@@ -15,24 +15,99 @@ import GRDB
 @testable import Sillage
 
 @Suite("Active Navigation Service Tests")
+@MainActor
 struct ActiveNavigationServiceTests {
 
-  // MARK: - Helpers
+  // Four points on one parallel, 0.1° of longitude (~7.7 km) apart: far beyond the 0.1 nm arrival radius.
+  private static let routeLongitudes = [-1.40, -1.30, -1.20, -1.10]
+
+  // MARK: - Helpers & Harness
+
+  @MainActor
+  private final class Harness {
+    final class StateBox { var state: InstrumentState? }
+    final class HeartbeatRecorder { var requests: [Bool] = [] }
+
+    let box = StateBox()
+    let db: DatabaseManager
+    let routeService: RouteService
+    let service: ActiveNavigationService
+    let continuation: AsyncStream<InstrumentState>.Continuation
+    var routeEvents: [ActiveRouteEvent] = []
+    var activations: [ActiveNavigationActivation] = []
+    var eventsTask: Task<Void, Never>?
+    var activationsTask: Task<Void, Never>?
+    let heartbeat = HeartbeatRecorder()
+    var heartbeatRequests: [Bool] { heartbeat.requests }
+
+    init(db: DatabaseManager) async {
+      self.db = db
+      let (stream, continuation) = AsyncStream<InstrumentState>.makeStream()
+      self.continuation = continuation
+      let box = self.box
+      let heartbeat = self.heartbeat
+      routeService = RouteService(databaseManager: db)
+      await routeService.start()
+      service = ActiveNavigationService(
+        databaseManager: db,
+        routeService: routeService,
+        currentInstrumentState: { box.state },
+        observeInstrumentState: { stream },
+        setPositioningHeartbeat: { heartbeat.requests.append($0) }
+      )
+      let eventStream = service.routeEvents
+      eventsTask = Task { @MainActor [weak self] in
+        for await event in eventStream { self?.routeEvents.append(event) }
+      }
+      let activationStream = service.navigationActivationStream
+      activationsTask = Task { @MainActor [weak self] in
+        for await activation in activationStream { self?.activations.append(activation) }
+      }
+      await service.start()
+    }
+
+    func send(_ state: InstrumentState) {
+      box.state = state
+      continuation.yield(state)
+    }
+
+    func tearDown() async {
+      await service.flushPersistence()
+      eventsTask?.cancel()
+      activationsTask?.cancel()
+      service.stop()
+      routeService.stop()
+    }
+  }
 
   private static func makeState(
     coordinate: CLLocationCoordinate2D?,
     gpsState: GPSState,
+    cog: Double = 90.0,
     timestamp: Date = Date(timeIntervalSince1970: 1_700_000_000)
   ) -> InstrumentState {
     InstrumentState(
       coordinate: coordinate,
       horizontalAccuracy: Measurement(value: 5.0, unit: .meters),
       smoothedSOG: Measurement(value: 5.0, unit: .knots),
-      smoothedCOG: Measurement(value: 90.0, unit: .degrees),
+      smoothedCOG: Measurement(value: cog, unit: .degrees),
       courseState: .active,
       gpsState: gpsState,
       sensorTimestamp: timestamp,
       systemDate: timestamp
+    )
+  }
+
+  private static func routeState(
+    longitude: Double,
+    latitude: Double = 46.0,
+    gps: GPSState = .active,
+    cog: Double = 90.0
+  ) -> InstrumentState {
+    makeState(
+      coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: longitude),
+      gpsState: gps,
+      cog: cog
     )
   }
 
@@ -50,13 +125,26 @@ struct ActiveNavigationServiceTests {
     )
   }
 
-  // MARK: - Service Lifecycle, Origin Locking & Persistence Tests
+  private func makeRoute(in harness: Harness) async throws -> Route {
+    let points = Self.routeLongitudes.map {
+      RoutePoint(coordinate: CLLocationCoordinate2D(latitude: 46.0, longitude: $0))
+    }
+    return try await harness.routeService.createRoute(name: "Coastal", points: points)
+  }
+
+  private func persistedRouteProgress(_ db: DatabaseManager) async throws -> ActiveRoute? {
+    try await db.reader.read { db in
+      try ActiveRouteRecord.fetchOne(db, key: ActiveRouteRecord.singletonID)?.toDomain()
+    }
+  }
+
+  // MARK: - Go To Lifecycle, Origin Locking & Persistence
 
   @Test("Stationary boat at pontoon with .active GPS locks origin immediately without waiting for new fix")
-  @MainActor
   func testStationaryPontoonImmediateOriginLock() async throws {
     let db = try DatabaseManager.inMemory()
     let waypointService = WaypointService(databaseManager: db)
+    let routeService = RouteService(databaseManager: db)
     let target = Self.makeWaypoint()
     try await waypointService.saveWaypoint(target)
 
@@ -71,6 +159,7 @@ struct ActiveNavigationServiceTests {
     let (stream, _) = AsyncStream<InstrumentState>.makeStream()
     let service = ActiveNavigationService(
       databaseManager: db,
+      routeService: routeService,
       currentInstrumentState: { stationaryFix },
       observeInstrumentState: { stream },
       dateProvider: { Date(timeIntervalSince1970: 1_700_000_060) }
@@ -95,10 +184,10 @@ struct ActiveNavigationServiceTests {
   }
 
   @Test("A Go To leg requests the unfiltered positioning heartbeat while active and releases it when cleared")
-  @MainActor
   func testGoToRequestsPositioningHeartbeat() async throws {
     let db = try DatabaseManager.inMemory()
     let waypointService = WaypointService(databaseManager: db)
+    let routeService = RouteService(databaseManager: db)
     let target = Self.makeWaypoint()
     try await waypointService.saveWaypoint(target)
 
@@ -107,6 +196,7 @@ struct ActiveNavigationServiceTests {
     let (stream, _) = AsyncStream<InstrumentState>.makeStream()
     let service = ActiveNavigationService(
       databaseManager: db,
+      routeService: routeService,
       currentInstrumentState: { nil },
       observeInstrumentState: { stream },
       setPositioningHeartbeat: { recorder.requests.append($0) }
@@ -122,10 +212,10 @@ struct ActiveNavigationServiceTests {
   }
 
   @Test("Deferred origin lock ignores .lost/.degraded/.stale and locks on first .active fix, surviving app restart")
-  @MainActor
   func testDeferredOriginLockAndAppRestartStatePreservation() async throws {
     let db = try DatabaseManager.inMemory()
     let waypointService = WaypointService(databaseManager: db)
+    let routeService = RouteService(databaseManager: db)
     let target = Self.makeWaypoint(
       id: "wpt-offshore",
       coordinate: CLLocationCoordinate2D(latitude: 46.00, longitude: -1.00)
@@ -140,6 +230,7 @@ struct ActiveNavigationServiceTests {
 
     let service = ActiveNavigationService(
       databaseManager: db,
+      routeService: routeService,
       currentInstrumentState: { currentState },
       observeInstrumentState: { stream }
     )
@@ -168,20 +259,12 @@ struct ActiveNavigationServiceTests {
     currentState = firstActiveState
     continuation.yield(firstActiveState)
     try await waitUntil { service.activeLeg?.originCoordinate == trueOrigin }
+    await service.flushPersistence()
 
-    // Wait for background SQLite origin persistence to flush
-    var persistedOrigin: CLLocationCoordinate2D?
-    for _ in 0..<50 {
-      let persisted = try await db.reader.read { dbConn in
-        try ActiveNavigationRecord.fetchOne(dbConn, key: ActiveNavigationRecord.singletonID)
-      }
-      if let coord = persisted?.originCoordinate {
-        persistedOrigin = coord
-        break
-      }
-      try await Task.sleep(for: .milliseconds(20))
+    let persisted = try await db.reader.read { dbConn in
+      try ActiveNavigationRecord.fetchOne(dbConn, key: ActiveNavigationRecord.singletonID)
     }
-    #expect(persistedOrigin == trueOrigin)
+    #expect(persisted?.originCoordinate == trueOrigin)
 
     // 4. Vessel drifts 0.03° (~3.3 km) north of the leg
     let driftedCoord = CLLocationCoordinate2D(latitude: 46.03, longitude: -1.10)
@@ -210,6 +293,7 @@ struct ActiveNavigationServiceTests {
     let (restartedStream, _) = AsyncStream<InstrumentState>.makeStream()
     let restartedService = ActiveNavigationService(
       databaseManager: db,
+      routeService: routeService,
       currentInstrumentState: { driftedState },
       observeInstrumentState: { restartedStream }
     )
@@ -233,10 +317,10 @@ struct ActiveNavigationServiceTests {
   }
 
   @Test("Deleting target waypoint in WaypointService cascade-clears ActiveNavigationService automatically")
-  @MainActor
   func testWaypointDeletionCascadesAndClearsActiveNavigation() async throws {
     let db = try DatabaseManager.inMemory()
     let waypointService = WaypointService(databaseManager: db)
+    let routeService = RouteService(databaseManager: db)
     let target = Self.makeWaypoint(id: "wpt-to-delete")
     try await waypointService.saveWaypoint(target)
 
@@ -247,6 +331,7 @@ struct ActiveNavigationServiceTests {
     let (stream, _) = AsyncStream<InstrumentState>.makeStream()
     let navService = ActiveNavigationService(
       databaseManager: db,
+      routeService: routeService,
       currentInstrumentState: { activeState },
       observeInstrumentState: { stream }
     )
@@ -267,18 +352,29 @@ struct ActiveNavigationServiceTests {
     #expect(navService.crossTrackError == nil)
   }
 
-  @Test("ChartViewModel frames camera on explicit GoTo activation while preserving saved camera on cold-start restoration")
-  @MainActor
+  // MARK: - Chart Camera Framing
+
+  @Test("ChartViewModel frames camera on explicit GoTo and route activation while preserving saved camera on cold start")
   func testChartViewModelColdStartVsExplicitActivationCameraFraming() async throws {
     let db = try DatabaseManager.inMemory()
     let waypointService = WaypointService(databaseManager: db)
+    let routeService = RouteService(databaseManager: db)
+    await routeService.start()
+    defer { routeService.stop() }
+
     let target = Self.makeWaypoint(id: "wpt-camera")
     try await waypointService.saveWaypoint(target)
+    let route = try await routeService.createRoute(
+      name: "Framing Route",
+      points: Self.routeLongitudes.map { RoutePoint(coordinate: CLLocationCoordinate2D(latitude: 46.0, longitude: $0)) }
+    )
+    try await waitUntil { routeService.route(id: route.id) != nil }
 
     let positioningService = MockPositioningService()
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
     let activeNavigationService = ActiveNavigationService(
       databaseManager: db,
+      routeService: routeService,
       instrumentDampingService: instrumentDampingService
     )
     // Pre-persist an active leg BEFORE ChartViewModel / ChartOverlayViewModel are constructed (simulating cold start)
@@ -310,6 +406,8 @@ struct ActiveNavigationServiceTests {
       waypointService: waypointService,
       activeNavigationService: activeNavigationService
     )
+    overlayVM.start()
+    defer { overlayVM.stop() }
 
     // 1. Cold start: visual state is hydrated, but trackingMode (.courseUp) is preserved!
     #expect(overlayVM.goToWaypointVisualState?.id == target.id)
@@ -329,17 +427,25 @@ struct ActiveNavigationServiceTests {
     defer { collector.cancel() }
 
     try await activeNavigationService.setDestination(waypointID: target.id)
-    try await waitUntil { !box.events.isEmpty }
+    try await waitUntil { box.events.count == 1 }
+
+    #expect(chartVM.trackingMode == .free)
+    #expect(preferencesService.lastMapTrackingMode == .free)
+
+    // 3. Explicit route start also frames via the same activation stream
+    chartVM.trackingMode = .northUp
+    try await activeNavigationService.startRoute(routeID: route.id, direction: .forward, startIndex: 0)
+    try await waitUntil { box.events.count == 2 }
 
     #expect(chartVM.trackingMode == .free)
     #expect(preferencesService.lastMapTrackingMode == .free)
   }
 
   @Test("ChartViewModel and ChartOverlayViewModel ignore cached coordinate when GPS is .lost during GoTo activation")
-  @MainActor
   func testChartViewModelIgnoresDeadGPSCoordinateOnActivationAndBearingLine() async throws {
     let db = try DatabaseManager.inMemory()
     let waypointService = WaypointService(databaseManager: db)
+    let routeService = RouteService(databaseManager: db)
     let target = Self.makeWaypoint(
       id: "wpt-dead-gps",
       coordinate: CLLocationCoordinate2D(latitude: 46.15, longitude: -1.16)
@@ -373,6 +479,7 @@ struct ActiveNavigationServiceTests {
 
     let activeNavigationService = ActiveNavigationService(
       databaseManager: db,
+      routeService: routeService,
       instrumentDampingService: instrumentDampingService
     )
     await activeNavigationService.start()
@@ -431,5 +538,473 @@ struct ActiveNavigationServiceTests {
       Issue.record("Expected CameraMoveEvent.center on target waypoint when GPS is .lost, got fitBounds/other")
     }
     #expect(overlayVM.bearingLineVisualState == nil)
+  }
+
+  // MARK: - Route Start, Persistence & Heartbeat
+
+  @Test("Starting a route sets the progress, locks the geometry, persists it and emits activation")
+  func startRoutePersistsAndLocks() async throws {
+    let harness = await Harness(db: try DatabaseManager.inMemory())
+    let route = try await makeRoute(in: harness)
+    harness.send(Self.routeState(longitude: -1.45))
+
+    try await harness.service.startRoute(routeID: route.id, direction: .forward, startIndex: 0)
+    await harness.service.flushPersistence()
+
+    #expect(harness.service.activeRouteID == route.id)
+    #expect(harness.routeService.lockedRouteID == route.id)
+    let stored = try await persistedRouteProgress(harness.db)
+    #expect(stored?.routeID == route.id)
+    #expect(stored?.targetIndex == 0)
+    try await waitUntil { harness.activations.count == 1 }
+    if case .route(let resolved) = harness.activations.first {
+      #expect(resolved.route.id == route.id)
+    } else {
+      Issue.record("Expected .route activation")
+    }
+
+    await harness.tearDown()
+  }
+
+  @Test("An active route requests the unfiltered positioning heartbeat, keeps it across mode switch, and releases when stopped")
+  func routeRequestsPositioningHeartbeat() async throws {
+    let harness = await Harness(db: try DatabaseManager.inMemory())
+    let route = try await makeRoute(in: harness)
+    let waypointService = WaypointService(databaseManager: harness.db)
+    let waypoint = Self.makeWaypoint(id: "wpt-hb")
+    try await waypointService.saveWaypoint(waypoint)
+
+    harness.send(Self.routeState(longitude: -1.45))
+    #expect(harness.heartbeatRequests.isEmpty)
+
+    try await harness.service.setDestination(waypointID: waypoint.id)
+    #expect(harness.heartbeatRequests == [true])
+
+    // Switching directly from Go To to a route keeps the heartbeat continuously requested without dropping it.
+    try await harness.service.startRoute(routeID: route.id, direction: .forward, startIndex: 0)
+    #expect(harness.heartbeatRequests == [true])
+
+    harness.service.stopRoute()
+    #expect(harness.heartbeatRequests == [true, false])
+
+    await harness.tearDown()
+  }
+
+  @Test("A cached fix inside the arrival radius flags GPS stale and never advances the route")
+  func cachedFixInsideRadiusDoesNotArrive() async throws {
+    let db = try DatabaseManager.inMemory()
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+    let positioning = MockPositioningService()
+    let damping = InstrumentDampingService(
+      positioningService: positioning,
+      clock: ContinuousClock(),
+      dateProvider: { now }
+    )
+    damping.start()
+    defer { damping.stop() }
+
+    let routeService = RouteService(databaseManager: db)
+    await routeService.start()
+    defer { routeService.stop() }
+
+    let service = ActiveNavigationService(
+      databaseManager: db,
+      routeService: routeService,
+      instrumentDampingService: damping
+    )
+    final class EventBox { var events: [ActiveRouteEvent] = [] }
+    let eventBox = EventBox()
+    let eventStream = service.routeEvents
+    let eventsTask = Task { @MainActor in
+      for await event in eventStream { eventBox.events.append(event) }
+    }
+    defer { eventsTask.cancel() }
+
+    await service.start()
+    defer { service.stop() }
+
+    func fix(longitude: Double, age: TimeInterval) -> NavigationFix {
+      NavigationFix(
+        coordinate: CLLocationCoordinate2D(latitude: 46.0, longitude: longitude),
+        horizontalAccuracy: Measurement(value: 5, unit: .meters),
+        courseOverGround: Measurement(value: 90, unit: .degrees),
+        courseOverGroundAccuracy: nil,
+        speedOverGround: Measurement(value: 5, unit: .knots),
+        speedOverGroundAccuracy: nil,
+        timestamp: now.addingTimeInterval(-age)
+      )
+    }
+
+    let points = Self.routeLongitudes.map {
+      RoutePoint(coordinate: CLLocationCoordinate2D(latitude: 46.0, longitude: $0))
+    }
+    let route = try await routeService.createRoute(name: "Coastal", points: points)
+
+    // Fresh fix ~3.8 km from the first waypoint, then the route starts.
+    positioning.yieldLocation(.active(fix(longitude: -1.45, age: 0)))
+    try await waitUntil { damping.state?.gpsState == .active }
+    try await service.startRoute(routeID: route.id, direction: .forward, startIndex: 0)
+    #expect(service.activeRoute?.targetIndex == 0)
+
+    // CoreLocation replays a cached fix, 60 s old, that sits right on the waypoint.
+    positioning.yieldLocation(.active(fix(longitude: -1.4001, age: 60)))
+    try await waitUntil { damping.state?.gpsState == .stale }
+    try await Task.sleep(for: .milliseconds(100))
+
+    #expect(service.activeRoute?.targetIndex == 0)
+    #expect(eventBox.events.isEmpty)
+    #expect(service.metrics == .empty)
+
+    // Control: the very same position, delivered fresh, does arrive (the test would otherwise prove nothing).
+    positioning.yieldLocation(.active(fix(longitude: -1.4001, age: 0)))
+    try await waitUntil { service.activeRoute?.targetIndex == 1 }
+    #expect(service.activeRoute?.targetIndex == 1)
+  }
+
+  @Test("Starting an unknown route or an out-of-range point is refused")
+  func startValidation() async throws {
+    let harness = await Harness(db: try DatabaseManager.inMemory())
+    let route = try await makeRoute(in: harness)
+
+    await #expect(throws: ActiveNavigationError.routeNotFound) {
+      try await harness.service.startRoute(routeID: "missing", direction: .forward, startIndex: 0)
+    }
+    await #expect(throws: ActiveNavigationError.invalidStartIndex) {
+      try await harness.service.startRoute(routeID: route.id, direction: .forward, startIndex: 4)
+    }
+    #expect(harness.service.activeRoute == nil)
+
+    await harness.tearDown()
+  }
+
+  @Test("A failed startRoute preserves an active Go To or another active route in memory and SQLite")
+  func failedStartRoutePreservesExistingNavigation() async throws {
+    let harness = await Harness(db: try DatabaseManager.inMemory())
+    let routeA = try await makeRoute(in: harness)
+    let routeB = try await harness.routeService.createRoute(
+      name: "Second",
+      points: Self.routeLongitudes.prefix(2).map {
+        RoutePoint(coordinate: CLLocationCoordinate2D(latitude: 46.1, longitude: $0))
+      }
+    )
+    let waypointService = WaypointService(databaseManager: harness.db)
+    let waypoint = Self.makeWaypoint(id: "wpt-preserve")
+    try await waypointService.saveWaypoint(waypoint)
+
+    // 1. Active Go To must remain intact in memory and SQLite when startRoute fails
+    try await harness.service.setDestination(waypointID: waypoint.id)
+    await #expect(throws: ActiveNavigationError.routeNotFound) {
+      try await harness.service.startRoute(routeID: "missing-route", direction: .forward, startIndex: 0)
+    }
+    await #expect(throws: ActiveNavigationError.invalidStartIndex) {
+      try await harness.service.startRoute(routeID: routeB.id, direction: .forward, startIndex: 5)
+    }
+    await harness.service.flushPersistence()
+    #expect(harness.service.goToWaypointID == waypoint.id)
+    #expect(harness.service.activeRoute == nil)
+    let persistedGoTo = try await harness.db.reader.read { db in
+      try ActiveNavigationRecord.fetchOne(db, key: ActiveNavigationRecord.singletonID)
+    }
+    #expect(persistedGoTo?.waypoint_id == waypoint.id)
+    #expect(try await persistedRouteProgress(harness.db) == nil)
+
+    // 2. Active route A must remain active, locked and persisted when starting route B fails (deleted or invalid index)
+    try await harness.service.startRoute(routeID: routeA.id, direction: .forward, startIndex: 1)
+    await #expect(throws: ActiveNavigationError.invalidStartIndex) {
+      try await harness.service.startRoute(routeID: routeB.id, direction: .forward, startIndex: 5)
+    }
+    try await harness.routeService.deleteRoute(id: routeB.id)
+    await #expect(throws: ActiveNavigationError.routeNotFound) {
+      try await harness.service.startRoute(routeID: routeB.id, direction: .forward, startIndex: 0)
+    }
+    await harness.service.flushPersistence()
+    #expect(harness.service.activeRouteID == routeA.id)
+    #expect(harness.service.activeRoute?.targetIndex == 1)
+    #expect(harness.routeService.lockedRouteID == routeA.id)
+    let persistedRoute = try await persistedRouteProgress(harness.db)
+    #expect(persistedRoute?.routeID == routeA.id)
+    #expect(persistedRoute?.targetIndex == 1)
+
+    await harness.tearDown()
+  }
+
+  @Test("Interleaved route progress writes during route-to-Go-To replacement cannot resurrect ActiveRouteRecord")
+  func interleavedRouteWriteDoesNotResurrectRouteAfterGoToReplacement() async throws {
+    let harness = await Harness(db: try DatabaseManager.inMemory())
+    let route = try await makeRoute(in: harness)
+    let waypointService = WaypointService(databaseManager: harness.db)
+    let waypoint = Self.makeWaypoint(id: "wpt-replace-race")
+    try await waypointService.saveWaypoint(waypoint)
+
+    try await harness.service.startRoute(routeID: route.id, direction: .forward, startIndex: 0)
+
+    // Kick off route -> Go To replacement without awaiting yet, then immediately fire a synchronous route mutation
+    // that queues `enqueueRoutePersistence` while the replacement write is in flight.
+    let replaceTask = Task { @MainActor in
+      try await harness.service.setDestination(waypointID: waypoint.id, replacingActiveRoute: true)
+    }
+    _ = harness.service.nextWaypoint()
+
+    try await replaceTask.value
+    await harness.service.flushPersistence()
+
+    #expect(harness.service.goToWaypointID == waypoint.id)
+    #expect(harness.service.activeRoute == nil)
+    #expect(harness.routeService.lockedRouteID == nil)
+    #expect(try await persistedRouteProgress(harness.db) == nil)
+    let persistedGoTo = try await harness.db.reader.read { db in
+      try ActiveNavigationRecord.fetchOne(db, key: ActiveNavigationRecord.singletonID)
+    }
+    #expect(persistedGoTo?.waypoint_id == waypoint.id)
+
+    await harness.tearDown()
+  }
+
+  @Test("The route progress survives a restart, including a locked direct-leg origin, without firing activation")
+  func restartRestoresRouteProgress() async throws {
+    let db = try DatabaseManager.inMemory()
+    let harness = await Harness(db: db)
+    let route = try await makeRoute(in: harness)
+    harness.send(Self.routeState(longitude: -1.45))
+    try await harness.service.startRoute(routeID: route.id, direction: .backward, startIndex: 1)
+    let origin = CLLocationCoordinate2D(latitude: 46.0, longitude: -1.45)
+    try await waitUntil { harness.service.activeRoute?.origin == .boat(origin) }
+    await harness.tearDown()
+
+    let restarted = await Harness(db: db)
+    #expect(restarted.service.activeRoute?.routeID == route.id)
+    #expect(restarted.service.activeRoute?.direction == .backward)
+    #expect(restarted.service.activeRoute?.targetIndex == 1)
+    #expect(restarted.service.activeRoute?.origin == .boat(origin))
+    #expect(restarted.routeService.lockedRouteID == route.id)
+    #expect(restarted.activations.isEmpty)
+
+    await restarted.tearDown()
+  }
+
+  @Test("A persisted route progress that no longer matches its route is discarded at startup")
+  func danglingRouteProgressIsDiscarded() async throws {
+    let db = try DatabaseManager.inMemory()
+    let setup = await Harness(db: db)
+    let route = try await makeRoute(in: setup)
+    await setup.tearDown()
+
+    // A target index beyond the route's points, as left by a route shortened while the app was not running.
+    try await db.write { [routeID = route.id] db in
+      try db.execute(
+        sql: """
+          INSERT INTO active_route (id, route_id, direction, target_index, origin_mode, activated_at_unix)
+          VALUES (1, ?, 'forward', 99, 'planned', 0)
+          """,
+        arguments: [routeID]
+      )
+    }
+
+    let harness = await Harness(db: db)
+    await harness.service.flushPersistence()
+    #expect(harness.service.activeRoute == nil)
+    #expect(harness.routeService.lockedRouteID == nil)
+    #expect(try await persistedRouteProgress(db) == nil)
+
+    await harness.tearDown()
+  }
+
+  // MARK: - Route Auto-Advance & Manual Commands
+
+  @Test("Reaching a waypoint advances to the next one, alerts, and measures XTE on the planned line")
+  func autoAdvance() async throws {
+    let harness = await Harness(db: try DatabaseManager.inMemory())
+    let route = try await makeRoute(in: harness)
+    harness.send(Self.routeState(longitude: -1.45))
+    try await harness.service.startRoute(routeID: route.id, direction: .forward, startIndex: 0)
+
+    // ~77 m from the first point: inside the 0.1 nm radius.
+    harness.send(Self.routeState(longitude: -1.401))
+    try await waitUntil { harness.service.activeRoute?.targetIndex == 1 }
+
+    #expect(harness.service.activeRoute?.origin == .plannedPreviousPoint)
+    try await waitUntil { !harness.routeEvents.isEmpty }
+    guard case .waypointReached(_, let reachedPosition, _, let nextPosition, let count) = harness.routeEvents.first else {
+      Issue.record("Expected a waypointReached event")
+      await harness.tearDown()
+      return
+    }
+    #expect(reachedPosition == 1)
+    #expect(nextPosition == 2)
+    #expect(count == 4)
+
+    // The boat is north of the planned line: XTE is measured against point 1 -> point 2, not against the boat origin.
+    harness.send(Self.routeState(longitude: -1.35, latitude: 46.01))
+    try await waitUntil { abs(harness.service.crossTrackError?.converted(to: .meters).value ?? 0) > 500 }
+    let xte = try #require(harness.service.crossTrackError?.converted(to: .meters).value)
+    #expect(abs(abs(xte) - 1_111) < 60)
+
+    await harness.tearDown()
+  }
+
+  @Test("A degraded GPS never advances the route")
+  func degradedGPSDoesNotAdvance() async throws {
+    let harness = await Harness(db: try DatabaseManager.inMemory())
+    let route = try await makeRoute(in: harness)
+    harness.send(Self.routeState(longitude: -1.45))
+    try await harness.service.startRoute(routeID: route.id, direction: .forward, startIndex: 0)
+
+    harness.send(Self.routeState(longitude: -1.401, gps: .degraded))
+    try await waitUntil { harness.service.rangeToWaypoint != nil }
+    #expect(harness.service.activeRoute?.targetIndex == 0)
+
+    harness.send(Self.routeState(longitude: -1.401, gps: .stale))
+    try await waitUntil { harness.service.rangeToWaypoint == nil }
+    #expect(harness.service.activeRoute?.targetIndex == 0)
+    #expect(harness.routeEvents.isEmpty)
+
+    await harness.tearDown()
+  }
+
+  @Test("Reaching the last waypoint finishes the route: alert, no longer active, unlocked and unpersisted")
+  func routeCompletion() async throws {
+    let harness = await Harness(db: try DatabaseManager.inMemory())
+    let route = try await makeRoute(in: harness)
+    harness.send(Self.routeState(longitude: -1.15))
+    try await harness.service.startRoute(routeID: route.id, direction: .forward, startIndex: 3)
+
+    harness.send(Self.routeState(longitude: -1.101))
+    try await waitUntil { harness.service.activeRoute == nil }
+    await harness.service.flushPersistence()
+
+    try await waitUntil { !harness.routeEvents.isEmpty }
+    #expect(harness.routeEvents == [.routeCompleted(routeName: "Coastal")])
+    #expect(harness.routeService.lockedRouteID == nil)
+    #expect(harness.service.metrics == .empty)
+    #expect(try await persistedRouteProgress(harness.db) == nil)
+
+    await harness.tearDown()
+  }
+
+  @Test("Next, previous, direct to and reverse move the target without alerting")
+  func manualRouteCommands() async throws {
+    let harness = await Harness(db: try DatabaseManager.inMemory())
+    let route = try await makeRoute(in: harness)
+    harness.send(Self.routeState(longitude: -1.45))
+    try await harness.service.startRoute(routeID: route.id, direction: .forward, startIndex: 0)
+
+    #expect(harness.service.nextWaypoint())
+    #expect(harness.service.activeRoute?.targetIndex == 1)
+    #expect(harness.service.directTo(index: 3))
+    #expect(harness.service.activeRoute?.targetIndex == 3)
+    #expect(!harness.service.nextWaypoint())
+    #expect(harness.service.previousWaypoint())
+    #expect(harness.service.activeRoute?.targetIndex == 2)
+    #expect(!harness.service.directTo(index: 9))
+
+    #expect(harness.service.reverse())
+    #expect(harness.service.activeRoute?.direction == .backward)
+    #expect(harness.service.resolvedRoute?.target.id == route.points[1].id)
+
+    harness.service.stopRoute()
+    #expect(harness.service.activeRoute == nil)
+    #expect(!harness.service.nextWaypoint())
+    #expect(harness.routeEvents.isEmpty)
+
+    await harness.tearDown()
+  }
+
+  // MARK: - Exclusivity & Route Lock
+
+  @Test("Only one navigation can be active; Go To cannot silently replace a route unless confirmed")
+  func onlyOneNavigationAtATime() async throws {
+    let harness = await Harness(db: try DatabaseManager.inMemory())
+    let route = try await makeRoute(in: harness)
+    let waypointService = WaypointService(databaseManager: harness.db)
+    let waypoint = Self.makeWaypoint(id: "wpt-1", name: "Phare", coordinate: CLLocationCoordinate2D(latitude: 46.1, longitude: -1.3))
+    try await waypointService.saveWaypoint(waypoint)
+
+    // 1. Start Go To
+    try await harness.service.setDestination(waypointID: waypoint.id)
+    #expect(harness.service.activeLeg != nil)
+    #expect(harness.service.activeRoute == nil)
+
+    // 2. Starting a route atomically replaces Go To (and deletes active_navigation row)
+    try await harness.service.startRoute(routeID: route.id, direction: .forward, startIndex: 0)
+    #expect(harness.service.activeLeg == nil)
+    #expect(harness.service.activeRoute != nil)
+    let persistedGoTo = try await harness.db.reader.read { db in
+      try ActiveNavigationRecord.fetchOne(db, key: ActiveNavigationRecord.singletonID)
+    }
+    #expect(persistedGoTo == nil)
+
+    // 3. Unconfirmed Go To is refused while a route is active
+    await #expect(throws: ActiveNavigationError.routeInProgress) {
+      try await harness.service.setDestination(waypointID: waypoint.id)
+    }
+    #expect(harness.service.activeRoute != nil)
+    #expect(harness.service.activeLeg == nil)
+
+    // 4. Cancelling Go To (nil) does NOT stop the active route
+    try await harness.service.setDestination(waypointID: nil)
+    #expect(harness.service.activeRoute != nil)
+
+    // 5. Confirmed replacement toward a missing waypoint keeps the active route intact
+    await #expect(throws: WaypointError.notFound) {
+      try await harness.service.setDestination(waypointID: "missing-wpt", replacingActiveRoute: true)
+    }
+    #expect(harness.service.activeRoute?.routeID == route.id)
+    #expect(harness.routeService.lockedRouteID == route.id)
+
+    // 6. Confirmed replacement toward an existing waypoint atomically switches from route to Go To
+    try await harness.service.setDestination(waypointID: waypoint.id, replacingActiveRoute: true)
+    #expect(harness.service.activeRoute == nil)
+    #expect(harness.service.goToWaypointID == waypoint.id)
+    #expect(harness.routeService.lockedRouteID == nil)
+    #expect(try await persistedRouteProgress(harness.db) == nil)
+
+    await harness.tearDown()
+  }
+
+  @Test("The active route cannot be edited or deleted until it is stopped")
+  func geometryIsLockedWhileActive() async throws {
+    let harness = await Harness(db: try DatabaseManager.inMemory())
+    let route = try await makeRoute(in: harness)
+    try await harness.service.startRoute(routeID: route.id, direction: .forward, startIndex: 0)
+
+    await #expect(throws: RouteError.routeIsActive) {
+      try await harness.routeService.replacePoints(routeID: route.id, with: route.points.reversed())
+    }
+    await #expect(throws: RouteError.routeIsActive) {
+      try await harness.routeService.insertPoint(
+        at: CLLocationCoordinate2D(latitude: 46.05, longitude: -1.35), index: 1, inRoute: route.id
+      )
+    }
+    await #expect(throws: RouteError.routeIsActive) {
+      try await harness.routeService.deleteRoute(id: route.id)
+    }
+    // Renaming is not a geometry edit.
+    try await harness.routeService.renameRoute(id: route.id, to: "Renamed")
+
+    harness.service.stopRoute()
+    try await harness.routeService.replacePoints(routeID: route.id, with: route.points.reversed())
+
+    await harness.tearDown()
+  }
+
+  @Test("A waypoint of the route being sailed is reported as in use until the route is stopped")
+  func waypointInActiveRoute() async throws {
+    let harness = await Harness(db: try DatabaseManager.inMemory())
+    let waypointService = WaypointService(databaseManager: harness.db)
+    let waypoint = Waypoint(id: "wpt-1", name: "Phare", coordinate: CLLocationCoordinate2D(latitude: 46.0, longitude: -1.3))
+    try await waypointService.saveWaypoint(waypoint)
+    let route = try await harness.routeService.createRoute(name: "Linked", points: [
+      RoutePoint(coordinate: CLLocationCoordinate2D(latitude: 46.0, longitude: -1.4)),
+      RoutePoint(linkedTo: waypoint)
+    ])
+
+    #expect(!harness.routeService.isWaypointInLockedRoute(waypoint.id))
+    try await harness.service.startRoute(routeID: route.id, direction: .forward, startIndex: 0)
+    #expect(harness.routeService.isWaypointInLockedRoute(waypoint.id))
+    #expect(!harness.routeService.isWaypointInLockedRoute("other"))
+    harness.service.stopRoute()
+    #expect(!harness.routeService.isWaypointInLockedRoute(waypoint.id))
+
+    await harness.tearDown()
   }
 }

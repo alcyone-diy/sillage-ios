@@ -351,39 +351,35 @@ final class MapCalloutViewModel {
   func requestDestinationToggle(
     waypointID: String,
     isCurrentTarget: Bool,
-    activeNavigationService: ActiveNavigationService,
-    activeRouteService: ActiveRouteService
+    activeNavigationService: ActiveNavigationService
   ) async {
-    let replacesCurrentNavigation =
-      activeRouteService.activeRoute != nil || activeNavigationService.activeLeg != nil
-    if !isCurrentTarget && replacesCurrentNavigation {
+    if !isCurrentTarget && activeNavigationService.isActive {
       pendingGoToWaypointID = waypointID
       return
     }
     await performDestinationToggle(
       waypointID: waypointID,
       isCurrentTarget: isCurrentTarget,
+      replacingActiveRoute: false,
       activeNavigationService: activeNavigationService
     )
   }
 
   /// Confirms replacing the active route or Go To leg with the pending (or explicitly captured) waypoint.
-  /// Stops any active route first so `ActiveNavigationService` accepts the new Go To destination.
   ///
   /// Why `waypointID` is accepted explicitly: SwiftUI's `.alert(isPresented:presenting:)` invokes the
   /// binding setter (clearing `pendingGoToWaypointID` to `nil`) before the confirmation button's `Task`
   /// runs, so callers pass the `presenting:` value captured by the alert.
   func confirmReplaceDestination(
     waypointID: String? = nil,
-    activeNavigationService: ActiveNavigationService,
-    activeRouteService: ActiveRouteService
+    activeNavigationService: ActiveNavigationService
   ) async {
     guard let resolvedWaypointID = waypointID ?? pendingGoToWaypointID else { return }
     pendingGoToWaypointID = nil
-    activeRouteService.stopRoute()
     await performDestinationToggle(
       waypointID: resolvedWaypointID,
       isCurrentTarget: false,
+      replacingActiveRoute: true,
       activeNavigationService: activeNavigationService
     )
   }
@@ -412,6 +408,7 @@ final class MapCalloutViewModel {
   private func performDestinationToggle(
     waypointID: String,
     isCurrentTarget: Bool,
+    replacingActiveRoute: Bool,
     activeNavigationService: ActiveNavigationService
   ) async {
     do {
@@ -420,7 +417,10 @@ final class MapCalloutViewModel {
         try await activeNavigationService.setDestination(waypointID: nil)
       } else {
         Logger.navigation.info("Setting destination waypoint ID: \(waypointID, privacy: .public)")
-        try await activeNavigationService.setDestination(waypointID: waypointID)
+        try await activeNavigationService.setDestination(
+          waypointID: waypointID,
+          replacingActiveRoute: replacingActiveRoute
+        )
       }
       dismiss()
     } catch {

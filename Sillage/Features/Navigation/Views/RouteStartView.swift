@@ -19,9 +19,7 @@ struct RouteStartView: View {
 
   @Environment(\.marineTheme) private var marineTheme
   @Environment(RouteService.self) private var routeService
-  @Environment(ActiveRouteService.self) private var activeRouteService
   @Environment(ActiveNavigationService.self) private var activeNavigationService
-  @Environment(ChartViewModel.self) private var chartViewModel
   @Environment(PanelManagerViewModel.self) private var panelManager
 
   @State private var direction: RouteDirection = .forward
@@ -31,7 +29,7 @@ struct RouteStartView: View {
 
   /// Starting here replaces whatever is being navigated (another route, or a Go To).
   private var replacesCurrentNavigation: Bool {
-    activeRouteService.activeRoute != nil || activeNavigationService.activeLeg != nil
+    activeNavigationService.isActive
   }
 
   var body: some View {
@@ -129,16 +127,15 @@ struct RouteStartView: View {
   }
 
   private func start() {
-    let activeRouteService = self.activeRouteService
+    let activeNavigationService = self.activeNavigationService
     let panelManager = self.panelManager
-    let chartViewModel = self.chartViewModel
     let routeID = self.routeID
     let direction = self.direction
     let startIndex = self.startIndex
-    Task { @MainActor [weak panelManager, weak chartViewModel] in
+    Task { @MainActor [weak activeNavigationService, weak panelManager] in
+      guard let activeNavigationService else { return }
       do {
-        try await activeRouteService.start(routeID: routeID, direction: direction, startIndex: startIndex)
-        chartViewModel?.frameActiveRouteLeg()
+        try await activeNavigationService.startRoute(routeID: routeID, direction: direction, startIndex: startIndex)
         panelManager?.closePanel()
       } catch {
         Logger.navigation.error("Failed to start route \(routeID, privacy: .public): \(error.localizedDescription, privacy: .public)")

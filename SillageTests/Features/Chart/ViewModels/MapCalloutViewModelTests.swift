@@ -657,7 +657,6 @@ final class MapCalloutViewModelTests: XCTestCase {
     let waypointService: WaypointService
     let routeService: RouteService
     let activeNavigationService: ActiveNavigationService
-    let activeRouteService: ActiveRouteService
 
     static func make() async throws -> NavigationHarness {
       let db = try DatabaseManager.inMemory()
@@ -666,29 +665,21 @@ final class MapCalloutViewModelTests: XCTestCase {
       await routeService.start()
       let activeNavigationService = ActiveNavigationService(
         databaseManager: db,
-        currentInstrumentState: { nil },
-        observeInstrumentState: { AsyncStream { $0.finish() } }
-      )
-      let activeRouteService = ActiveRouteService(
-        databaseManager: db,
         routeService: routeService,
-        activeNavigationService: activeNavigationService,
         currentInstrumentState: { nil },
         observeInstrumentState: { AsyncStream { $0.finish() } }
       )
-      await activeRouteService.start()
+      await activeNavigationService.start()
       return NavigationHarness(
         db: db,
         waypointService: waypointService,
         routeService: routeService,
-        activeNavigationService: activeNavigationService,
-        activeRouteService: activeRouteService
+        activeNavigationService: activeNavigationService
       )
     }
 
     func tearDown() async {
-      await activeRouteService.flushPersistence()
-      activeRouteService.stop()
+      await activeNavigationService.flushPersistence()
       activeNavigationService.stop()
       routeService.stop()
     }
@@ -709,8 +700,7 @@ final class MapCalloutViewModelTests: XCTestCase {
     await viewModel.requestDestinationToggle(
       waypointID: waypoint.id,
       isCurrentTarget: false,
-      activeNavigationService: harness.activeNavigationService,
-      activeRouteService: harness.activeRouteService
+      activeNavigationService: harness.activeNavigationService
     )
 
     XCTAssertEqual(harness.activeNavigationService.goToWaypointID, waypoint.id)
@@ -743,8 +733,7 @@ final class MapCalloutViewModelTests: XCTestCase {
     await viewModel.requestDestinationToggle(
       waypointID: wp2.id,
       isCurrentTarget: false,
-      activeNavigationService: harness.activeNavigationService,
-      activeRouteService: harness.activeRouteService
+      activeNavigationService: harness.activeNavigationService
     )
 
     XCTAssertEqual(viewModel.pendingGoToWaypointID, wp2.id)
@@ -752,8 +741,7 @@ final class MapCalloutViewModelTests: XCTestCase {
     XCTAssertTrue(viewModel.isCalloutVisible)
 
     await viewModel.confirmReplaceDestination(
-      activeNavigationService: harness.activeNavigationService,
-      activeRouteService: harness.activeRouteService
+      activeNavigationService: harness.activeNavigationService
     )
 
     XCTAssertEqual(harness.activeNavigationService.goToWaypointID, wp2.id)
@@ -773,7 +761,7 @@ final class MapCalloutViewModelTests: XCTestCase {
         RoutePoint(coordinate: CLLocationCoordinate2D(latitude: 47.2, longitude: -3.2))
       ]
     )
-    try await harness.activeRouteService.start(routeID: route.id, direction: .forward, startIndex: 0)
+    try await harness.activeNavigationService.startRoute(routeID: route.id, direction: .forward, startIndex: 0)
 
     let waypoint = Waypoint(
       id: "wp-override",
@@ -788,21 +776,19 @@ final class MapCalloutViewModelTests: XCTestCase {
     await viewModel.requestDestinationToggle(
       waypointID: waypoint.id,
       isCurrentTarget: false,
-      activeNavigationService: harness.activeNavigationService,
-      activeRouteService: harness.activeRouteService
+      activeNavigationService: harness.activeNavigationService
     )
 
     XCTAssertEqual(viewModel.pendingGoToWaypointID, waypoint.id)
-    XCTAssertNotNil(harness.activeRouteService.activeRoute)
+    XCTAssertNotNil(harness.activeNavigationService.activeRoute)
     XCTAssertNil(harness.activeNavigationService.goToWaypointID)
     XCTAssertTrue(viewModel.isCalloutVisible)
 
     await viewModel.confirmReplaceDestination(
-      activeNavigationService: harness.activeNavigationService,
-      activeRouteService: harness.activeRouteService
+      activeNavigationService: harness.activeNavigationService
     )
 
-    XCTAssertNil(harness.activeRouteService.activeRoute)
+    XCTAssertNil(harness.activeNavigationService.activeRoute)
     XCTAssertEqual(harness.activeNavigationService.goToWaypointID, waypoint.id)
     XCTAssertNil(viewModel.pendingGoToWaypointID)
     XCTAssertNil(viewModel.activeError)
@@ -827,8 +813,7 @@ final class MapCalloutViewModelTests: XCTestCase {
     await viewModel.requestDestinationToggle(
       waypointID: waypoint.id,
       isCurrentTarget: true,
-      activeNavigationService: harness.activeNavigationService,
-      activeRouteService: harness.activeRouteService
+      activeNavigationService: harness.activeNavigationService
     )
 
     XCTAssertNil(harness.activeNavigationService.goToWaypointID)
@@ -873,8 +858,7 @@ final class MapCalloutViewModelTests: XCTestCase {
     await viewModel.requestDestinationToggle(
       waypointID: "wp-missing",
       isCurrentTarget: false,
-      activeNavigationService: harness.activeNavigationService,
-      activeRouteService: harness.activeRouteService
+      activeNavigationService: harness.activeNavigationService
     )
 
     XCTAssertTrue(viewModel.isCalloutVisible)
@@ -909,14 +893,12 @@ final class MapCalloutViewModelTests: XCTestCase {
     await viewModel.requestDestinationToggle(
       waypointID: "wp-deleted",
       isCurrentTarget: false,
-      activeNavigationService: harness.activeNavigationService,
-      activeRouteService: harness.activeRouteService
+      activeNavigationService: harness.activeNavigationService
     )
     XCTAssertEqual(viewModel.pendingGoToWaypointID, "wp-deleted")
 
     await viewModel.confirmReplaceDestination(
-      activeNavigationService: harness.activeNavigationService,
-      activeRouteService: harness.activeRouteService
+      activeNavigationService: harness.activeNavigationService
     )
 
     XCTAssertTrue(viewModel.isCalloutVisible)
@@ -940,7 +922,7 @@ final class MapCalloutViewModelTests: XCTestCase {
         RoutePoint(coordinate: CLLocationCoordinate2D(latitude: 47.2, longitude: -3.2))
       ]
     )
-    try await harness.activeRouteService.start(routeID: route.id, direction: .forward, startIndex: 0)
+    try await harness.activeNavigationService.startRoute(routeID: route.id, direction: .forward, startIndex: 0)
 
     let waypoint = Waypoint(
       id: "wp-alert-captured",
@@ -954,10 +936,9 @@ final class MapCalloutViewModelTests: XCTestCase {
 
     // When both explicit waypointID and pendingGoToWaypointID are nil, confirm is a no-op and keeps the active route.
     await viewModel.confirmReplaceDestination(
-      activeNavigationService: harness.activeNavigationService,
-      activeRouteService: harness.activeRouteService
+      activeNavigationService: harness.activeNavigationService
     )
-    XCTAssertNotNil(harness.activeRouteService.activeRoute)
+    XCTAssertNotNil(harness.activeNavigationService.activeRoute)
     XCTAssertNil(harness.activeNavigationService.goToWaypointID)
     XCTAssertTrue(viewModel.isCalloutVisible)
 
@@ -965,11 +946,10 @@ final class MapCalloutViewModelTests: XCTestCase {
     viewModel.pendingGoToWaypointID = nil
     await viewModel.confirmReplaceDestination(
       waypointID: waypoint.id,
-      activeNavigationService: harness.activeNavigationService,
-      activeRouteService: harness.activeRouteService
+      activeNavigationService: harness.activeNavigationService
     )
 
-    XCTAssertNil(harness.activeRouteService.activeRoute)
+    XCTAssertNil(harness.activeNavigationService.activeRoute)
     XCTAssertEqual(harness.activeNavigationService.goToWaypointID, waypoint.id)
     XCTAssertNil(viewModel.pendingGoToWaypointID)
     XCTAssertNil(viewModel.activeError)

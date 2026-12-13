@@ -14,23 +14,40 @@ import GRDB
 import Observation
 import OSLog
 
-/// Why a Go To could not be started.
+/// Why an active navigation command could not be started.
 public enum ActiveNavigationError: LocalizedError, Equatable, Sendable {
   case routeInProgress
+  case routeNotFound
+  case invalidStartIndex
 
   public var errorDescription: String? {
     switch self {
     case .routeInProgress:
       return String(localized: "A route is being sailed. Stop it before starting a Go To.")
+    case .routeNotFound:
+      return String(localized: "Route not found in the database.")
+    case .invalidStartIndex:
+      return String(localized: "The route cannot be started from that point.")
     }
   }
 }
 
-/// Domain orchestrator owning the active point-to-point navigation leg ("Go To") and its real-time
-/// geodesic telemetry (`BTW`, `RNG`, `XTE`, `VMG`, `TTG`).
+/// Something the user must be told about while sailing a route, whatever screen is showing
+/// (sound, haptic and banner).
+public enum ActiveRouteEvent: Sendable, Equatable {
+  /// The boat reached a waypoint and the route moved on to the next one.
+  case waypointReached(reached: RoutePoint, reachedPosition: Int, next: RoutePoint, nextPosition: Int, pointCount: Int)
+  /// The boat reached the last waypoint: the route is finished and no longer active.
+  case routeCompleted(routeName: String)
+}
+
+/// Single domain orchestrator owning the vessel's active navigation — either a point-to-point
+/// Go To leg (`.goTo`) or a multi-waypoint route (`.route`) — along with its real-time geodesic
+/// telemetry (`BTW`, `RNG`, `XTE`, `VMG`, `TTG`), positioning heartbeat, and route auto-advance.
 ///
-/// Persists both `waypoint_id` and `originCoordinate` atomically in SQLite (`active_navigation`
-/// with `ON DELETE CASCADE` on `waypoint`) so app restarts at sea never reset Cross-Track Error to zero.
+/// Exclusivity is structural via `activeNavigation: ActiveNavigation?`: a Go To and a route can
+/// never run at the same time, and starting a Go To while a route is active is refused unless the
+/// caller explicitly confirms replacement (`replacingActiveRoute: true`).
 @MainActor
 @Observable
 public final class ActiveNavigationService {
@@ -40,24 +57,37 @@ public final class ActiveNavigationService {
 
   // MARK: - Observable Domain State
 
-  public private(set) var activeLeg: ActiveNavigationLeg? {
+  public private(set) var activeNavigation: ActiveNavigation? {
     didSet { updatePositioningHeartbeat() }
   }
 
-  /// Set by `ActiveRouteService`. Only one navigation can be active, and a Go To must never silently replace the route
-  /// the boat is sailing (a stray tap on a buoy would drop it), so starting one is refused until the route is stopped.
-  public private(set) var isRouteInProgress = false
+  public private(set) var metrics: ActiveLegMetrics = .empty
 
-  public func setRouteInProgress(_ isInProgress: Bool) {
-    guard isRouteInProgress != isInProgress else { return }
-    isRouteInProgress = isInProgress
+  public var isActive: Bool { activeNavigation != nil }
+
+  public var activeLeg: ActiveNavigationLeg? {
+    guard case .goTo(let leg) = activeNavigation else { return nil }
+    return leg
   }
 
   public var goToWaypointID: String? {
     activeLeg?.waypoint.id
   }
 
-  public private(set) var metrics: ActiveLegMetrics = .empty
+  public var activeRoute: ActiveRoute? {
+    guard case .route(let progress) = activeNavigation else { return nil }
+    return progress
+  }
+
+  public var activeRouteID: String? {
+    activeRoute?.routeID
+  }
+
+  /// The active route progress resolved against the live route; `nil` when no route is active.
+  public var resolvedRoute: ResolvedActiveRoute? {
+    guard let activeRoute, let route = routeService.route(id: activeRoute.routeID) else { return nil }
+    return activeRoute.resolved(in: route)
+  }
 
   public var bearingToWaypoint: Measurement<UnitAngle>? { metrics.bearingToWaypoint }
   public var rangeToWaypoint: Measurement<UnitLength>? { metrics.rangeToWaypoint }
@@ -65,12 +95,12 @@ public final class ActiveNavigationService {
   public var timeToGo: Measurement<UnitDuration>? { metrics.timeToGo }
   public var velocityMadeGood: Measurement<UnitSpeed>? { metrics.velocityMadeGood }
 
-  // MARK: - Activation Multicast Stream
+  // MARK: - Multicast Streams
 
-  /// Emits the destination `Waypoint` strictly when an explicit user action starts a new GoTo leg.
-  /// Never fires on cold-start restoration or passive waypoint edits, preserving saved camera state on launch.
-  public var navigationActivationStream: AsyncStream<Waypoint> {
-    let (stream, continuation) = AsyncStream.makeStream(of: Waypoint.self)
+  /// Emits strictly when an explicit user command starts a Go To or route navigation.
+  /// Never fires on cold-start restoration, passive edits, or auto-advance, preserving saved camera state on launch.
+  public var navigationActivationStream: AsyncStream<ActiveNavigationActivation> {
+    let (stream, continuation) = AsyncStream.makeStream(of: ActiveNavigationActivation.self)
     let id = UUID()
     activationContinuations[id] = continuation
 
@@ -82,51 +112,82 @@ public final class ActiveNavigationService {
     return stream
   }
 
-  // MARK: - Private Dependencies & Tasks
+  /// Emits route waypoint passages and final arrivals. Never fires for manual `Next Waypoint` / `Direct To` commands.
+  public var routeEvents: AsyncStream<ActiveRouteEvent> {
+    let (stream, continuation) = AsyncStream.makeStream(of: ActiveRouteEvent.self)
+    let id = UUID()
+    routeEventContinuations[id] = continuation
+
+    continuation.onTermination = { [weak self] _ in
+      Task { @MainActor [weak self] in
+        self?.routeEventContinuations.removeValue(forKey: id)
+      }
+    }
+    return stream
+  }
+
+  // MARK: - Private Dependencies & State
 
   private let databaseManager: DatabaseManager
+  private let routeService: RouteService
   @ObservationIgnored private let currentInstrumentStateProvider: @MainActor () -> InstrumentState?
   @ObservationIgnored private let observeInstrumentStateProvider: @MainActor () -> AsyncStream<InstrumentState>
+  @ObservationIgnored private let arrivalRadiusProvider: @MainActor () -> Measurement<UnitLength>
   @ObservationIgnored private let dateProvider: @Sendable () -> Date
-  /// Asks for (or releases) an unfiltered positioning stream while a Go To leg is active.
-  /// Why: BTW/RNG must never rely on a frozen position, and the stale-GPS watchdog is only reliable on an
-  /// unfiltered stream (a stationary vessel is otherwise silent under a distance filter).
+  /// Asks for (or releases) an unfiltered positioning stream while any navigation is active.
+  /// Why: leg metrics and route arrival must never rely on a frozen position, and the stale-GPS watchdog is only
+  /// reliable on an unfiltered stream (a stationary vessel is otherwise silent under a distance filter).
   @ObservationIgnored private let setPositioningHeartbeat: @MainActor (Bool) -> Void
   @ObservationIgnored private var isPositioningHeartbeatRequested = false
 
-  @ObservationIgnored private var activationContinuations: [UUID: AsyncStream<Waypoint>.Continuation] = [:]
+  @ObservationIgnored private var activationContinuations: [UUID: AsyncStream<ActiveNavigationActivation>.Continuation] = [:]
+  @ObservationIgnored private var routeEventContinuations: [UUID: AsyncStream<ActiveRouteEvent>.Continuation] = [:]
   @ObservationIgnored private var databaseObservationTask: TaskCancellable?
   @ObservationIgnored private var instrumentObservationTask: TaskCancellable?
-  @ObservationIgnored private var originPersistenceTask: TaskCancellable?
+  /// Single FIFO chain serializing every SQLite mutation (`setDestination`, `startRoute`, route progress writes,
+  /// and deferred Go To origin locks) so concurrent transitions and instrument ticks can never reorder writes.
+  /// Never cancelled directly and never propagates errors to subsequent queued writes.
+  @ObservationIgnored private var persistenceTask: Task<Void, Never>?
+  /// Incremented on every committed `activeNavigation` change so fire-and-forget route persistence tasks queued
+  /// before a transition detect they are obsolete when their turn arrives in `persistenceTask`.
+  @ObservationIgnored private var navigationGeneration: UInt64 = 0
   @ObservationIgnored private var latestObservedInstrumentState: InstrumentState?
   @ObservationIgnored private var isStarted: Bool = false
 
   // MARK: - Pure Initializers
 
   /// Designated pure initializer (zero I/O, zero database queries, zero asynchronous tasks).
-  /// Call `start(legacyDefaults:)` during `AppEnvironment.bootstrap()` to hydrate state and start streams.
+  /// Call `start(legacyDefaults:)` during `AppEnvironment.bootstrap()` after `RouteService.start()`
+  /// to hydrate persisted state and start streams.
   public init(
     databaseManager: DatabaseManager,
+    routeService: RouteService,
     currentInstrumentState: @escaping @MainActor () -> InstrumentState?,
     observeInstrumentState: @escaping @MainActor () -> AsyncStream<InstrumentState>,
+    arrivalRadius: @escaping @MainActor () -> Measurement<UnitLength> = { ActiveLegEvaluator.defaultArrivalRadius },
     setPositioningHeartbeat: @escaping @MainActor (Bool) -> Void = { _ in },
     dateProvider: @escaping @Sendable () -> Date = { Date() }
   ) {
-    self.setPositioningHeartbeat = setPositioningHeartbeat
     self.databaseManager = databaseManager
+    self.routeService = routeService
     self.currentInstrumentStateProvider = currentInstrumentState
     self.observeInstrumentStateProvider = observeInstrumentState
+    self.arrivalRadiusProvider = arrivalRadius
+    self.setPositioningHeartbeat = setPositioningHeartbeat
     self.dateProvider = dateProvider
   }
 
   /// Convenience pure initializer binding directly to `InstrumentDampingService`.
   convenience init<C: Clock & Sendable>(
     databaseManager: DatabaseManager,
+    routeService: RouteService,
     instrumentDampingService: InstrumentDampingService<C>,
+    arrivalRadius: @escaping @MainActor () -> Measurement<UnitLength> = { ActiveLegEvaluator.defaultArrivalRadius },
     dateProvider: @escaping @Sendable () -> Date = { Date() }
   ) where C.Duration == Duration {
     self.init(
       databaseManager: databaseManager,
+      routeService: routeService,
       currentInstrumentState: { [weak instrumentDampingService] in
         instrumentDampingService?.state
       },
@@ -136,8 +197,9 @@ public final class ActiveNavigationService {
         }
         return instrumentDampingService.observeState()
       },
+      arrivalRadius: arrivalRadius,
       setPositioningHeartbeat: { [weak instrumentDampingService] requested in
-        instrumentDampingService?.setHeartbeatRequested(requested, for: "ActiveGoTo")
+        instrumentDampingService?.setHeartbeatRequested(requested, for: "ActiveNavigation")
       },
       dateProvider: dateProvider
     )
@@ -145,8 +207,10 @@ public final class ActiveNavigationService {
 
   // MARK: - Lifecycle
 
-  /// Hydrates any persisted active navigation leg from SQLite (including one-shot migration from legacy
-  /// `UserDefaults` if present) and starts observing both GRDB waypoint/leg changes and `InstrumentState`.
+  /// Hydrates any persisted active route or Go To leg from SQLite (including one-shot migration from legacy
+  /// `UserDefaults` if present) and starts observing both GRDB Go To waypoint changes and `InstrumentState`.
+  ///
+  /// Must be called after `RouteService.start()` so a persisted active route can be validated against live routes.
   public func start(legacyDefaults: UserDefaults? = nil) async {
     guard !isStarted else { return }
     isStarted = true
@@ -156,31 +220,47 @@ public final class ActiveNavigationService {
     }
 
     do {
-      var hydratedLeg = try await fetchPersistedLeg()
-      let initialState = resolveCurrentInstrumentState()
-
-      if let leg = hydratedLeg,
-         leg.originCoordinate == nil,
-         let validOrigin = ActiveLegEvaluator.eligibleOriginCoordinate(from: initialState) {
-        try await persistLockedOrigin(validOrigin, forWaypointID: leg.waypoint.id)
-        hydratedLeg = leg.withOrigin(validOrigin)
+      let persisted = try await databaseManager.reader.read { db in
+        (
+          route: try ActiveRouteRecord.fetchOne(db, key: ActiveRouteRecord.singletonID)?.toDomain(),
+          goTo: try Self.readActiveGoToLeg(in: db)
+        )
       }
 
-      self.activeLeg = hydratedLeg
-      applyMetrics(for: hydratedLeg, state: initialState)
+      if let persistedRoute = persisted.route {
+        if persisted.goTo != nil {
+          // Defense in depth: only one navigation may persist; clear any stale Go To row.
+          do {
+            try await databaseManager.write { db in
+              _ = try ActiveNavigationRecord.deleteOne(db, key: ActiveNavigationRecord.singletonID)
+            }
+          } catch {
+            Logger.database.error("Failed to delete stale Go To row while hydrating active route: \(error.localizedDescription, privacy: .public)")
+          }
+        }
+        if routeService.route(id: persistedRoute.routeID).flatMap({ persistedRoute.resolved(in: $0) }) != nil {
+          setActiveNavigation(.route(persistedRoute), persistRouteChange: false)
+          applyInstrumentState(resolveCurrentInstrumentState())
+        } else {
+          // The route or the point no longer exists: a dangling progress must never steer the boat.
+          Logger.navigation.warning("Discarding an active route progress that no longer matches its route.")
+          enqueueRoutePersistence(nil, generation: navigationGeneration)
+        }
+      } else if var hydratedLeg = persisted.goTo {
+        if hydratedLeg.originCoordinate == nil,
+           let validOrigin = ActiveLegEvaluator.eligibleOriginCoordinate(from: resolveCurrentInstrumentState()) {
+          try await persistLockedGoToOrigin(validOrigin, forWaypointID: hydratedLeg.waypoint.id)
+          hydratedLeg = hydratedLeg.withOrigin(validOrigin)
+        }
+        setActiveNavigation(.goTo(hydratedLeg))
+        applyInstrumentState(resolveCurrentInstrumentState())
+      }
     } catch {
-      Logger.navigation.error("Failed to hydrate active navigation leg during startup: \(error.localizedDescription, privacy: .public)")
+      Logger.navigation.error("Failed to hydrate active navigation during startup: \(error.localizedDescription, privacy: .public)")
     }
 
-    startDatabaseObservation()
+    startGoToDatabaseObservation()
     startInstrumentObservation()
-  }
-
-  private func updatePositioningHeartbeat() {
-    let needed = activeLeg != nil
-    guard needed != isPositioningHeartbeatRequested else { return }
-    isPositioningHeartbeatRequested = needed
-    setPositioningHeartbeat(needed)
   }
 
   public func stop() {
@@ -192,179 +272,316 @@ public final class ActiveNavigationService {
     databaseObservationTask = nil
     instrumentObservationTask?.cancel()
     instrumentObservationTask = nil
-    originPersistenceTask?.cancel()
-    originPersistenceTask = nil
 
     for continuation in activationContinuations.values {
       continuation.finish()
     }
     activationContinuations.removeAll()
+
+    for continuation in routeEventContinuations.values {
+      continuation.finish()
+    }
+    routeEventContinuations.removeAll()
+
     isStarted = false
   }
 
-  // MARK: - Commands
+  /// Waits for every queued persistence write; lets tests (and a clean shutdown) observe the persisted state.
+  public func flushPersistence() async {
+    await persistenceTask?.value
+  }
 
-  /// Activates point-to-point navigation toward `waypointID`, or cancels active navigation when `nil`.
+  // MARK: - Go To Commands
+
+  /// Activates point-to-point Go To navigation toward `waypointID`, or cancels an active Go To when `nil`.
   ///
-  /// - Throws: `WaypointError.notFound` if `waypointID` does not exist in SQLite, or a `GRDB.DatabaseError` on I/O failure.
-  public func setDestination(waypointID: String?) async throws {
-    originPersistenceTask?.cancel()
-    originPersistenceTask = nil
-
+  /// - Parameters:
+  ///   - waypointID: Destination waypoint identifier, or `nil` to cancel an active Go To.
+  ///   - replacingActiveRoute: Must be `true` (after explicit user confirmation) to replace a route being sailed;
+  ///     otherwise throws `ActiveNavigationError.routeInProgress`.
+  /// - Throws: `ActiveNavigationError.routeInProgress`, `WaypointError.notFound`, or a `GRDB.DatabaseError`.
+  public func setDestination(
+    waypointID: String?,
+    replacingActiveRoute: Bool = false
+  ) async throws {
     guard let waypointID else {
-      try await databaseManager.write { db in
-        _ = try ActiveNavigationRecord.deleteOne(db, key: ActiveNavigationRecord.singletonID)
+      try await enqueueSerializedOperation { [weak self] in
+        guard let self else { return }
+        // Cancelling Go To must never stop an active route.
+        if case .route = self.activeNavigation { return }
+
+        try await self.databaseManager.write { db in
+          _ = try ActiveNavigationRecord.deleteOne(db, key: ActiveNavigationRecord.singletonID)
+        }
+        self.setActiveNavigation(nil)
+        Logger.navigation.info("Active GoTo navigation cancelled.")
       }
-      self.activeLeg = nil
-      applyMetrics(for: nil, state: nil)
-      Logger.navigation.info("Active GoTo navigation cancelled.")
       return
     }
 
-    guard !isRouteInProgress else { throw ActiveNavigationError.routeInProgress }
-
-    let snapshotState = resolveCurrentInstrumentState()
-    let initialOrigin = ActiveLegEvaluator.eligibleOriginCoordinate(from: snapshotState)
-    let activatedAt = dateProvider()
-
-    let persistedLeg = try await databaseManager.write { db -> ActiveNavigationLeg in
-      guard let waypointRecord = try WaypointRecord.fetchOne(db, key: waypointID) else {
-        throw WaypointError.notFound
+    let activatedWaypoint: Waypoint? = try await enqueueSerializedOperation { [weak self] in
+      guard let self else { return nil }
+      if case .route = self.activeNavigation, !replacingActiveRoute {
+        throw ActiveNavigationError.routeInProgress
       }
-      let navRecord = ActiveNavigationRecord(
-        waypoint_id: waypointID,
-        originCoordinate: initialOrigin,
-        activatedAt: activatedAt
-      )
-      try navRecord.save(db)
-      return navRecord.toDomain(waypoint: waypointRecord.toDomain())
+
+      let snapshotState = self.resolveCurrentInstrumentState()
+      let initialOrigin = ActiveLegEvaluator.eligibleOriginCoordinate(from: snapshotState)
+      let activatedAt = self.dateProvider()
+
+      let persistedLeg = try await self.databaseManager.write { db -> ActiveNavigationLeg in
+        guard let waypointRecord = try WaypointRecord.fetchOne(db, key: waypointID) else {
+          throw WaypointError.notFound
+        }
+        // Always clear `active_route` once the guard above passed so SQLite never holds both rows.
+        _ = try ActiveRouteRecord.deleteOne(db, key: ActiveRouteRecord.singletonID)
+        let navRecord = ActiveNavigationRecord(
+          waypoint_id: waypointID,
+          originCoordinate: initialOrigin,
+          activatedAt: activatedAt
+        )
+        try navRecord.save(db)
+        return navRecord.toDomain(waypoint: waypointRecord.toDomain())
+      }
+
+      var resolvedLeg = persistedLeg
+      let postWriteState = self.resolveCurrentInstrumentState()
+      let lateOrigin: CLLocationCoordinate2D?
+      if resolvedLeg.originCoordinate == nil,
+         let eligible = ActiveLegEvaluator.eligibleOriginCoordinate(from: postWriteState) {
+        resolvedLeg = resolvedLeg.withOrigin(eligible)
+        lateOrigin = eligible
+      } else {
+        lateOrigin = nil
+      }
+
+      // Update state (and bump `navigationGeneration`) inside the serialized task before returning,
+      // so any queued fire-and-forget route write waiting on this task sees the new generation and skips.
+      self.setActiveNavigation(.goTo(resolvedLeg))
+      if let lateOrigin {
+        self.enqueueGoToOriginPersistence(lateOrigin, forWaypointID: waypointID)
+      }
+      self.applyInstrumentState(postWriteState)
+
+      Logger.navigation.info("Started GoTo navigation toward waypoint \(waypointID, privacy: .public) (originLocked=\(resolvedLeg.originCoordinate != nil, privacy: .public)).")
+      return resolvedLeg.waypoint
     }
 
-    var resolvedLeg = persistedLeg
-    let postWriteState = resolveCurrentInstrumentState()
-    if resolvedLeg.originCoordinate == nil,
-       let lateOrigin = ActiveLegEvaluator.eligibleOriginCoordinate(from: postWriteState) {
-      resolvedLeg = resolvedLeg.withOrigin(lateOrigin)
-      scheduleOriginPersistence(lateOrigin, forWaypointID: waypointID)
-    }
-
-    self.activeLeg = resolvedLeg
-    applyMetrics(for: resolvedLeg, state: postWriteState)
-
-    Logger.navigation.info("Started GoTo navigation toward waypoint \(waypointID, privacy: .public) (originLocked=\(resolvedLeg.originCoordinate != nil, privacy: .public)).")
-
-    for continuation in activationContinuations.values {
-      continuation.yield(resolvedLeg.waypoint)
+    if let activatedWaypoint {
+      emitActivation(.goTo(activatedWaypoint))
     }
   }
 
-  // MARK: - Private Observation & Persistence
+  // MARK: - Route Commands
+
+  /// Starts sailing `routeID` toward the point at `startIndex` (in travel order), directly from the boat.
+  /// Atomically replaces any active route or Go To: the caller is responsible for asking the user first.
+  public func startRoute(
+    routeID: String,
+    direction: RouteDirection,
+    startIndex: Int
+  ) async throws {
+    let activatedRoute: ResolvedActiveRoute? = try await enqueueSerializedOperation { [weak self] in
+      guard let self else { return nil }
+
+      let snapshotState = self.resolveCurrentInstrumentState()
+      let initialOrigin = ActiveLegEvaluator.eligibleOriginCoordinate(from: snapshotState)
+      let progress = ActiveRoute(
+        routeID: routeID,
+        direction: direction,
+        targetIndex: startIndex,
+        origin: .boat(initialOrigin),
+        activatedAt: self.dateProvider()
+      )
+
+      // Validate route existence and point count atomically inside the write transaction before modifying
+      // either table, so a failed start never drops an already-active Go To or route.
+      try await self.databaseManager.write { db in
+        guard try RouteRecord.exists(db, key: routeID) else {
+          throw ActiveNavigationError.routeNotFound
+        }
+        let pointCount = try RoutePointRecord
+          .filter(RoutePointRecord.Columns.route_id == routeID)
+          .fetchCount(db)
+        guard (0..<pointCount).contains(startIndex) else {
+          throw ActiveNavigationError.invalidStartIndex
+        }
+        _ = try ActiveNavigationRecord.deleteOne(db, key: ActiveNavigationRecord.singletonID)
+        try ActiveRouteRecord(domainModel: progress).save(db)
+      }
+
+      // Commit state (and bump `navigationGeneration`) inside the serialized task before returning,
+      // so no stale queued write can overwrite the new route.
+      self.setActiveNavigation(.route(progress), persistRouteChange: false)
+      self.applyInstrumentState(self.resolveCurrentInstrumentState())
+      Logger.navigation.info("Started route \(routeID, privacy: .public) (\(direction.rawValue, privacy: .public), target \(startIndex, privacy: .public)).")
+      return self.resolvedRoute
+    }
+
+    if let activatedRoute {
+      emitActivation(.route(activatedRoute))
+    }
+  }
+
+  /// Ends the active route without any alert. No-op when not sailing a route.
+  public func stopRoute() {
+    guard case .route = activeNavigation else { return }
+    setActiveNavigation(nil, persistRouteChange: true)
+    Logger.navigation.info("Active route stopped.")
+  }
+
+  /// Skips to the next waypoint. `false` when not sailing a route or already on the last waypoint.
+  @discardableResult
+  public func nextWaypoint() -> Bool {
+    guard let resolved = resolvedRoute,
+          let next = resolved.progress.advanced(pointCount: resolved.pointCount) else {
+      return false
+    }
+    setActiveNavigation(.route(next), persistRouteChange: true)
+    applyInstrumentState(resolveCurrentInstrumentState())
+    return true
+  }
+
+  /// Goes back to the previous waypoint. `false` when not sailing a route or already on the first waypoint.
+  @discardableResult
+  public func previousWaypoint() -> Bool {
+    guard let progress = activeRoute, let previous = progress.retreated() else { return false }
+    setActiveNavigation(.route(previous), persistRouteChange: true)
+    applyInstrumentState(resolveCurrentInstrumentState())
+    return true
+  }
+
+  /// Heads straight for the route point at `index` (in travel order), directly from the boat.
+  @discardableResult
+  public func directTo(index: Int) -> Bool {
+    guard let resolved = resolvedRoute,
+          let next = resolved.progress.directTo(targetIndex: index, pointCount: resolved.pointCount) else {
+      return false
+    }
+    setActiveNavigation(.route(next), persistRouteChange: true)
+    applyInstrumentState(resolveCurrentInstrumentState())
+    return true
+  }
+
+  /// Sails the active route the other way, back toward the point that was just left.
+  @discardableResult
+  public func reverse() -> Bool {
+    guard let resolved = resolvedRoute else { return false }
+    setActiveNavigation(.route(resolved.progress.turnedBack(pointCount: resolved.pointCount)), persistRouteChange: true)
+    applyInstrumentState(resolveCurrentInstrumentState())
+    return true
+  }
+
+  // MARK: - State Transitions
+
+  private func updatePositioningHeartbeat() {
+    let needed = activeNavigation != nil
+    guard needed != isPositioningHeartbeatRequested else { return }
+    isPositioningHeartbeatRequested = needed
+    setPositioningHeartbeat(needed)
+  }
+
+  /// Single entry point for every navigation state change: memory, generation counter, route edit lock,
+  /// metrics reset and route persistence stay in step.
+  ///
+  /// - Parameter persistRouteChange: `true` for in-place route progress changes (`nextWaypoint`, `stopRoute`, arrival,
+  ///   deferred boat origin lock); `false` when SQLite was already updated atomically (`startRoute`, `setDestination`)
+  ///   or during cold-start hydration.
+  private func setActiveNavigation(_ next: ActiveNavigation?, persistRouteChange: Bool = false) {
+    if activeNavigation != next {
+      navigationGeneration &+= 1
+      activeNavigation = next
+    }
+    let generation = navigationGeneration
+    switch next {
+    case .route(let progress):
+      routeService.setLockedRoute(id: progress.routeID)
+      if persistRouteChange {
+        enqueueRoutePersistence(progress, generation: generation)
+      }
+    case .goTo:
+      routeService.setLockedRoute(id: nil)
+    case nil:
+      routeService.setLockedRoute(id: nil)
+      if persistRouteChange {
+        enqueueRoutePersistence(nil, generation: generation)
+      }
+      if metrics != .empty {
+        metrics = .empty
+      }
+    }
+  }
 
   private func resolveCurrentInstrumentState() -> InstrumentState? {
     currentInstrumentStateProvider() ?? latestObservedInstrumentState
   }
 
-  private func fetchPersistedLeg() async throws -> ActiveNavigationLeg? {
-    try await databaseManager.reader.read { db in
-      try Self.readActiveLeg(in: db)
+  // MARK: - Serialized Persistence
+
+  /// Chains a throwing `@MainActor` operation onto `persistenceTask` so it executes strictly after all earlier writes,
+  /// and no subsequent queued write can start until this operation finishes (including its post-write state update).
+  /// Errors are returned to the caller without propagating to later tasks in `persistenceTask`.
+  private func enqueueSerializedOperation<T: Sendable>(
+    _ operation: @escaping @MainActor () async throws -> T
+  ) async throws -> T {
+    let previous = persistenceTask
+    let work = Task<T, Error> { @MainActor in
+      await previous?.value
+      return try await operation()
     }
+    persistenceTask = Task {
+      _ = try? await work.value
+    }
+    return try await work.value
   }
 
-  nonisolated private static func readActiveLeg(in db: Database) throws -> ActiveNavigationLeg? {
-    guard let navRecord = try ActiveNavigationRecord.fetchOne(db, key: ActiveNavigationRecord.singletonID),
-          let waypointRecord = try WaypointRecord.fetchOne(db, key: navRecord.waypoint_id) else {
-      return nil
-    }
-    return navRecord.toDomain(waypoint: waypointRecord.toDomain())
-  }
-
-  private func startDatabaseObservation() {
-    let observation = ValueObservation.tracking { db in
-      try Self.readActiveLeg(in: db)
-    }
-
-    databaseObservationTask = TaskCancellable(Task { [weak self] in
-      guard let dbReader = self?.databaseManager.reader else { return }
+  private func enqueueRoutePersistence(_ progress: ActiveRoute?, generation: UInt64) {
+    let previous = persistenceTask
+    let databaseManager = self.databaseManager
+    persistenceTask = Task { @MainActor [weak self] in
+      await previous?.value
+      // Skip if a newer navigation transition committed while this task was queued.
+      if let self, self.navigationGeneration != generation { return }
       do {
-        for try await observedLeg in observation.values(in: dbReader) {
-          guard !Task.isCancelled, let self else { break }
-          self.handleObservedLegChange(observedLeg)
+        try await databaseManager.write { db in
+          if let progress {
+            try ActiveRouteRecord(domainModel: progress).save(db)
+          } else {
+            _ = try ActiveRouteRecord.deleteOne(db, key: ActiveRouteRecord.singletonID)
+          }
         }
-      } catch is CancellationError {
-        return
       } catch {
-        Logger.database.error("Active navigation observation failed: \(error.localizedDescription, privacy: .public)")
-      }
-    })
-  }
-
-  private func handleObservedLegChange(_ observedLeg: ActiveNavigationLeg?) {
-    let state = resolveCurrentInstrumentState()
-
-    guard var leg = observedLeg else {
-      originPersistenceTask?.cancel()
-      originPersistenceTask = nil
-      self.activeLeg = nil
-      applyMetrics(for: nil, state: state)
-      return
-    }
-
-    // Preserve an already-locked in-memory origin if the DB snapshot raced just ahead of `originPersistenceTask`,
-    // or lock immediately if `state` is currently `.active`.
-    if leg.originCoordinate == nil {
-      if let inMemoryLeg = self.activeLeg,
-         inMemoryLeg.waypoint.id == leg.waypoint.id,
-         let inMemoryOrigin = inMemoryLeg.originCoordinate {
-        leg = leg.withOrigin(inMemoryOrigin)
-      } else if let validOrigin = ActiveLegEvaluator.eligibleOriginCoordinate(from: state) {
-        leg = leg.withOrigin(validOrigin)
-        scheduleOriginPersistence(validOrigin, forWaypointID: leg.waypoint.id)
+        Logger.database.error("Failed to persist the active route: \(error.localizedDescription, privacy: .public)")
       }
     }
-
-    self.activeLeg = leg
-    applyMetrics(for: leg, state: state)
   }
 
-  private func startInstrumentObservation() {
-    let stream = observeInstrumentStateProvider()
-    instrumentObservationTask = TaskCancellable(Task { @MainActor [weak self] in
-      for await state in stream {
-        guard !Task.isCancelled, let self else { break }
-        self.latestObservedInstrumentState = state
-        self.handleInstrumentState(state)
+  private func enqueueGoToOriginPersistence(_ origin: CLLocationCoordinate2D, forWaypointID waypointID: String) {
+    let previous = persistenceTask
+    let databaseManager = self.databaseManager
+    persistenceTask = Task { @MainActor [weak self] in
+      await previous?.value
+      // Skip if navigation has moved away from this Go To waypoint while queued (renaming the same waypoint stays valid).
+      if let self {
+        guard case .goTo(let current) = self.activeNavigation, current.waypoint.id == waypointID else { return }
       }
-    })
-  }
-
-  private func handleInstrumentState(_ state: InstrumentState) {
-    if let leg = activeLeg,
-       leg.originCoordinate == nil,
-       let validOrigin = ActiveLegEvaluator.eligibleOriginCoordinate(from: state) {
-      let lockedLeg = leg.withOrigin(validOrigin)
-      self.activeLeg = lockedLeg
-      scheduleOriginPersistence(validOrigin, forWaypointID: leg.waypoint.id)
-      Logger.navigation.info("Locked deferred GoTo origin coordinate on first active GPS fix for waypoint \(leg.waypoint.id, privacy: .public).")
-    }
-
-    applyMetrics(for: activeLeg, state: state)
-  }
-
-  private func scheduleOriginPersistence(_ origin: CLLocationCoordinate2D, forWaypointID waypointID: String) {
-    originPersistenceTask?.cancel()
-    originPersistenceTask = TaskCancellable(Task { [weak self] in
-      guard let self else { return }
       do {
-        try await self.persistLockedOrigin(origin, forWaypointID: waypointID)
-      } catch is CancellationError {
-        return
+        try await Self.writeLockedGoToOrigin(origin, forWaypointID: waypointID, in: databaseManager)
       } catch {
         Logger.database.error("Failed to persist locked GoTo origin coordinate for waypoint \(waypointID, privacy: .public): \(error.localizedDescription, privacy: .public)")
       }
-    })
+    }
   }
 
-  private func persistLockedOrigin(_ origin: CLLocationCoordinate2D, forWaypointID waypointID: String) async throws {
+  private func persistLockedGoToOrigin(_ origin: CLLocationCoordinate2D, forWaypointID waypointID: String) async throws {
+    try await Self.writeLockedGoToOrigin(origin, forWaypointID: waypointID, in: databaseManager)
+  }
+
+  private static func writeLockedGoToOrigin(
+    _ origin: CLLocationCoordinate2D,
+    forWaypointID waypointID: String,
+    in databaseManager: DatabaseManager
+  ) async throws {
     try await databaseManager.write { db in
       try db.execute(
         sql: """
@@ -382,19 +599,175 @@ public final class ActiveNavigationService {
     }
   }
 
-  private func applyMetrics(for leg: ActiveNavigationLeg?, state: InstrumentState?) {
-    let evaluated: ActiveLegMetrics
-    if let leg {
-      evaluated = ActiveLegEvaluator.evaluate(
+  nonisolated private static func readActiveGoToLeg(in db: Database) throws -> ActiveNavigationLeg? {
+    guard let navRecord = try ActiveNavigationRecord.fetchOne(db, key: ActiveNavigationRecord.singletonID),
+          let waypointRecord = try WaypointRecord.fetchOne(db, key: navRecord.waypoint_id) else {
+      return nil
+    }
+    return navRecord.toDomain(waypoint: waypointRecord.toDomain())
+  }
+
+  // MARK: - Observation
+
+  private func startGoToDatabaseObservation() {
+    let observation = ValueObservation.tracking { db in
+      try Self.readActiveGoToLeg(in: db)
+    }
+
+    databaseObservationTask = TaskCancellable(Task { [weak self] in
+      guard let dbReader = self?.databaseManager.reader else { return }
+      do {
+        for try await observedLeg in observation.values(in: dbReader) {
+          guard !Task.isCancelled, let self else { break }
+          self.handleObservedGoToLegChange(observedLeg)
+        }
+      } catch is CancellationError {
+        return
+      } catch {
+        Logger.database.error("Active navigation observation failed: \(error.localizedDescription, privacy: .public)")
+      }
+    })
+  }
+
+  private func handleObservedGoToLegChange(_ observedLeg: ActiveNavigationLeg?) {
+    // Never let a stale Go To DB snapshot overwrite or clear an active route.
+    if case .route = activeNavigation { return }
+
+    let state = resolveCurrentInstrumentState()
+
+    guard var leg = observedLeg else {
+      guard case .goTo = activeNavigation else { return }
+      setActiveNavigation(nil)
+      return
+    }
+
+    // Preserve an already-locked in-memory origin if the DB snapshot raced just ahead of `persistenceTask`,
+    // or lock immediately if `state` is currently `.active`.
+    if leg.originCoordinate == nil {
+      if let inMemoryLeg = self.activeLeg,
+         inMemoryLeg.waypoint.id == leg.waypoint.id,
+         let inMemoryOrigin = inMemoryLeg.originCoordinate {
+        leg = leg.withOrigin(inMemoryOrigin)
+      } else if let validOrigin = ActiveLegEvaluator.eligibleOriginCoordinate(from: state) {
+        leg = leg.withOrigin(validOrigin)
+        enqueueGoToOriginPersistence(validOrigin, forWaypointID: leg.waypoint.id)
+      }
+    }
+
+    setActiveNavigation(.goTo(leg))
+    applyInstrumentState(state)
+  }
+
+  private func startInstrumentObservation() {
+    let stream = observeInstrumentStateProvider()
+    instrumentObservationTask = TaskCancellable(Task { @MainActor [weak self] in
+      for await state in stream {
+        guard !Task.isCancelled, let self else { break }
+        self.latestObservedInstrumentState = state
+        self.applyInstrumentState(state)
+      }
+    })
+  }
+
+  // MARK: - Evaluation & Route Arrival
+
+  /// Locks a pending direct-leg origin, refreshes the leg metrics, and advances the route when a waypoint is reached.
+  ///
+  /// - Parameter allowAdvance: `false` right after an advance, so a short leg cannot trigger a chain of arrivals.
+  private func applyInstrumentState(_ state: InstrumentState?, allowAdvance: Bool = true) {
+    switch activeNavigation {
+    case nil:
+      if metrics != .empty { metrics = .empty }
+
+    case .goTo(var leg):
+      if leg.originCoordinate == nil,
+         let validOrigin = ActiveLegEvaluator.eligibleOriginCoordinate(from: state) {
+        leg = leg.withOrigin(validOrigin)
+        setActiveNavigation(.goTo(leg))
+        enqueueGoToOriginPersistence(validOrigin, forWaypointID: leg.waypoint.id)
+        Logger.navigation.info("Locked deferred GoTo origin coordinate on first active GPS fix for waypoint \(leg.waypoint.id, privacy: .public).")
+      }
+
+      let evaluated = ActiveLegEvaluator.evaluate(
         destination: leg.waypoint.coordinate,
         origin: leg.originCoordinate,
         state: state
       )
-    } else {
-      evaluated = .empty
+      if metrics != evaluated {
+        metrics = evaluated
+      }
+
+    case .route(var progress):
+      guard let route = routeService.route(id: progress.routeID) else {
+        // The route disappeared under us (deleted by another path): there is nothing left to steer by.
+        Logger.navigation.warning("The active route no longer exists; stopping it.")
+        stopRoute()
+        return
+      }
+
+      if case .boat(nil) = progress.origin,
+         let origin = ActiveLegEvaluator.eligibleOriginCoordinate(from: state) {
+        progress = progress.lockingBoatOrigin(origin)
+        setActiveNavigation(.route(progress), persistRouteChange: true)
+      }
+
+      guard let resolved = progress.resolved(in: route) else {
+        stopRoute()
+        return
+      }
+
+      let evaluated = ActiveLegEvaluator.evaluate(
+        destination: resolved.target.coordinate,
+        origin: resolved.originCoordinate,
+        state: state
+      )
+      if metrics != evaluated {
+        metrics = evaluated
+      }
+
+      guard allowAdvance, ActiveLegEvaluator.hasArrived(
+        range: evaluated.rangeToWaypoint,
+        state: state,
+        arrivalRadius: arrivalRadiusProvider()
+      ) else {
+        return
+      }
+      handleRouteArrival(at: resolved)
     }
-    if self.metrics != evaluated {
-      self.metrics = evaluated
+  }
+
+  /// One advance per instrument update: a leg shorter than the arrival radius is skipped on the next update rather
+  /// than in a single burst of alerts.
+  private func handleRouteArrival(at resolved: ResolvedActiveRoute) {
+    if let next = resolved.progress.advanced(pointCount: resolved.pointCount) {
+      let nextTarget = resolved.travelPoints[next.targetIndex]
+      setActiveNavigation(.route(next), persistRouteChange: true)
+      emitRouteEvent(.waypointReached(
+        reached: resolved.target,
+        reachedPosition: resolved.targetPosition,
+        next: nextTarget,
+        nextPosition: next.targetIndex + 1,
+        pointCount: resolved.pointCount
+      ))
+      applyInstrumentState(resolveCurrentInstrumentState(), allowAdvance: false)
+    } else {
+      let routeName = resolved.route.name
+      setActiveNavigation(nil, persistRouteChange: true)
+      emitRouteEvent(.routeCompleted(routeName: routeName))
+    }
+  }
+
+  // MARK: - Stream Emission & Legacy Migration
+
+  private func emitActivation(_ activation: ActiveNavigationActivation) {
+    for continuation in activationContinuations.values {
+      continuation.yield(activation)
+    }
+  }
+
+  private func emitRouteEvent(_ event: ActiveRouteEvent) {
+    for continuation in routeEventContinuations.values {
+      continuation.yield(event)
     }
   }
 
@@ -409,8 +782,9 @@ public final class ActiveNavigationService {
 
     do {
       try await databaseManager.write { db in
-        let hasExistingRow = try ActiveNavigationRecord.exists(db, key: ActiveNavigationRecord.singletonID)
-        guard !hasExistingRow, try WaypointRecord.exists(db, key: legacyID) else {
+        let hasExistingNavigation = try ActiveNavigationRecord.exists(db, key: ActiveNavigationRecord.singletonID)
+          || ActiveRouteRecord.exists(db, key: ActiveRouteRecord.singletonID)
+        guard !hasExistingNavigation, try WaypointRecord.exists(db, key: legacyID) else {
           return
         }
         let migratedRecord = ActiveNavigationRecord(

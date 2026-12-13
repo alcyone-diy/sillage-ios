@@ -44,7 +44,6 @@ final class ChartOverlayViewModel {
   private let anchorService: AnchorService
   private let waypointService: WaypointService
   private let activeNavigationService: ActiveNavigationService
-  private let activeRouteService: ActiveRouteService
 
   // MARK: - Lifecycle & Tasks
 
@@ -65,15 +64,13 @@ final class ChartOverlayViewModel {
     preferencesService: PreferencesServiceProtocol,
     anchorService: AnchorService,
     waypointService: WaypointService,
-    activeNavigationService: ActiveNavigationService,
-    activeRouteService: ActiveRouteService
+    activeNavigationService: ActiveNavigationService
   ) {
     self.instrumentDampingService = instrumentDampingService
     self.preferencesService = preferencesService
     self.anchorService = anchorService
     self.waypointService = waypointService
     self.activeNavigationService = activeNavigationService
-    self.activeRouteService = activeRouteService
   }
 
   // MARK: - Lifecycle
@@ -116,11 +113,10 @@ final class ChartOverlayViewModel {
 
   private func observeActiveNavigation(generation: UInt64) {
     let activeNavigationService = self.activeNavigationService
-    let activeRouteService = self.activeRouteService
     withObservationTracking {
-      _ = activeNavigationService.activeLeg
-      // Progress changes (auto-advance, Next/Previous, Direct To, reverse) move the target the boat is steering to.
-      _ = activeRouteService.activeRoute
+      _ = activeNavigationService.activeNavigation
+      // Route edits (e.g. recoloring/renaming an active route) update `resolvedRoute` without replacing `activeNavigation`.
+      _ = activeNavigationService.resolvedRoute
     } onChange: { [weak self] in
       Task { @MainActor [weak self] in
         guard let self, self.isStarted, self.observationGeneration == generation else { return }
@@ -149,13 +145,14 @@ final class ChartOverlayViewModel {
   }
 
   private func syncActiveGoToVisualState() {
-    // A route target takes the same visual path as a Go To target (marker + bearing line from the boat).
+    // Both Go To and active route targets share the same visual path (marker + bearing line from the boat).
     let nextGoTo: WaypointVisualState?
-    if let resolved = activeRouteService.resolved {
-      nextGoTo = routeTargetVisualState(for: resolved)
-    } else if let leg = activeNavigationService.activeLeg {
+    switch activeNavigationService.activeNavigation {
+    case .route:
+      nextGoTo = activeNavigationService.resolvedRoute.map { routeTargetVisualState(for: $0) }
+    case .goTo(let leg):
       nextGoTo = resolvedVisualState(for: leg.waypoint)
-    } else {
+    case nil:
       nextGoTo = nil
     }
     if goToWaypointVisualState != nextGoTo {

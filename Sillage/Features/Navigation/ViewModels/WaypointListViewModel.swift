@@ -25,6 +25,10 @@ public final class WaypointListViewModel {
   public var goToWaypointID: String? {
     activeNavigationService.goToWaypointID
   }
+
+  public var isNavigationActive: Bool {
+    activeNavigationService.isActive
+  }
   
   public init(
     waypointService: WaypointService,
@@ -45,9 +49,12 @@ public final class WaypointListViewModel {
   }
   
   @discardableResult
-  public func setDestination(waypointID: String?) async -> Bool {
+  public func setDestination(waypointID: String?, replacingActiveRoute: Bool = false) async -> Bool {
     do {
-      try await activeNavigationService.setDestination(waypointID: waypointID)
+      try await activeNavigationService.setDestination(
+        waypointID: waypointID,
+        replacingActiveRoute: replacingActiveRoute
+      )
       return true
     } catch {
       activeError = error

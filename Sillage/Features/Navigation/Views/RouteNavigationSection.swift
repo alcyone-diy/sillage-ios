@@ -16,12 +16,12 @@ import SwiftUI
 struct RouteNavigationPrimaryAction: View {
   let route: Route
 
-  @Environment(ActiveRouteService.self) private var activeRouteService
+  @Environment(ActiveNavigationService.self) private var activeNavigationService
 
   var body: some View {
-    if let resolved = activeRouteService.resolved, resolved.route.id == route.id {
+    if let resolved = activeNavigationService.resolvedRoute, resolved.route.id == route.id {
       Button {
-        activeRouteService.stopRoute()
+        activeNavigationService.stopRoute()
       } label: {
         HStack {
           Image(marineIcon: .stop)
@@ -45,15 +45,15 @@ struct RouteNavigationPrimaryAction: View {
 
 /// Live controls (next / previous / direct to / reverse) shown only while this route is the one being sailed; the
 /// start/stop action itself lives in `RouteNavigationPrimaryAction`.
-/// Reads the navigation state straight from `ActiveRouteService` (no middleman ViewModel).
+/// Reads the navigation state straight from `ActiveNavigationService` (no middleman ViewModel).
 @MainActor
 struct RouteNavigationSection: View {
   let route: Route
 
-  @Environment(ActiveRouteService.self) private var activeRouteService
+  @Environment(ActiveNavigationService.self) private var activeNavigationService
 
   var body: some View {
-    if let resolved = activeRouteService.resolved, resolved.route.id == route.id {
+    if let resolved = activeNavigationService.resolvedRoute, resolved.route.id == route.id {
       Section {
         activeControls(for: resolved)
       } header: {
@@ -76,7 +76,7 @@ struct RouteNavigationSection: View {
     .marineListCell()
 
     Button {
-      activeRouteService.nextWaypoint()
+      activeNavigationService.nextWaypoint()
     } label: {
       Label("Next Waypoint", systemImage: MarineIcon.nextWaypoint.rawValue)
         .marineFont(.body)
@@ -85,7 +85,7 @@ struct RouteNavigationSection: View {
     .marineListCell()
 
     Button {
-      activeRouteService.previousWaypoint()
+      activeNavigationService.previousWaypoint()
     } label: {
       Label("Previous Waypoint", systemImage: MarineIcon.previousWaypoint.rawValue)
         .marineFont(.body)
@@ -96,7 +96,7 @@ struct RouteNavigationSection: View {
     Menu {
       ForEach(Array(resolved.travelPoints.enumerated()), id: \.element.id) { index, point in
         Button("\(index + 1). \(point.displayName(ordinal: index + 1))") {
-          activeRouteService.directTo(index: index)
+          activeNavigationService.directTo(index: index)
         }
       }
     } label: {
@@ -106,7 +106,7 @@ struct RouteNavigationSection: View {
     .marineListCell()
 
     Button {
-      activeRouteService.reverse()
+      activeNavigationService.reverse()
     } label: {
       Label("Reverse Direction", systemImage: MarineIcon.reverse.rawValue)
         .marineFont(.body)

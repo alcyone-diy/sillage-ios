@@ -22,7 +22,6 @@ extension ChartViewModel {
     databaseManager: DatabaseManager? = nil,
     waypointService: WaypointService? = nil,
     activeNavigationService: ActiveNavigationService? = nil,
-    activeRouteService: ActiveRouteService? = nil,
     chartCatalogService: ChartCatalogService? = nil,
     configuration: AppConfiguration = AppConfiguration(geoGarageClientID: "test_client_id"),
     autoStart: Bool = true
@@ -33,12 +32,7 @@ extension ChartViewModel {
     let resolvedWaypointService = waypointService ?? WaypointService(databaseManager: db)
     let resolvedActiveNavigationService = activeNavigationService ?? ActiveNavigationService(
       databaseManager: db,
-      instrumentDampingService: instrumentDampingService
-    )
-    let resolvedActiveRouteService = activeRouteService ?? ActiveRouteService(
-      databaseManager: db,
       routeService: RouteService(databaseManager: db),
-      activeNavigationService: resolvedActiveNavigationService,
       instrumentDampingService: instrumentDampingService
     )
     let resolvedCatalogService = chartCatalogService ?? ChartCatalogService(
@@ -51,8 +45,7 @@ extension ChartViewModel {
       chartCatalogService: resolvedCatalogService,
       anchorService: anchorService,
       waypointService: resolvedWaypointService,
-      activeNavigationService: resolvedActiveNavigationService,
-      activeRouteService: resolvedActiveRouteService
+      activeNavigationService: resolvedActiveNavigationService
     )
     // Mirrors the app bootstrap; pass `autoStart: false` to exercise the pure-init contract.
     if autoStart {
@@ -72,7 +65,6 @@ extension ChartOverlayViewModel {
     databaseManager: DatabaseManager? = nil,
     waypointService: WaypointService? = nil,
     activeNavigationService: ActiveNavigationService? = nil,
-    activeRouteService: ActiveRouteService? = nil,
     autoStart: Bool = true
   ) {
     let db = databaseManager ?? (try? DatabaseManager.inMemory()) ?? {
@@ -81,12 +73,7 @@ extension ChartOverlayViewModel {
     let resolvedWaypointService = waypointService ?? WaypointService(databaseManager: db)
     let resolvedActiveNavigationService = activeNavigationService ?? ActiveNavigationService(
       databaseManager: db,
-      instrumentDampingService: instrumentDampingService
-    )
-    let resolvedActiveRouteService = activeRouteService ?? ActiveRouteService(
-      databaseManager: db,
       routeService: RouteService(databaseManager: db),
-      activeNavigationService: resolvedActiveNavigationService,
       instrumentDampingService: instrumentDampingService
     )
     self.init(
@@ -94,8 +81,7 @@ extension ChartOverlayViewModel {
       preferencesService: preferencesService,
       anchorService: anchorService,
       waypointService: resolvedWaypointService,
-      activeNavigationService: resolvedActiveNavigationService,
-      activeRouteService: resolvedActiveRouteService
+      activeNavigationService: resolvedActiveNavigationService
     )
     // Mirrors the app bootstrap; pass `autoStart: false` to exercise the pure-init contract.
     if autoStart {

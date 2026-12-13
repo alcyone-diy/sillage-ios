@@ -127,7 +127,6 @@ final class TelemetrySpotlightOverlayTests: XCTestCase {
     let factory = TelemetryItemFactory(
       instrumentDampingService: nil,
       activeNavigationService: nil,
-      activeRouteService: nil,
       secondaryViewModel: nil,
       locale: Locale(identifier: "en_US")
     )

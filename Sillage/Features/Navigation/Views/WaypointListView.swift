@@ -20,7 +20,6 @@ struct WaypointListView: View {
   @Environment(AppViewModel.self) private var appViewModel
   @Environment(PanelManagerViewModel.self) private var panelManager
   @Environment(RouteService.self) private var routeService
-  @Environment(ActiveRouteService.self) private var activeRouteService
   @Bindable var viewModel: WaypointListViewModel
   @State private var waypointToDelete: Waypoint?
   @State private var pendingGoToWaypointID: String?
@@ -28,7 +27,7 @@ struct WaypointListView: View {
   @State private var creationTask: Task<Void, Never>?
 
   private var replacesCurrentNavigation: Bool {
-    activeRouteService.activeRoute != nil || viewModel.goToWaypointID != nil
+    viewModel.isNavigationActive
   }
   
   private var screenActions: [MarineScreenAction] {
@@ -126,8 +125,7 @@ struct WaypointListView: View {
       presenting: pendingGoToWaypointID
     ) { waypointID in
       Button("Replace", role: .destructive) {
-        activeRouteService.stopRoute()
-        requestDestination(waypointID: waypointID, closePanelOnSuccess: true)
+        requestDestination(waypointID: waypointID, replacingActiveRoute: true, closePanelOnSuccess: true)
       }
       Button("Cancel", role: .cancel) {
         pendingGoToWaypointID = nil
@@ -149,13 +147,20 @@ struct WaypointListView: View {
     }
   }
 
-  private func requestDestination(waypointID: String?, closePanelOnSuccess: Bool) {
+  private func requestDestination(
+    waypointID: String?,
+    replacingActiveRoute: Bool = false,
+    closePanelOnSuccess: Bool
+  ) {
     let viewModel = self.viewModel
     let panelManager = self.panelManager
     Task { @MainActor [weak viewModel, weak panelManager] in
       guard let viewModel else { return }
       // Close the panel only after setDestination succeeds; otherwise the error alert is dismissed with the panel.
-      let succeeded = await viewModel.setDestination(waypointID: waypointID)
+      let succeeded = await viewModel.setDestination(
+        waypointID: waypointID,
+        replacingActiveRoute: replacingActiveRoute
+      )
       if succeeded && closePanelOnSuccess {
         panelManager?.closePanel()
       }
@@ -219,7 +224,6 @@ struct WaypointDetailContainer: View {
   let initialWaypoint: Waypoint?
   @Environment(WaypointService.self) private var waypointService
   @Environment(ActiveNavigationService.self) private var activeNavigationService
-  @Environment(ActiveRouteService.self) private var activeRouteService
   @Environment(ChartViewModel.self) private var chartViewModel
   @Environment(AppViewModel.self) private var appViewModel
   @Environment(PanelManagerViewModel.self) private var panelManager
@@ -228,7 +232,7 @@ struct WaypointDetailContainer: View {
   @State private var pendingGoToWaypointID: String?
 
   private var replacesCurrentNavigation: Bool {
-    activeRouteService.activeRoute != nil || activeNavigationService.activeLeg != nil
+    activeNavigationService.isActive
   }
 
   private struct LoadTaskTrigger: Equatable {
@@ -314,8 +318,7 @@ struct WaypointDetailContainer: View {
     ) { pendingWaypointID in
       Button("Replace", role: .destructive) {
         if case .loaded(let viewModel) = state {
-          activeRouteService.stopRoute()
-          requestGoTo(waypointID: pendingWaypointID, viewModel: viewModel)
+          requestGoTo(waypointID: pendingWaypointID, replacingActiveRoute: true, viewModel: viewModel)
         }
       }
       Button("Cancel", role: .cancel) {
@@ -359,13 +362,20 @@ struct WaypointDetailContainer: View {
     }
   }
 
-  private func requestGoTo(waypointID: String, viewModel: WaypointDetailViewModel) {
+  private func requestGoTo(
+    waypointID: String,
+    replacingActiveRoute: Bool = false,
+    viewModel: WaypointDetailViewModel
+  ) {
     let activeNavigationService = self.activeNavigationService
     let panelManager = self.panelManager
     Task { @MainActor [weak activeNavigationService, weak panelManager, weak viewModel] in
       guard let activeNavigationService else { return }
       do {
-        try await activeNavigationService.setDestination(waypointID: waypointID)
+        try await activeNavigationService.setDestination(
+          waypointID: waypointID,
+          replacingActiveRoute: replacingActiveRoute
+        )
         panelManager?.closePanel()
       } catch {
         viewModel?.activeError = error
