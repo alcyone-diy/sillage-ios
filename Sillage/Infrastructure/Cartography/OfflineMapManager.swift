@@ -146,7 +146,9 @@ public final class OfflineMapManager: OfflineMapManagerProtocol, @unchecked Send
     guard bindsToMapLibreStorage else { return }
 
     MLNOfflineStorage.shared.setMaximumAllowedMapboxTiles(UInt64.max)
-    MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(MapConstants.ambientCacheSize), withCompletionHandler: { error in
+    // Explicit `@Sendable` prevents Swift 6 from inferring `@MainActor` isolation on ObjC MapLibre
+    // completion/KVO blocks (which would trigger a runtime executor crash if invoked off the main thread).
+    MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(MapConstants.ambientCacheSize), withCompletionHandler: { @Sendable error in
       if let error = error {
         Logger.offline.error("Failed to set maximum ambient cache size: \(error.localizedDescription, privacy: .public)")
       } else {
@@ -157,7 +159,7 @@ public final class OfflineMapManager: OfflineMapManagerProtocol, @unchecked Send
     
     // MLNOfflineStorage loads the database asynchronously on launch.
     // packs is nil initially, so we must observe it via KVO to know when it's ready.
-    packsObservation = MLNOfflineStorage.shared.observe(\.packs, options: [.initial, .new]) { [weak self] _, _ in
+    packsObservation = MLNOfflineStorage.shared.observe(\.packs, options: [.initial, .new]) { @Sendable [weak self] _, _ in
       Task { @MainActor [weak self] in
         self?.loadExistingPacks()
       }
@@ -334,7 +336,7 @@ public final class OfflineMapManager: OfflineMapManagerProtocol, @unchecked Send
     }
 
     try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-      MLNOfflineStorage.shared.removePack(pack) { error in
+      MLNOfflineStorage.shared.removePack(pack) { @Sendable error in
         if let error = error {
           continuation.resume(throwing: OfflineMapManagerError.sdkError(error))
         } else {
@@ -357,7 +359,7 @@ public final class OfflineMapManager: OfflineMapManagerProtocol, @unchecked Send
     for pack in packs {
       do {
         let _: Void = try await withTimeoutContinuation(timeoutSeconds: 2.0) { resume in
-          MLNOfflineStorage.shared.removePack(pack) { error in
+          MLNOfflineStorage.shared.removePack(pack) { @Sendable error in
             if let error = error {
               resume(.failure(error))
             } else {
@@ -591,7 +593,7 @@ public final class OfflineMapManager: OfflineMapManagerProtocol, @unchecked Send
       downloadResourcesPerSecond = 0.0
       self.updateBackgroundTaskState()
 
-      MLNOfflineStorage.shared.removePack(pack) { [weak self] error in
+      MLNOfflineStorage.shared.removePack(pack) { @Sendable [weak self] error in
         Task { @MainActor [weak self] in
           if let error = error {
             Logger.offline.error("Failed to remove offline pack: \(error.localizedDescription, privacy: .public)")
