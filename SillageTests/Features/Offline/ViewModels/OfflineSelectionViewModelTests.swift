@@ -10,6 +10,7 @@
 
 import XCTest
 import CoreLocation
+import Observation
 @testable import Sillage
 
 @MainActor
@@ -1606,6 +1607,18 @@ final class OfflineSelectionViewModelTests: XCTestCase {
     XCTAssertEqual(fallbackLabel.coordinate.latitude, 47.5, accuracy: 0.001)
     XCTAssertEqual(fallbackLabel.coordinate.longitude, -2.5, accuracy: 0.001)
 
+    // Zero bounds are ignored before projection runs
+    var projectionCallCount = 0
+    sut.updateOfflineRegionScreenPositions(
+      projection: { _ in
+        projectionCallCount += 1
+        return .zero
+      },
+      bounds: .zero
+    )
+    XCTAssertEqual(projectionCallCount, 0)
+    XCTAssertTrue(sut.offlineRegionScreenLabels.isEmpty)
+
     // Test screen positions projection
     let screenBounds = CGRect(x: 0, y: 0, width: 400, height: 800)
     sut.updateOfflineRegionScreenPositions(
@@ -1621,6 +1634,25 @@ final class OfflineSelectionViewModelTests: XCTestCase {
     XCTAssertNotNil(screenLabel1)
     XCTAssertEqual(screenLabel1?.name, "Bretagne Sud")
     XCTAssertTrue(screenLabel1?.isVisible ?? false)
+
+    // Identical screen projection does not trigger redundant @Observable invalidation
+    @MainActor final class ObservationFlag { var triggered = false }
+    let flag = ObservationFlag()
+    withObservationTracking {
+      _ = sut.offlineRegionScreenLabels
+    } onChange: {
+      Task { @MainActor in
+        flag.triggered = true
+      }
+    }
+    sut.updateOfflineRegionScreenPositions(
+      projection: { coord in
+        CGPoint(x: (coord.longitude + 10.0) * 20.0, y: (50.0 - coord.latitude) * 40.0)
+      },
+      bounds: screenBounds
+    )
+    await Task.yield()
+    XCTAssertFalse(flag.triggered, "Identical screen label projection must not invalidate @Observable observers")
 
     // When selection mode is deactivated, labels are cleared
     sut.isSelectionModeActive = false

@@ -413,11 +413,12 @@ final class OfflineSelectionViewModel {
       }
       return
     }
+    guard bounds.width > 0, bounds.height > 0 else { return }
 
     // Add margin so labels don't abruptly pop in/out at screen edges
     let extendedBounds = bounds.insetBy(dx: -50, dy: -50)
 
-    self.offlineRegionScreenLabels = state.regionLabels.map { label in
+    let updatedLabels = state.regionLabels.map { label in
       let point = projection(label.coordinate)
       let isVisible = extendedBounds.contains(point)
       return OfflineRegionScreenLabel(
@@ -426,6 +427,9 @@ final class OfflineSelectionViewModel {
         screenPoint: point,
         isVisible: isVisible
       )
+    }
+    if updatedLabels != offlineRegionScreenLabels {
+      offlineRegionScreenLabels = updatedLabels
     }
   }
 
@@ -442,7 +446,7 @@ final class OfflineSelectionViewModel {
 
     // 1. Unified OpenSeaMap MBTiles Offline Pipeline
     // Only route to OpenSeaMap when explicitly requested, or when active viewer is OpenSeaMap and no GeoGarage layer is targeted.
-    if chartSource == .openSeaMap || (source == .openSeaMap && selectedLayerID.isEmpty) {
+    if chartSource == .openSeaMap || (source == .openSeaMap && selectedLayerID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
       return startOpenSeaMapDownload(bounds: bounds)
     }
 

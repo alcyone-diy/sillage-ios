@@ -63,6 +63,25 @@ struct OfflineMaskBuilderTests {
       availableLayers: []
     )
     #expect(none == nil)
+
+    // 5. Trims surrounding whitespace and skips blank available layer entries
+    #expect(
+      OfflineMaskBuilder.resolveTargetLayer(
+        activeLayerID: "  ukho \n",
+        currentChartSource: .remoteGeoGarage(clientID: "c", layerID: "shom"),
+        availableLayers: available
+      ) == "ukho"
+    )
+    #expect(
+      OfflineMaskBuilder.resolveTargetLayer(
+        activeLayerID: nil,
+        currentChartSource: .openSeaMap,
+        availableLayers: [
+          OfflineMaskBuilder.LayerDescriptor(id: "   ", displayName: "Blank"),
+          OfflineMaskBuilder.LayerDescriptor(id: " shom ", displayName: "SHOM")
+        ]
+      ) == "shom"
+    )
   }
 
   // MARK: - Layer Filtering

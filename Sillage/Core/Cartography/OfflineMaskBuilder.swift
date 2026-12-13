@@ -91,14 +91,22 @@ public enum OfflineMaskBuilder: Sendable {
     currentChartSource: ChartSource?,
     availableLayers: [LayerDescriptor]
   ) -> String? {
-    if let id = activeLayerID, !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-      return id
+    if let trimmed = activeLayerID?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
+      return trimmed
     }
-    if case .remoteGeoGarage(_, let layerID) = currentChartSource,
-       !layerID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-      return layerID
+    if case .remoteGeoGarage(_, let layerID) = currentChartSource {
+      let trimmed = layerID.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !trimmed.isEmpty {
+        return trimmed
+      }
     }
-    return availableLayers.first?.id
+    for layer in availableLayers {
+      let trimmed = layer.id.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !trimmed.isEmpty {
+        return trimmed
+      }
+    }
+    return nil
   }
 
   /// Filters downloads matching `targetLayer`, parses their WKT bounding boxes, validates labels,
