@@ -17,7 +17,7 @@ enum SunEphemerisRowValue: Equatable {
   case missing
 }
 
-/// Shared presentation model for solar ephemeris rows across `MapCalloutView` and `WaypointDetailView`.
+/// Shared presentation model for solar ephemeris rows across `PointInformationDestinationView` and `WaypointDetailView`.
 /// Uses `Foundation.LocalizedStringResource` so `Core/Formatters/` remains free of SwiftUI imports.
 struct SunEphemerisDisplayRow: Identifiable {
   let id: String
