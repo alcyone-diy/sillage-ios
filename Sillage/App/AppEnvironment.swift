@@ -8,7 +8,6 @@
 //  See LICENSE file in the project root for full license information.
 //
 
-import CoreMotion
 import Foundation
 import Observation
 import OSLog
@@ -343,15 +342,16 @@ final class AppEnvironment {
     )
 
     #if DEBUG
-    let batteryService = DebugBootstrapper.makeSimulatedBatteryService(scenario: debugContext.scenario)
+    let simulatedBattery = DebugBootstrapper.makeSimulatedBatteryService(scenario: debugContext.scenario)
     await DebugBootstrapper.refreshSimulatedBarometerIfNeeded(
       scenario: debugContext.scenario,
       barometerViewModel: barometerViewModel
     )
     #else
-    let batteryService: (any DeviceBatteryServiceProtocol)? = nil
+    let simulatedBattery: (any DeviceBatteryServiceProtocol)? = nil
     #endif
 
+    let batteryService: any DeviceBatteryServiceProtocol = simulatedBattery ?? DeviceBatteryService()
     let checklistSessionService = ChecklistSessionService(databaseManager: databaseManager)
     let secondaryTelemetryViewModel = SecondaryTelemetryViewModel(batteryService: batteryService)
 
@@ -484,7 +484,7 @@ final class AppEnvironment {
     let simulatedAltimeter: (any AltimeterProvider)? = nil
     #endif
 
-    let altimeterProvider: any AltimeterProvider = simulatedAltimeter ?? CMAltimeter()
+    let altimeterProvider: any AltimeterProvider = simulatedAltimeter ?? CoreMotionAltimeterProvider()
     let barometricService = BarometricService(
       historyStore: barometricHistoryStore,
       preferencesService: preferencesService,

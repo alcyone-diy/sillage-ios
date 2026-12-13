@@ -9,15 +9,14 @@
 //
 
 import XCTest
-import UIKit
 @testable import Sillage
 
 @MainActor
 private final class MockDeviceBatteryService: DeviceBatteryServiceProtocol {
   var batteryLevel: Float?
-  var batteryState: UIDevice.BatteryState
+  var batteryState: DeviceBatteryState
 
-  init(batteryLevel: Float? = 0.85, batteryState: UIDevice.BatteryState = .unplugged) {
+  init(batteryLevel: Float? = 0.85, batteryState: DeviceBatteryState = .unplugged) {
     self.batteryLevel = batteryLevel
     self.batteryState = batteryState
   }

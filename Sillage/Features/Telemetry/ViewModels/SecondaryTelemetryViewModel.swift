@@ -16,10 +16,10 @@ import Observation
 @Observable
 @MainActor
 public final class SecondaryTelemetryViewModel {
-  private let batteryService: DeviceBatteryServiceProtocol
+  private let batteryService: any DeviceBatteryServiceProtocol
 
-  public init(batteryService: DeviceBatteryServiceProtocol? = nil) {
-    self.batteryService = batteryService ?? DeviceBatteryService()
+  public init(batteryService: any DeviceBatteryServiceProtocol) {
+    self.batteryService = batteryService
   }
 
   /// Returns the array of secondary telemetry items for display in the drawer panel.

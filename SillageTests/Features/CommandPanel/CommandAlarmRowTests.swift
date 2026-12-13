@@ -129,7 +129,8 @@ final class CommandAlarmRowTests: XCTestCase {
       historyStore: store,
       preferencesService: preferences,
       notificationService: notifications,
-      permissionService: permissions
+      permissionService: permissions,
+      altimeter: MockAltimeterProvider()
     )
 
     let viewModel = BarometerViewModel(service: service, preferencesService: preferences)

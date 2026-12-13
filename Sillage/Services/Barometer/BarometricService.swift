@@ -9,7 +9,6 @@
 //
 
 import Foundation
-import CoreMotion
 import OSLog
 import Observation
 
@@ -34,20 +33,12 @@ public final class BarometricService {
   private let preferencesService: PreferencesServiceProtocol
   private let notificationService: NotificationService
   private let permissionService: PermissionServiceProtocol
-  private let altimeter: AltimeterProvider
+  private let altimeter: any AltimeterProvider
   private let dateProvider: @Sendable () -> Date
   
   private var lastNotifiedAlarmLevel: WeatherAlarmLevel?
   
   // MARK: - Internal State
-  
-  /// Dedicated queue for CoreMotion hardware updates
-  private let updatesQueue: OperationQueue = {
-    let queue = OperationQueue()
-    queue.name = "com.alcyone.sillage.barometer.updates"
-    queue.qualityOfService = .utility
-    return queue
-  }()
   
   /// Temporary buffer for the 2-minute moving average (moving window)
   private var microBuffer: [(timestamp: Date, pressure: Measurement<UnitPressure>)] = []
@@ -58,7 +49,7 @@ public final class BarometricService {
   /// Tracks the last time data was saved to the store to throttle disk I/O
   private var lastSaveTimestamp: Date = .distantPast
   
-  /// Monotonic session identifier to discard stale CoreMotion callbacks after stop/restart
+  /// Monotonic session identifier to discard stale sensor callbacks after stop/restart
   private var activeSessionID: UInt64 = 0
   
   @ObservationIgnored
@@ -69,7 +60,7 @@ public final class BarometricService {
     preferencesService: PreferencesServiceProtocol,
     notificationService: NotificationService,
     permissionService: PermissionServiceProtocol,
-    altimeter: AltimeterProvider = CMAltimeter(),
+    altimeter: any AltimeterProvider,
     dateProvider: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.historyStore = historyStore
@@ -136,39 +127,34 @@ public final class BarometricService {
     microBuffer.removeAll()
     lastSaveTimestamp = .distantPast
     
-    Logger.barometer.info("Starting CMAltimeter updates.")
+    Logger.barometer.info("Starting barometric altimeter updates.")
     
-    altimeter.startRelativeAltitudeUpdates(to: updatesQueue) { [weak self] data, error in
+    altimeter.startUpdates { [weak self] update in
       guard let self else { return }
       
-      if let error {
+      switch update {
+      case .failure(let error):
         Logger.barometer.error("Altimeter error: \(error.localizedDescription, privacy: .public)")
         Task { @MainActor [weak self] in
           guard let self, self.activeSessionID == sessionID else { return }
           self.sensorState = .degraded
         }
-        return
-      }
-      
-      guard let data else { return }
-      
-      // CoreMotion provides pressure in kilopascals (kPa).
-      let rawPressure = Measurement(value: data.pressure.doubleValue, unit: UnitPressure.kilopascals)
-      
-      // Route the background callback back to the MainActor securely
-      Task { @MainActor [weak self] in
-        guard let self, self.activeSessionID == sessionID else { return }
-        self.processRawPressure(rawPressure, sessionID: sessionID)
+      case .pressure(let rawPressure):
+        // Route the background callback back to the MainActor securely
+        Task { @MainActor [weak self] in
+          guard let self, self.activeSessionID == sessionID else { return }
+          self.processRawPressure(rawPressure, sessionID: sessionID)
+        }
       }
     }
   }
   
   public func stopUpdates() {
-    Logger.barometer.info("Stopping CMAltimeter updates.")
+    Logger.barometer.info("Stopping barometric altimeter updates.")
     activeSessionID &+= 1
     persistenceTask?.cancel()
     persistenceTask = nil
-    altimeter.stopRelativeAltitudeUpdates()
+    altimeter.stopUpdates()
     sensorState = .idle
     microBuffer.removeAll()
   }

@@ -9,14 +9,14 @@
 //
 
 #if DEBUG
-import UIKit
+import Foundation
 
 /// Simulated battery service for `-screenshot-mode` so the HUD Battery widget
 /// displays a realistic percentage (e.g. 88%) instead of "---" on the iOS Simulator.
 @MainActor
 final class SimulatedBatteryService: DeviceBatteryServiceProtocol {
   let batteryLevel: Float?
-  let batteryState: UIDevice.BatteryState
+  let batteryState: DeviceBatteryState
 
   init(scenario: ScreenshotScenario) {
     self.batteryLevel = scenario.batteryLevel

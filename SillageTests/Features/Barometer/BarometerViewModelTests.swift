@@ -10,7 +10,6 @@
 
 import Testing
 import Foundation
-import CoreMotion
 import Synchronization
 import Clocks
 @testable import Sillage
@@ -63,6 +62,7 @@ final class BarometerViewModelTests {
       preferencesService: preferencesService,
       notificationService: notificationService,
       permissionService: permissionService,
+      altimeter: MockAltimeterProvider(),
       dateProvider: dateProvider
     )
     self.viewModel = BarometerViewModel(
@@ -169,6 +169,7 @@ final class BarometerViewModelTests {
       preferencesService: preferencesService,
       notificationService: notificationService,
       permissionService: permissionService,
+      altimeter: MockAltimeterProvider(),
       dateProvider: { now }
     )
     let localVM = BarometerViewModel(

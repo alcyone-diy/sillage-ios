@@ -12,19 +12,12 @@ import UIKit
 import Observation
 import OSLog
 
-/// Protocol defining device battery monitoring capabilities for dependency injection and testing.
-@MainActor
-public protocol DeviceBatteryServiceProtocol: AnyObject, Sendable {
-  var batteryLevel: Float? { get }
-  var batteryState: UIDevice.BatteryState { get }
-}
-
 /// Hardware service providing real-time device battery monitoring using Swift 6 Concurrency and NotificationCenter async sequences.
 @Observable
 @MainActor
 public final class DeviceBatteryService: DeviceBatteryServiceProtocol {
   public private(set) var batteryLevel: Float?
-  public private(set) var batteryState: UIDevice.BatteryState
+  public private(set) var batteryState: DeviceBatteryState
 
   @ObservationIgnored
   nonisolated(unsafe) private var levelObservationTask: Task<Void, Never>?
@@ -35,7 +28,7 @@ public final class DeviceBatteryService: DeviceBatteryServiceProtocol {
     UIDevice.current.isBatteryMonitoringEnabled = true
 
     let rawLevel = UIDevice.current.batteryLevel
-    let state = UIDevice.current.batteryState
+    let state = Self.mapBatteryState(UIDevice.current.batteryState)
 
     self.batteryState = state
     self.batteryLevel = (state == .unknown || rawLevel < 0) ? nil : rawLevel
@@ -71,11 +64,27 @@ public final class DeviceBatteryService: DeviceBatteryServiceProtocol {
 
   private func updateBatteryStatus() {
     let rawLevel = UIDevice.current.batteryLevel
-    let state = UIDevice.current.batteryState
+    let state = Self.mapBatteryState(UIDevice.current.batteryState)
 
     self.batteryState = state
     self.batteryLevel = (state == .unknown || rawLevel < 0) ? nil : rawLevel
 
     Logger.telemetry.debug("Battery status updated. State: \(String(describing: state), privacy: .public), level: \(rawLevel, privacy: .public)")
+  }
+
+  /// Maps `UIDevice.BatteryState` to the pure domain `DeviceBatteryState` at the infrastructure boundary.
+  static func mapBatteryState(_ uiState: UIDevice.BatteryState) -> DeviceBatteryState {
+    switch uiState {
+    case .unknown:
+      return .unknown
+    case .unplugged:
+      return .unplugged
+    case .charging:
+      return .charging
+    case .full:
+      return .full
+    @unknown default:
+      return .unknown
+    }
   }
 }
