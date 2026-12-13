@@ -66,11 +66,16 @@ public enum MeasureToolGeometry: Sendable {
     } else {
       let latRadians = Measurement(value: origin.latitude, unit: UnitAngle.degrees).converted(to: .radians).value
       let calculatedScale = equatorialMetersPerPointAtZoomZero * (cos(latRadians) / pow(2.0, zoomLevel))
-      scalePerPoint = max(calculatedScale, minimumFallbackMetersPerPoint)
+      scalePerPoint = calculatedScale.value.isFinite
+        ? max(calculatedScale, minimumFallbackMetersPerPoint)
+        : minimumFallbackMetersPerPoint
     }
 
     // 2. Physical ground distance corresponding to the fixed screen separation in points.
-    let groundDistance = scalePerPoint * screenDistancePoints
+    let effectiveScreenDistance = (screenDistancePoints.isFinite && screenDistancePoints > 0)
+      ? screenDistancePoints
+      : defaultInitialPinScreenDistance
+    let groundDistance = scalePerPoint * effectiveScreenDistance
 
     // 3. Orient towards the upper right of the screen (45°), normalized in [0, 360) with chart rotation applied.
     let rawBearing = initialScreenBearing + chartDirection

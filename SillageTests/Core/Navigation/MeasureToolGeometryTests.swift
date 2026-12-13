@@ -164,4 +164,44 @@ struct MeasureToolGeometryTests {
       #expect(CLLocationCoordinate2DIsValid(end))
     }
   }
+
+  @Test("Falls back to default screen separation when screenDistancePoints is zero, negative, or non-finite")
+  func invalidScreenDistanceFallsBackToDefault() {
+    let origin = CLLocationCoordinate2D(latitude: 46.15, longitude: -1.15)
+    let mapScale = Measurement(value: 10.0, unit: UnitLength.meters)
+    let direction = Measurement(value: 0.0, unit: UnitAngle.degrees)
+
+    let expected = MeasureToolGeometry.initialEndCoordinate(
+      from: origin,
+      mapScale: mapScale,
+      zoomLevel: 12.0,
+      chartDirection: direction
+    )
+
+    for invalidDistance in [0.0, -50.0, Double.nan, Double.infinity, -Double.infinity] {
+      let result = MeasureToolGeometry.initialEndCoordinate(
+        from: origin,
+        mapScale: mapScale,
+        zoomLevel: 12.0,
+        chartDirection: direction,
+        screenDistancePoints: invalidDistance
+      )
+      #expect(result == expected)
+    }
+  }
+
+  @Test("Clamps non-finite zoom fallback scale to minimum fallback so Pin B stays valid and separated")
+  func nonFiniteZoomFallbackStaysValid() throws {
+    let origin = CLLocationCoordinate2D(latitude: 46.15, longitude: -1.15)
+    let end = MeasureToolGeometry.initialEndCoordinate(
+      from: origin,
+      mapScale: nil,
+      zoomLevel: .nan,
+      chartDirection: Measurement(value: 0.0, unit: .degrees)
+    )
+
+    #expect(CLLocationCoordinate2DIsValid(end))
+    let distanceMeters = try #require(origin.geodesicDistance(to: end)).converted(to: .meters).value
+    #expect(distanceMeters >= 5.0)
+  }
 }

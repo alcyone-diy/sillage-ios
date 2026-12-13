@@ -182,14 +182,12 @@ final class WaypointTests: XCTestCase {
       stateStore: MockAnchorStateStore()
     )
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let mockAuthService = MockGeoGarageAuthService()
     let messageService = MessageService()
     
     let chartVM = ChartViewModel(
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: mockAuthService,
       anchorService: anchorService,
       waypointService: service,
       messageService: messageService
@@ -244,14 +242,12 @@ final class WaypointTests: XCTestCase {
       stateStore: MockAnchorStateStore()
     )
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let mockAuthService = MockGeoGarageAuthService()
     let messageService = MessageService()
     
     let chartVM = ChartViewModel(
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: mockAuthService,
       anchorService: anchorService,
       waypointService: service,
       messageService: messageService
@@ -334,14 +330,12 @@ final class WaypointTests: XCTestCase {
       stateStore: MockAnchorStateStore()
     )
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let mockAuthService = MockGeoGarageAuthService()
     let messageService = MessageService()
     
     let chartVM = ChartViewModel(
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: mockAuthService,
       anchorService: anchorService,
       waypointService: service,
       messageService: messageService
@@ -429,14 +423,12 @@ final class WaypointTests: XCTestCase {
       stateStore: MockAnchorStateStore()
     )
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let mockAuthService = MockGeoGarageAuthService()
     let messageService = MessageService()
     
     let chartVM = ChartViewModel(
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: mockAuthService,
       anchorService: anchorService,
       waypointService: service,
       messageService: messageService
@@ -522,14 +514,12 @@ final class WaypointTests: XCTestCase {
       stateStore: MockAnchorStateStore()
     )
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let mockAuthService = MockGeoGarageAuthService()
     let messageService = MessageService()
     
     let chartVM = ChartViewModel(
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: mockAuthService,
       anchorService: anchorService,
       waypointService: service,
       messageService: messageService
@@ -602,14 +592,12 @@ final class WaypointTests: XCTestCase {
       stateStore: MockAnchorStateStore()
     )
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let mockAuthService = MockGeoGarageAuthService()
     let messageService = MessageService()
     
     let chartVM = ChartViewModel(
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: mockAuthService,
       anchorService: anchorService,
       waypointService: service,
       messageService: messageService
@@ -718,14 +706,12 @@ final class WaypointTests: XCTestCase {
       instrumentDampingService: instrumentDampingService
     )
     await activeNavigationService.start()
-    let mockAuthService = MockGeoGarageAuthService()
     let messageService = MessageService()
     
     let chartVM = ChartViewModel(
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: mockAuthService,
       anchorService: anchorService,
       waypointService: service,
       activeNavigationService: activeNavigationService,
@@ -811,14 +797,12 @@ final class WaypointTests: XCTestCase {
       stateStore: MockAnchorStateStore()
     )
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let mockAuthService = MockGeoGarageAuthService()
     let messageService = MessageService()
     
     let chartVM = ChartViewModel(
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: mockAuthService,
       anchorService: anchorService,
       waypointService: service,
       messageService: messageService

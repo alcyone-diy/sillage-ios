@@ -419,7 +419,6 @@ struct ActiveNavigationServiceTests {
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: MockGeoGarageAuthService(),
       anchorService: anchorService,
       waypointService: waypointService,
       activeNavigationService: activeNavigationService
@@ -507,7 +506,6 @@ struct ActiveNavigationServiceTests {
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: MockGeoGarageAuthService(),
       anchorService: anchorService,
       databaseManager: db,
       waypointService: waypointService,

@@ -296,14 +296,14 @@ final class OfflineSelectionViewModel {
   /// 2. Active chart layer from `chartCatalogService.currentChartSource` (or optional override) if it's a remote GeoGarage layer
   /// 3. First available authorized layer (`availableLayers.first?.layer`)
   private func resolveTargetLayerID(explicitSource: ChartSource? = nil) -> String? {
-    if !selectedLayerID.isEmpty {
-      return selectedLayerID
+    let layerDescriptors = availableLayers.map {
+      OfflineMaskBuilder.LayerDescriptor(id: $0.layer, displayName: $0.brandName)
     }
-    let source = explicitSource ?? chartCatalogService.currentChartSource
-    if let source, case .remoteGeoGarage(_, let layerID) = source, !layerID.isEmpty {
-      return layerID
-    }
-    return availableLayers.first?.layer
+    return OfflineMaskBuilder.resolveTargetLayer(
+      activeLayerID: selectedLayerID,
+      currentChartSource: explicitSource ?? chartCatalogService.currentChartSource,
+      availableLayers: layerDescriptors
+    )
   }
 
   private var targetLayerID: String? {
@@ -337,7 +337,7 @@ final class OfflineSelectionViewModel {
   func refreshOfflineMask() {
     updateOfflineMaskState(
       isSelectionActive: isSelectionModeActive,
-      activeLayerID: targetLayerID,
+      targetLayer: targetLayerID,
       selectedBounds: isSelectionModeActive ? selectedBounds : nil,
       downloads: availableDownloadedChartsForMask
     )
@@ -349,7 +349,7 @@ final class OfflineSelectionViewModel {
   /// guaranteeing that the active selection area is never dimmed.
   private func updateOfflineMaskState(
     isSelectionActive: Bool,
-    activeLayerID: String?,
+    targetLayer: String?,
     selectedBounds: GeographicBoundingBox?,
     downloads: [OfflineChartDownload]
   ) {
@@ -374,11 +374,6 @@ final class OfflineSelectionViewModel {
         customName: $0.customName
       )
     }
-    let targetLayer = OfflineMaskBuilder.resolveTargetLayer(
-      activeLayerID: activeLayerID,
-      currentChartSource: chartCatalogService.currentChartSource,
-      availableLayers: availableLayers
-    )
 
     let task = Task.detached(priority: .userInitiated) { [weak self] in
       if Task.isCancelled { return }

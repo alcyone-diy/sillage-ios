@@ -140,7 +140,6 @@ struct ActiveTrackViewModelTests {
       backgroundMonitoringService: backgroundMonitoringService,
       stateStore: MockAnchorStateStore()
     )
-    let mockAuthService = MockGeoGarageAuthService()
     let waypointService = WaypointService(databaseManager: databaseManager)
     let activeNavigationService = ActiveNavigationService(
       databaseManager: databaseManager,
@@ -151,7 +150,6 @@ struct ActiveTrackViewModelTests {
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: mockAuthService,
       anchorService: anchorService,
       trackService: trackService,
       trackRecordingService: trackRecordingService,

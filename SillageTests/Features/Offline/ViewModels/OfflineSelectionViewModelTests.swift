@@ -288,7 +288,6 @@ final class OfflineSelectionViewModelTests: XCTestCase {
       positioningService: posService,
       instrumentDampingService: dampService,
       preferencesService: preferences,
-      authService: authService,
       anchorService: anchorService,
       waypointService: nil,
       messageService: messageService
@@ -302,6 +301,15 @@ final class OfflineSelectionViewModelTests: XCTestCase {
     }
 
     let keychain = mockKeychain ?? MockKeychainManager()
+    let sessionService = GeoGarageSessionService(
+      authService: authService,
+      chartCatalogService: chartVM.chartCatalogService,
+      messageService: messageService,
+      keychainManager: keychain,
+      configuration: AppConfiguration(geoGarageClientID: "test_client_id")
+    )
+    sessionService.start()
+
     let downloadService: GeoGarageDownloadServiceProtocol = customDownloadService ?? GeoGarageDownloadService(
       packageService: packageService,
       downloader: downloader,
@@ -319,7 +327,7 @@ final class OfflineSelectionViewModelTests: XCTestCase {
       preferencesService: preferences,
       chartViewModel: chartVM,
       chartCatalogService: chartVM.chartCatalogService,
-      geoGarageSessionService: chartVM.geoGarageSessionService,
+      geoGarageSessionService: sessionService,
       offlineMapManager: offlineMapManager ?? MockOfflineMapManager(),
       downloader: downloader,
       keychainManager: keychain
@@ -943,13 +951,20 @@ final class OfflineSelectionViewModelTests: XCTestCase {
     )
 
     // Construct SUT explicitly without downloader
+    let sessionService = GeoGarageSessionService(
+      authService: MockGeoGarageAuthService(),
+      chartCatalogService: chartVM.chartCatalogService,
+      messageService: nil,
+      keychainManager: MockKeychainManager(),
+      configuration: AppConfiguration(geoGarageClientID: "test_client_id")
+    )
     let sutWithoutDownloader = OfflineSelectionViewModel(
       downloadService: mockDownloadService,
       downloadRepository: downloadRepo,
       preferencesService: prefs,
       chartViewModel: chartVM,
       chartCatalogService: chartVM.chartCatalogService,
-      geoGarageSessionService: chartVM.geoGarageSessionService,
+      geoGarageSessionService: sessionService,
       offlineMapManager: MockOfflineMapManager(),
       downloader: nil,
       keychainManager: MockKeychainManager()
@@ -1992,6 +2007,24 @@ final class OfflineSelectionViewModelTests: XCTestCase {
 
     sut.startNewSelection()
     XCTAssertEqual(sut.zoomMax, AppConstants.Cartography.Zoom.defaultOfflineZoomMax)
+  }
+
+  func testStartDownload_withWhitespaceOnlySelectedLayerID_fallsBackToActiveGeoGarageChartSource() async throws {
+    let mockDownloadService = MockGeoGarageDownloadService()
+    let (sut, _, _, _, chartVM, _, _, _) = makeSUT(
+      customDownloadService: mockDownloadService,
+      setupVisibleBounds: true
+    )
+    chartVM.chartCatalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "ukho"))
+    sut.selectedLayerID = "   \n "
+    sut.isSelectionModeActive = true
+    sut.isValidSize = true
+
+    let started = sut.startDownload()
+
+    XCTAssertTrue(started)
+    try await waitFor { mockDownloadService.startDownloadCalled }
+    XCTAssertEqual(mockDownloadService.lastLayerID, "ukho")
   }
 }
 

@@ -312,7 +312,6 @@ final class AppEnvironment {
       instrumentDampingService: navServices.instrumentDampingService,
       preferencesService: preferencesService,
       chartCatalogService: chartCatalogService,
-      geoGarageSessionService: geoGarageSessionService,
       anchorService: anchorService,
       trackService: navServices.trackService,
       trackRecordingService: navServices.trackRecordingService,

@@ -29,28 +29,15 @@ final class ChartViewModelTests: XCTestCase {
     // We need to set a dummy token so it actually attempts the silent fetch
     try await mockKeychain.save(token: "dummy_token", for: GeoGarageKeychainKeys.accessToken)
     
-    let preferencesService = MockPreferencesService()
-    let positioningService = MockPositioningService()
-    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
-    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
-    let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    
-
     // Act
-    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let viewModel = ChartViewModel(
-      positioningService: positioningService,
-      instrumentDampingService: instrumentDampingService,
-      preferencesService: preferencesService,
+    let (viewModel, sessionService) = makeSUTWithSession(
       authService: mockAuthService,
-      anchorService: anchorService,
-      waypointService: nil,
       messageService: messageService,
       keychainManager: mockKeychain
     )
     
     // Wait for the background task to complete
-    if let task = viewModel.geoGarageSessionService.silentFetchTask?.task {
+    if let task = sessionService.silentFetchTask?.task {
       _ = await task.value
     }
     
@@ -74,29 +61,15 @@ final class ChartViewModelTests: XCTestCase {
     
     try await mockKeychain.save(token: "dummy_token", for: GeoGarageKeychainKeys.accessToken)
     
-    // Create dependencies
-    let positioningService = MockPositioningService()
-    let preferencesService = MockPreferencesService()
-    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
-    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
-    let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    
-
     // Act
-    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let viewModel = ChartViewModel(
-      positioningService: positioningService,
-      instrumentDampingService: instrumentDampingService,
-      preferencesService: preferencesService,
+    let (viewModel, sessionService) = makeSUTWithSession(
       authService: mockAuthService,
-      anchorService: anchorService,
-      waypointService: nil,
       messageService: messageService,
       keychainManager: mockKeychain
     )
     
     // Wait for the background task to complete
-    if let task = viewModel.geoGarageSessionService.silentFetchTask?.task {
+    if let task = sessionService.silentFetchTask?.task {
       _ = await task.value
     }
     
@@ -118,52 +91,28 @@ final class ChartViewModelTests: XCTestCase {
     messageService.post(initialMessage)
     XCTAssertEqual(messageService.messages.count, 1)
 
-    let positioningService = MockPositioningService()
-    let preferencesService = MockPreferencesService()
-    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
-    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
-    let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-
-    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let viewModel = ChartViewModel(
-      positioningService: positioningService,
-      instrumentDampingService: instrumentDampingService,
-      preferencesService: preferencesService,
+    let (viewModel, sessionService) = makeSUTWithSession(
       authService: mockAuthService,
-      anchorService: anchorService,
-      waypointService: nil,
       messageService: messageService
     )
 
     // Act
     let newLayer = GeoGarageLayer(layer: "layer1", brandName: "Brand", versionDate: "2026-01-01", validUntil: "2030-01-01")
     mockAuthService.availableLayers = [newLayer]
-    try await waitFor(timeout: .seconds(1)) { viewModel.geoGarageSessionService.availableLayers.count == 1 }
-    viewModel.geoGarageSessionService.clearGeoGarageMessages()
+    try await waitFor(timeout: .seconds(1)) { sessionService.availableLayers.count == 1 }
+    sessionService.clearGeoGarageMessages()
 
     // Assert
     XCTAssertEqual(messageService.messages.count, 0, "Calling updateGeoGarageLayers should clear .geoGarage messages in MessageService")
-    XCTAssertEqual(viewModel.geoGarageSessionService.availableLayers.count, 1)
+    XCTAssertEqual(sessionService.availableLayers.count, 1)
     _ = viewModel
   }
 
   func testAvailableGeoGarageLayers_AreSortedAlphabeticallyByBrandName() async throws {
     // Arrange
     let mockAuthService = MockGeoGarageAuthService()
-    let positioningService = MockPositioningService()
-    let preferencesService = MockPreferencesService()
-    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
-    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
-    let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-
-    let viewModel = ChartViewModel(
-      positioningService: positioningService,
-      instrumentDampingService: instrumentDampingService,
-      preferencesService: preferencesService,
+    let (viewModel, sessionService) = makeSUTWithSession(
       authService: mockAuthService,
-      anchorService: anchorService,
-      waypointService: nil,
       messageService: MessageService()
     )
 
@@ -171,10 +120,10 @@ final class ChartViewModelTests: XCTestCase {
     let layerA = GeoGarageLayer(layer: "a", brandName: "Alpha Charts", versionDate: "2026-01-01", validUntil: "2030-01-01")
     let layerM = GeoGarageLayer(layer: "m", brandName: "Mike Charts", versionDate: "2026-01-01", validUntil: "2030-01-01")
     mockAuthService.availableLayers = [layerZ, layerA, layerM]
-    try await waitFor(timeout: .seconds(1)) { viewModel.geoGarageSessionService.availableLayers.count == 3 }
+    try await waitFor(timeout: .seconds(1)) { sessionService.availableLayers.count == 3 }
 
     // Act
-    let sortedLayers = viewModel.geoGarageSessionService.availableLayers
+    let sortedLayers = sessionService.availableLayers
 
     // Assert
     XCTAssertEqual(sortedLayers.map { $0.brandName }, ["Alpha Charts", "Mike Charts", "Zulu Charts"])
@@ -198,27 +147,15 @@ final class ChartViewModelTests: XCTestCase {
     let mockKeychain = MockKeychainManager()
     try await mockKeychain.save(token: "valid_token", for: GeoGarageKeychainKeys.accessToken)
 
-    let positioningService = MockPositioningService()
-    let preferencesService = MockPreferencesService()
-    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
-    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
-    let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-
     // Act
-    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let viewModel = ChartViewModel(
-      positioningService: positioningService,
-      instrumentDampingService: instrumentDampingService,
-      preferencesService: preferencesService,
+    let (viewModel, sessionService) = makeSUTWithSession(
       authService: mockAuthService,
-      anchorService: anchorService,
-      waypointService: nil,
       messageService: messageService,
       keychainManager: mockKeychain
     )
 
     // Wait for the background task to complete
-    if let task = viewModel.geoGarageSessionService.silentFetchTask?.task {
+    if let task = sessionService.silentFetchTask?.task {
       _ = await task.value
     }
 
@@ -244,25 +181,13 @@ final class ChartViewModelTests: XCTestCase {
 
     XCTAssertEqual(messageService.messages.count, 4)
 
-    let positioningService = MockPositioningService()
-    let preferencesService = MockPreferencesService()
-    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
-    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
-    let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-
-    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let viewModel = ChartViewModel(
-      positioningService: positioningService,
-      instrumentDampingService: instrumentDampingService,
-      preferencesService: preferencesService,
+    let (viewModel, sessionService) = makeSUTWithSession(
       authService: mockAuthService,
-      anchorService: anchorService,
-      waypointService: nil,
       messageService: messageService
     )
 
     // Act
-    viewModel.geoGarageSessionService.clearGeoGarageMessages()
+    sessionService.clearGeoGarageMessages()
 
     // Assert
     XCTAssertEqual(messageService.messages.count, 2, "Only .geoGarage messages should be removed, non-geoGarage messages must remain")
@@ -292,27 +217,15 @@ final class ChartViewModelTests: XCTestCase {
     let mockKeychain = MockKeychainManager()
     try await mockKeychain.save(token: "valid_token", for: GeoGarageKeychainKeys.accessToken)
 
-    let positioningService = MockPositioningService()
-    let preferencesService = MockPreferencesService()
-    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
-    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
-    let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-
     // Act
-    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let viewModel = ChartViewModel(
-      positioningService: positioningService,
-      instrumentDampingService: instrumentDampingService,
-      preferencesService: preferencesService,
+    let (viewModel, sessionService) = makeSUTWithSession(
       authService: mockAuthService,
-      anchorService: anchorService,
-      waypointService: nil,
       messageService: messageService,
       keychainManager: mockKeychain
     )
 
     // Wait for the background task to complete
-    if let task = viewModel.geoGarageSessionService.silentFetchTask?.task {
+    if let task = sessionService.silentFetchTask?.task {
       _ = await task.value
     }
 
@@ -332,25 +245,13 @@ final class ChartViewModelTests: XCTestCase {
     let mockKeychain = MockKeychainManager()
     mockKeychain.setStubbedError(.unexpectedStatus(errSecAuthFailed))
 
-    let positioningService = MockPositioningService()
-    let preferencesService = MockPreferencesService()
-    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
-    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
-    let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-
-    let viewModel = ChartViewModel(
-      positioningService: positioningService,
-      instrumentDampingService: instrumentDampingService,
-      preferencesService: preferencesService,
+    let (viewModel, sessionService) = makeSUTWithSession(
       authService: mockAuthService,
-      anchorService: anchorService,
-      waypointService: nil,
       messageService: messageService,
       keychainManager: mockKeychain
     )
 
-    if let task = viewModel.geoGarageSessionService.silentFetchTask?.task {
+    if let task = sessionService.silentFetchTask?.task {
       _ = await task.value
     }
 
@@ -371,28 +272,16 @@ final class ChartViewModelTests: XCTestCase {
     messageService.post(initialMessage)
     XCTAssertEqual(messageService.messages.count, 1)
 
-    let positioningService = MockPositioningService()
-    let preferencesService = MockPreferencesService()
-    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
-    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
-    let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-
-    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let viewModel = ChartViewModel(
-      positioningService: positioningService,
-      instrumentDampingService: instrumentDampingService,
-      preferencesService: preferencesService,
+    let (viewModel, sessionService) = makeSUTWithSession(
       authService: mockAuthService,
-      anchorService: anchorService,
-      waypointService: nil,
       messageService: messageService
     )
 
     // Act
-    viewModel.geoGarageSessionService.clearGeoGarageMessages()
+    sessionService.clearGeoGarageMessages()
 
     // Assert
-    XCTAssertTrue(viewModel.geoGarageSessionService.availableLayers.isEmpty)
+    XCTAssertTrue(sessionService.availableLayers.isEmpty)
     XCTAssertEqual(messageService.messages.count, 0, "Calling updateGeoGarageLayers([]) with empty list should clear .geoGarage messages in MessageService")
     _ = viewModel
   }
@@ -400,30 +289,18 @@ final class ChartViewModelTests: XCTestCase {
   func testUpdateGeoGarageLayersWithNilMessageServiceDoesNotCrash() async throws {
     // Arrange
     let mockAuthService = MockGeoGarageAuthService()
-    let positioningService = MockPositioningService()
-    let preferencesService = MockPreferencesService()
-    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
-    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
-    let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-
-    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let viewModel = ChartViewModel(
-      positioningService: positioningService,
-      instrumentDampingService: instrumentDampingService,
-      preferencesService: preferencesService,
+    let (viewModel, sessionService) = makeSUTWithSession(
       authService: mockAuthService,
-      anchorService: anchorService,
-      waypointService: nil,
       messageService: nil
     )
 
     // Act & Assert (Should not crash when messageService is nil)
-    viewModel.geoGarageSessionService.clearGeoGarageMessages()
+    sessionService.clearGeoGarageMessages()
     let layer = GeoGarageLayer(layer: "layer1", brandName: "Brand", versionDate: "2026-01-01", validUntil: "2030-01-01")
     mockAuthService.availableLayers = [layer]
-    try await waitFor(timeout: .seconds(1)) { viewModel.geoGarageSessionService.availableLayers.count == 1 }
-    viewModel.geoGarageSessionService.clearGeoGarageMessages()
-    XCTAssertEqual(viewModel.geoGarageSessionService.availableLayers.count, 1)
+    try await waitFor(timeout: .seconds(1)) { sessionService.availableLayers.count == 1 }
+    sessionService.clearGeoGarageMessages()
+    XCTAssertEqual(sessionService.availableLayers.count, 1)
     _ = viewModel
   }
 
@@ -440,32 +317,20 @@ final class ChartViewModelTests: XCTestCase {
     messageService.post(initialMessage)
     XCTAssertEqual(messageService.messages.count, 1)
 
-    let positioningService = MockPositioningService()
-    let preferencesService = MockPreferencesService()
-    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
-    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
-    let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-
-    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let viewModel = ChartViewModel(
-      positioningService: positioningService,
-      instrumentDampingService: instrumentDampingService,
-      preferencesService: preferencesService,
+    let (viewModel, sessionService) = makeSUTWithSession(
       authService: mockAuthService,
-      anchorService: anchorService,
-      waypointService: nil,
       messageService: messageService
     )
 
     let layer = GeoGarageLayer(layer: "layer1", brandName: "Brand", versionDate: "2026-01-01", validUntil: "2030-01-01")
     mockAuthService.availableLayers = [layer]
-    viewModel.geoGarageSessionService.clearGeoGarageMessages()
+    sessionService.clearGeoGarageMessages()
 
     // Act
-    await viewModel.geoGarageSessionService.logout()
+    await sessionService.logout()
 
     // Assert
-    XCTAssertTrue(viewModel.geoGarageSessionService.availableLayers.isEmpty)
+    XCTAssertTrue(sessionService.availableLayers.isEmpty)
     XCTAssertEqual(messageService.messages.count, 0, "GeoGarageSessionService.logout should clear .geoGarage messages in MessageService")
     _ = viewModel
   }
@@ -482,7 +347,6 @@ final class ChartViewModelTests: XCTestCase {
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: MockGeoGarageAuthService(),
       anchorService: anchorService
     )
 
@@ -507,7 +371,6 @@ final class ChartViewModelTests: XCTestCase {
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: MockGeoGarageAuthService(),
       anchorService: anchorService
     )
 
@@ -633,7 +496,6 @@ final class ChartViewModelTests: XCTestCase {
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: MockGeoGarageAuthService(),
       anchorService: anchorService
     )
   }
@@ -777,7 +639,6 @@ final class ChartViewModelTests: XCTestCase {
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: MockGeoGarageAuthService(),
       anchorService: anchorService
     )
 
@@ -821,7 +682,6 @@ final class ChartViewModelTests: XCTestCase {
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: MockGeoGarageAuthService(),
       anchorService: anchorService
     )
 
@@ -882,7 +742,6 @@ final class ChartViewModelTests: XCTestCase {
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: MockGeoGarageAuthService(),
       anchorService: anchorService
     )
 
@@ -932,7 +791,6 @@ final class ChartViewModelTests: XCTestCase {
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: MockGeoGarageAuthService(),
       anchorService: anchorService
     )
 
@@ -956,33 +814,19 @@ final class ChartViewModelTests: XCTestCase {
   }
 
   func testIsGeoGarageLayerActive() {
-    let mockAuthService = MockGeoGarageAuthService()
-    let preferencesService = MockPreferencesService()
-    let positioningService = MockPositioningService()
-    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
-    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
-    let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-
-    let viewModel = ChartViewModel(
-      positioningService: positioningService,
-      instrumentDampingService: instrumentDampingService,
-      preferencesService: preferencesService,
-      authService: mockAuthService,
-      anchorService: anchorService
-    )
+    let (viewModel, sessionService) = makeSUTWithSession()
 
     // Initially or with OpenSeaMap
     viewModel.switchChartSource(to: .openSeaMap)
-    XCTAssertFalse(viewModel.geoGarageSessionService.isLayerActive("shom"))
+    XCTAssertFalse(sessionService.isLayerActive("shom"))
     XCTAssertNil(viewModel.chartCatalogService.currentGeoGarageLayerID)
 
     // Switch to GeoGarage SHOM
     viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "shom"))
     XCTAssertEqual(viewModel.chartCatalogService.currentGeoGarageLayerID, "shom")
-    XCTAssertTrue(viewModel.geoGarageSessionService.isLayerActive("shom"))
-    XCTAssertFalse(viewModel.geoGarageSessionService.isLayerActive("ukho"))
-    XCTAssertFalse(viewModel.geoGarageSessionService.isLayerActive(""))
+    XCTAssertTrue(sessionService.isLayerActive("shom"))
+    XCTAssertFalse(sessionService.isLayerActive("ukho"))
+    XCTAssertFalse(sessionService.isLayerActive(""))
   }
 
   func testCenterOnMeasurePinIfNeeded_WhenPinIsOffScreen_CentersCameraWithPreservedZoom() async throws {
@@ -991,14 +835,12 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let mockAuthService = MockGeoGarageAuthService()
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     let viewModel = ChartViewModel(
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: mockAuthService,
       anchorService: anchorService
     )
 
@@ -1043,29 +885,7 @@ final class ChartViewModelTests: XCTestCase {
   // MARK: - GeoGarage Login Handling & Chart Safety Tests
 
   func testGeoGarageReauthenticationPreservesExistingChartSource() {
-    // Arrange
-    let mockAuthService = MockGeoGarageAuthService()
-    let positioningService = MockPositioningService()
-    let preferencesService = MockPreferencesService()
-    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
-    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
-    let anchorService = AnchorService(
-      positioningService: positioningService,
-      preferencesService: preferencesService,
-      notificationService: LocalNotificationService(),
-      permissionService: permissionService,
-      backgroundMonitoringService: backgroundMonitoringService,
-      stateStore: MockAnchorStateStore()
-    )
-    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-
-    let viewModel = ChartViewModel(
-      positioningService: positioningService,
-      instrumentDampingService: instrumentDampingService,
-      preferencesService: preferencesService,
-      authService: mockAuthService,
-      anchorService: anchorService
-    )
+    let (viewModel, sessionService) = makeSUTWithSession()
 
     let initialSource: ChartSource = .openSeaMap
     viewModel.switchChartSource(to: initialSource)
@@ -1075,36 +895,14 @@ final class ChartViewModelTests: XCTestCase {
     ]
 
     // Act
-    viewModel.geoGarageSessionService.handleLoginSuccess(context: .reauthentication, availableLayers: layers)
+    sessionService.handleLoginSuccess(context: .reauthentication, availableLayers: layers)
 
     // Assert
     XCTAssertEqual(viewModel.chartCatalogService.currentChartSource, initialSource, "Reauthentication must strictly preserve the existing chart source")
   }
 
   func testGeoGarageInitialLoginPreservesLocalMBTilesChart() {
-    // Arrange
-    let mockAuthService = MockGeoGarageAuthService()
-    let positioningService = MockPositioningService()
-    let preferencesService = MockPreferencesService()
-    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
-    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
-    let anchorService = AnchorService(
-      positioningService: positioningService,
-      preferencesService: preferencesService,
-      notificationService: LocalNotificationService(),
-      permissionService: permissionService,
-      backgroundMonitoringService: backgroundMonitoringService,
-      stateStore: MockAnchorStateStore()
-    )
-    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-
-    let viewModel = ChartViewModel(
-      positioningService: positioningService,
-      instrumentDampingService: instrumentDampingService,
-      preferencesService: preferencesService,
-      authService: mockAuthService,
-      anchorService: anchorService
-    )
+    let (viewModel, sessionService) = makeSUTWithSession()
 
     let dummyURL = URL(fileURLWithPath: "/path/to/harbor_detail.mbtiles")
     viewModel.switchChartSource(to: .localMBTiles(url: dummyURL))
@@ -1114,35 +912,14 @@ final class ChartViewModelTests: XCTestCase {
     ]
 
     // Act
-    viewModel.geoGarageSessionService.handleLoginSuccess(context: .initialSetup, availableLayers: layers)
+    sessionService.handleLoginSuccess(context: .initialSetup, availableLayers: layers)
 
     // Assert
     XCTAssertEqual(viewModel.chartCatalogService.currentChartSource, .localMBTiles(url: dummyURL), "Initial login must never overwrite an active local MBTiles chart")
   }
 
   func testGeoGarageInitialLoginSwitchesToFirstLayerWhenPassiveOpenSeaMap() {
-    // Arrange
-    let mockAuthService = MockGeoGarageAuthService()
-    let positioningService = MockPositioningService()
-    let preferencesService = MockPreferencesService()
-    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
-    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
-    let anchorService = AnchorService(
-      positioningService: positioningService,
-      preferencesService: preferencesService,
-      notificationService: LocalNotificationService(),
-      permissionService: permissionService,
-      backgroundMonitoringService: backgroundMonitoringService,
-      stateStore: MockAnchorStateStore()
-    )
-    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-
-    let viewModel = ChartViewModel(
-      positioningService: positioningService,
-      instrumentDampingService: instrumentDampingService,
-      preferencesService: preferencesService,
-      authService: mockAuthService,
-      anchorService: anchorService,
+    let (viewModel, sessionService) = makeSUTWithSession(
       configuration: AppConfiguration(geoGarageClientID: "test_client_id")
     )
 
@@ -1153,7 +930,7 @@ final class ChartViewModelTests: XCTestCase {
     ]
 
     // Act
-    viewModel.geoGarageSessionService.handleLoginSuccess(context: .initialSetup, availableLayers: layers)
+    sessionService.handleLoginSuccess(context: .initialSetup, availableLayers: layers)
 
     // Assert
     let expected = ChartSource.remoteGeoGarage(clientID: "test_client_id", layerID: "ukho")
@@ -1161,20 +938,7 @@ final class ChartViewModelTests: XCTestCase {
   }
 
   func testGeoGarageInitialLoginPreservesChartWhenGoToIsActive() async throws {
-    // Arrange
-    let mockAuthService = MockGeoGarageAuthService()
     let positioningService = MockPositioningService()
-    let preferencesService = MockPreferencesService()
-    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
-    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
-    let anchorService = AnchorService(
-      positioningService: positioningService,
-      preferencesService: preferencesService,
-      notificationService: LocalNotificationService(),
-      permissionService: permissionService,
-      backgroundMonitoringService: backgroundMonitoringService,
-      stateStore: MockAnchorStateStore()
-    )
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
     let db = try DatabaseManager.inMemory()
     let waypointService = WaypointService(databaseManager: db)
@@ -1190,12 +954,7 @@ final class ChartViewModelTests: XCTestCase {
     try await waypointService.saveWaypoint(waypoint)
     try await activeNavigationService.setDestination(waypointID: waypoint.id)
 
-    let viewModel = ChartViewModel(
-      positioningService: positioningService,
-      instrumentDampingService: instrumentDampingService,
-      preferencesService: preferencesService,
-      authService: mockAuthService,
-      anchorService: anchorService,
+    let (viewModel, sessionService) = makeSUTWithSession(
       waypointService: waypointService,
       activeNavigationService: activeNavigationService
     )
@@ -1207,7 +966,7 @@ final class ChartViewModelTests: XCTestCase {
     ]
 
     // Act
-    viewModel.geoGarageSessionService.handleLoginSuccess(context: .initialSetup, availableLayers: layers)
+    sessionService.handleLoginSuccess(context: .initialSetup, availableLayers: layers)
 
     // Assert
     XCTAssertEqual(viewModel.chartCatalogService.currentChartSource, .openSeaMap, "Initial login must preserve chart when active navigation (goTo) is in progress")
@@ -1236,7 +995,6 @@ final class ChartViewModelTests: XCTestCase {
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: MockGeoGarageAuthService(),
       anchorService: anchorService
     )
 
@@ -1265,7 +1023,6 @@ final class ChartViewModelTests: XCTestCase {
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: MockGeoGarageAuthService(),
       anchorService: anchorService
     )
     XCTAssertEqual(vmDefault.trackingMode, .free, "ChartViewModel must default to .free tracking mode on first launch")
@@ -1276,7 +1033,6 @@ final class ChartViewModelTests: XCTestCase {
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: MockGeoGarageAuthService(),
       anchorService: anchorService
     )
     XCTAssertEqual(vmCourseUp.trackingMode, .courseUp, "ChartViewModel must restore .courseUp tracking mode from preferences on init")
@@ -1287,7 +1043,6 @@ final class ChartViewModelTests: XCTestCase {
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: MockGeoGarageAuthService(),
       anchorService: anchorService
     )
     XCTAssertEqual(vmNorthUp.trackingMode, .northUp, "ChartViewModel must restore .northUp tracking mode from preferences on init")
@@ -1298,7 +1053,6 @@ final class ChartViewModelTests: XCTestCase {
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: MockGeoGarageAuthService(),
       anchorService: anchorService
     )
     XCTAssertEqual(vmFree.trackingMode, .free, "ChartViewModel must restore .free tracking mode from preferences on init")
@@ -1322,7 +1076,6 @@ final class ChartViewModelTests: XCTestCase {
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: MockGeoGarageAuthService(),
       anchorService: anchorService
     )
 
@@ -1365,7 +1118,6 @@ final class ChartViewModelTests: XCTestCase {
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: MockGeoGarageAuthService(),
       anchorService: anchorService
     )
 
@@ -1420,7 +1172,6 @@ final class ChartViewModelTests: XCTestCase {
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: MockGeoGarageAuthService(),
       anchorService: anchorService
     )
 
@@ -1479,7 +1230,6 @@ final class ChartViewModelTests: XCTestCase {
       messageService: messageService
     )
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let mockAuthService = MockGeoGarageAuthService()
     let waypointService = WaypointService(databaseManager: dbManager)
     let activeNavigationService = ActiveNavigationService(
       databaseManager: dbManager,
@@ -1490,7 +1240,6 @@ final class ChartViewModelTests: XCTestCase {
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: mockAuthService,
       anchorService: anchorService,
       trackService: trackService,
       trackRecordingService: trackRecordingService,
@@ -1558,7 +1307,6 @@ final class ChartViewModelTests: XCTestCase {
       messageService: messageService
     )
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let mockAuthService = MockGeoGarageAuthService()
     let waypointService = WaypointService(databaseManager: dbManager)
     let activeNavigationService = ActiveNavigationService(
       databaseManager: dbManager,
@@ -1569,7 +1317,6 @@ final class ChartViewModelTests: XCTestCase {
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: mockAuthService,
       anchorService: anchorService,
       trackService: trackService,
       trackRecordingService: trackRecordingService,
@@ -1646,13 +1393,11 @@ final class ChartViewModelTests: XCTestCase {
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
-    let mockAuthService = MockGeoGarageAuthService()
     let messageService = MessageService()
     let viewModel = ChartViewModel(
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: mockAuthService,
       anchorService: anchorService,
       waypointService: nil,
       messageService: messageService
@@ -1673,11 +1418,15 @@ final class ChartViewModelTests: XCTestCase {
   // MARK: - Test Factory Helpers
 
   @MainActor
-  private func makeSUT(
+  private func makeSUTWithSession(
     preferencesService: PreferencesServiceProtocol? = nil,
     authService: GeoGarageAuthServiceProtocol? = nil,
-    messageService: MessageService? = nil
-  ) -> ChartViewModel {
+    messageService: MessageService? = nil,
+    keychainManager: (any KeychainManaging)? = nil,
+    waypointService: WaypointService? = nil,
+    activeNavigationService: ActiveNavigationService? = nil,
+    configuration: AppConfiguration = AppConfiguration(geoGarageClientID: "test_client_id")
+  ) -> (viewModel: ChartViewModel, sessionService: GeoGarageSessionService) {
     let prefs: PreferencesServiceProtocol
     if let preferencesService {
       prefs = preferencesService
@@ -1692,15 +1441,31 @@ final class ChartViewModelTests: XCTestCase {
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: prefs, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
+    let catalogService = ChartCatalogService(preferencesService: prefs, configuration: configuration)
+    let sessionService = GeoGarageSessionService(
+      authService: auth,
+      chartCatalogService: catalogService,
+      messageService: messageService,
+      keychainManager: keychainManager ?? MockKeychainManager(),
+      configuration: configuration,
+      isNavigationOrRecordingActive: { [weak activeNavigationService] in
+        activeNavigationService?.goToWaypointID != nil
+      }
+    )
+    sessionService.start()
 
-    return ChartViewModel(
+    let viewModel = ChartViewModel(
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: prefs,
-      authService: auth,
       anchorService: anchorService,
-      messageService: messageService
+      waypointService: waypointService,
+      activeNavigationService: activeNavigationService,
+      chartCatalogService: catalogService,
+      messageService: messageService,
+      configuration: configuration
     )
+    return (viewModel, sessionService)
   }
 
   @MainActor
@@ -1713,10 +1478,11 @@ final class ChartViewModelTests: XCTestCase {
     preferencesService.savedChartSource = "remoteGeoGarage"
     preferencesService.savedGeoGarageLayerID = "shom"
 
-    let viewModel = makeSUT(
+    let (viewModel, sessionService) = makeSUTWithSession(
       preferencesService: preferencesService,
       authService: mockAuthService
     )
+    _ = sessionService
 
     XCTAssertEqual(viewModel.chartCatalogService.currentChartSource, .remoteGeoGarage(clientID: "test_client_id", layerID: "shom"), "Saved GeoGarage chart source must be restored so offline packages can be displayed even when unauthenticated")
   }
@@ -1728,8 +1494,6 @@ final class ChartViewModelTests: XCTestCase {
     preferencesService.savedChartSource = "remoteGeoGarage"
     preferencesService.savedGeoGarageLayerID = "shom"
 
-    let mockAuthService = MockGeoGarageAuthService()
-    mockAuthService.isGeoGarageConfigured = false
     let positioningService = MockPositioningService()
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
@@ -1747,7 +1511,6 @@ final class ChartViewModelTests: XCTestCase {
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
-      authService: mockAuthService,
       anchorService: anchorService,
       configuration: AppConfiguration(geoGarageClientID: nil)
     )
@@ -1763,10 +1526,11 @@ final class ChartViewModelTests: XCTestCase {
     let mockAuthService = MockGeoGarageAuthService()
     mockAuthService.isGeoGarageAuthenticated = true
 
-    let viewModel = makeSUT(
+    let (viewModel, sessionService) = makeSUTWithSession(
       preferencesService: preferencesService,
       authService: mockAuthService
     )
+    _ = sessionService
 
     viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "shom"))
     XCTAssertEqual(viewModel.chartCatalogService.currentChartSource, .remoteGeoGarage(clientID: "test_client", layerID: "shom"))
@@ -1782,52 +1546,52 @@ final class ChartViewModelTests: XCTestCase {
   func testIsOfflineAreaEnabled_whenAuthenticatedAndGeoGarageActive_returnsTrue() {
     let mockAuthService = MockGeoGarageAuthService()
     mockAuthService.isGeoGarageAuthenticated = true
-    let viewModel = makeSUT(authService: mockAuthService)
+    let (viewModel, sessionService) = makeSUTWithSession(authService: mockAuthService)
 
     viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "shom"))
 
-    XCTAssertTrue(viewModel.geoGarageSessionService.isOfflineAreaEnabled)
-    XCTAssertFalse(viewModel.geoGarageSessionService.showOfflineAreaWarning)
-    XCTAssertNil(viewModel.geoGarageSessionService.offlineAreaWarningReason)
+    XCTAssertTrue(sessionService.isOfflineAreaEnabled)
+    XCTAssertFalse(sessionService.showOfflineAreaWarning)
+    XCTAssertNil(sessionService.offlineAreaWarningReason)
   }
 
   @MainActor
   func testIsOfflineAreaEnabled_whenUnauthenticatedAndGeoGarageActive_returnsFalse() {
     let mockAuthService = MockGeoGarageAuthService()
     mockAuthService.isGeoGarageAuthenticated = false
-    let viewModel = makeSUT(authService: mockAuthService)
+    let (viewModel, sessionService) = makeSUTWithSession(authService: mockAuthService)
 
     viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "shom"))
 
-    XCTAssertFalse(viewModel.geoGarageSessionService.isOfflineAreaEnabled, "Offline area must be disabled when unauthenticated even if GeoGarage chart is active")
-    XCTAssertTrue(viewModel.geoGarageSessionService.showOfflineAreaWarning)
-    XCTAssertEqual(viewModel.geoGarageSessionService.offlineAreaWarningReason, .unauthenticated)
+    XCTAssertFalse(sessionService.isOfflineAreaEnabled, "Offline area must be disabled when unauthenticated even if GeoGarage chart is active")
+    XCTAssertTrue(sessionService.showOfflineAreaWarning)
+    XCTAssertEqual(sessionService.offlineAreaWarningReason, .unauthenticated)
   }
 
   @MainActor
   func testIsOfflineAreaEnabled_whenAuthenticatedAndNonGeoGarageActive_returnsFalse() {
     let mockAuthService = MockGeoGarageAuthService()
     mockAuthService.isGeoGarageAuthenticated = true
-    let viewModel = makeSUT(authService: mockAuthService)
+    let (viewModel, sessionService) = makeSUTWithSession(authService: mockAuthService)
 
     viewModel.switchChartSource(to: .openSeaMap)
 
-    XCTAssertFalse(viewModel.geoGarageSessionService.isOfflineAreaEnabled)
-    XCTAssertTrue(viewModel.geoGarageSessionService.showOfflineAreaWarning)
-    XCTAssertEqual(viewModel.geoGarageSessionService.offlineAreaWarningReason, .nonGeoGarageChartActive)
+    XCTAssertFalse(sessionService.isOfflineAreaEnabled)
+    XCTAssertTrue(sessionService.showOfflineAreaWarning)
+    XCTAssertEqual(sessionService.offlineAreaWarningReason, .nonGeoGarageChartActive)
   }
 
   @MainActor
   func testIsOfflineAreaEnabled_whenUnauthenticatedAndNonGeoGarageActive_returnsFalseWithUnauthenticatedReason() {
     let mockAuthService = MockGeoGarageAuthService()
     mockAuthService.isGeoGarageAuthenticated = false
-    let viewModel = makeSUT(authService: mockAuthService)
+    let (viewModel, sessionService) = makeSUTWithSession(authService: mockAuthService)
 
     viewModel.switchChartSource(to: .openSeaMap)
 
-    XCTAssertFalse(viewModel.geoGarageSessionService.isOfflineAreaEnabled)
-    XCTAssertTrue(viewModel.geoGarageSessionService.showOfflineAreaWarning)
-    XCTAssertEqual(viewModel.geoGarageSessionService.offlineAreaWarningReason, .unauthenticated, "Unauthenticated reason has precedence over chart source reason")
+    XCTAssertFalse(sessionService.isOfflineAreaEnabled)
+    XCTAssertTrue(sessionService.showOfflineAreaWarning)
+    XCTAssertEqual(sessionService.offlineAreaWarningReason, .unauthenticated, "Unauthenticated reason has precedence over chart source reason")
   }
 
   // MARK: - Unauthenticated GeoGarage Chart Warning Tests
@@ -1837,7 +1601,8 @@ final class ChartViewModelTests: XCTestCase {
     let mockAuthService = MockGeoGarageAuthService()
     mockAuthService.isGeoGarageAuthenticated = false
     let messageService = MessageService()
-    let viewModel = makeSUT(authService: mockAuthService, messageService: messageService)
+    let (viewModel, sessionService) = makeSUTWithSession(authService: mockAuthService, messageService: messageService)
+    _ = sessionService
 
     viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "shom"))
     try await waitFor { messageService.messages.count == 1 }
@@ -1856,7 +1621,8 @@ final class ChartViewModelTests: XCTestCase {
     let mockAuthService = MockGeoGarageAuthService()
     mockAuthService.isGeoGarageAuthenticated = true
     let messageService = MessageService()
-    let viewModel = makeSUT(authService: mockAuthService, messageService: messageService)
+    let (viewModel, sessionService) = makeSUTWithSession(authService: mockAuthService, messageService: messageService)
+    _ = sessionService
 
     viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "shom"))
     try await Task.sleep(for: .milliseconds(30))
@@ -1869,7 +1635,8 @@ final class ChartViewModelTests: XCTestCase {
     let mockAuthService = MockGeoGarageAuthService()
     mockAuthService.isGeoGarageAuthenticated = false
     let messageService = MessageService()
-    let viewModel = makeSUT(authService: mockAuthService, messageService: messageService)
+    let (viewModel, sessionService) = makeSUTWithSession(authService: mockAuthService, messageService: messageService)
+    _ = sessionService
 
     viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "shom"))
     try await waitFor { messageService.messages.count == 1 }
@@ -1885,7 +1652,8 @@ final class ChartViewModelTests: XCTestCase {
     let mockAuthService = MockGeoGarageAuthService()
     mockAuthService.isGeoGarageAuthenticated = true
     let messageService = MessageService()
-    let viewModel = makeSUT(authService: mockAuthService, messageService: messageService)
+    let (viewModel, sessionService) = makeSUTWithSession(authService: mockAuthService, messageService: messageService)
+    _ = sessionService
 
     viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "shom"))
     XCTAssertTrue(messageService.messages.isEmpty)
@@ -1903,7 +1671,8 @@ final class ChartViewModelTests: XCTestCase {
     let mockAuthService = MockGeoGarageAuthService()
     mockAuthService.isGeoGarageAuthenticated = false
     let messageService = MessageService()
-    let viewModel = makeSUT(authService: mockAuthService, messageService: messageService)
+    let (viewModel, sessionService) = makeSUTWithSession(authService: mockAuthService, messageService: messageService)
+    _ = sessionService
 
     viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "shom"))
     try await waitFor { messageService.messages.count == 1 }
@@ -1921,14 +1690,14 @@ final class ChartViewModelTests: XCTestCase {
     let mockAuthService = MockGeoGarageAuthService()
     mockAuthService.isGeoGarageAuthenticated = false
     let messageService = MessageService()
-    let viewModel = makeSUT(authService: mockAuthService, messageService: messageService)
+    let (viewModel, sessionService) = makeSUTWithSession(authService: mockAuthService, messageService: messageService)
 
     viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "shom"))
     try await waitFor { messageService.messages.count == 1 }
     XCTAssertEqual(messageService.messages.count, 1)
 
     // Call again to simulate redundant observation or layout trigger
-    viewModel.geoGarageSessionService.updateUnauthenticatedGeoGarageWarning()
+    sessionService.updateUnauthenticatedGeoGarageWarning()
     XCTAssertEqual(messageService.messages.count, 1, "Must not duplicate or re-insert message when already present")
   }
 
@@ -1954,7 +1723,6 @@ final class ChartViewModelTests: XCTestCase {
     try await waitFor { instrumentDampingService.state != nil }
 
     let prefs = MockPreferencesService()
-    let auth = MockGeoGarageAuthService()
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: prefs, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
@@ -1963,7 +1731,6 @@ final class ChartViewModelTests: XCTestCase {
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: prefs,
-      authService: auth,
       anchorService: anchorService
     )
 

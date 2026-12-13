@@ -209,10 +209,15 @@ struct MapLibreView: UIViewRepresentable {
       )
 
       if dirty.contains(.offlineMask) {
-        offlineSelectionViewModel.updateOfflineRegionScreenPositions(
-          projection: { uiView.convert($0, toPointTo: uiView) },
-          bounds: uiView.bounds
-        )
+        // Defer projection to next MainActor turn to avoid mutating `@Observable` state during `updateUIView`.
+        let offlineVM = offlineSelectionViewModel
+        Task { @MainActor [weak uiView, weak offlineVM] in
+          guard let uiView, let offlineVM else { return }
+          offlineVM.updateOfflineRegionScreenPositions(
+            projection: { uiView.convert($0, toPointTo: uiView) },
+            bounds: uiView.bounds
+          )
+        }
       }
 
       if hadPreviousSnapshot && dirty.contains(.baseChart) && snapshot.chartSource != nil {

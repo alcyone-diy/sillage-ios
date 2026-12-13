@@ -40,9 +40,27 @@ final class ChartViewModel {
   /// so framed content stays clear of the HUD whatever its height (1 or 2 rows). `nil` until measured.
   var hudBottomEdge: CGFloat?
 
-  /// Mirrors `anchorService.setupPreview` inside `@Observable` tracking so SwiftUI views
-  /// reading `interactionState` invalidate when the preview changes, without tracking 1 Hz GPS fixes.
-  private var observedAnchorSetupPreview: AnchorSetupPreview?
+  /// Interaction-only projection of `AnchorSetupPreview` so radius tweaks never invalidate views
+  /// reading `interactionState` (`MainView`), while mode transitions still trigger immediate updates.
+  private enum AnchorInteractionPhase: Equatable {
+    case none
+    case adjusting
+    case preparingDrop
+
+    init(preview: AnchorSetupPreview?) {
+      if preview?.isAdjustingAnchor == true {
+        self = .adjusting
+      } else if preview?.isPreparingDropAnchor == true {
+        self = .preparingDrop
+      } else {
+        self = .none
+      }
+    }
+  }
+
+  /// Mirrors only the interaction phase of `anchorService.setupPreview` inside `@Observable` tracking so SwiftUI views
+  /// reading `interactionState` invalidate on mode transitions without tracking radius changes or 1 Hz GPS fixes.
+  private var observedAnchorInteractionPhase: AnchorInteractionPhase = .none
 
   /// Active chart interaction mode derived from chart-owned sessions and anchor setup preview
   /// (excluding offline selection, which is supplied by callers that observe `OfflineSelectionViewModel`).
@@ -53,7 +71,7 @@ final class ChartViewModel {
   /// Resolves the complete chart interaction mode, folding in `OfflineSelectionViewModel.isSelectionModeActive`
   /// without SwiftUI `.onAppear` / `.onDisappear` side-effects or ViewModel-to-ViewModel coupling.
   func interactionState(isOfflineSelectionActive: Bool) -> ChartInteractionState {
-    _ = observedAnchorSetupPreview
+    _ = observedAnchorInteractionPhase
     let preview = anchorService.setupPreview
     return ChartInteractionState.resolve(
       isAdjustingAnchor: preview?.isAdjustingAnchor == true,
@@ -128,7 +146,6 @@ final class ChartViewModel {
   // MARK: - Services & Tasks
 
   let chartCatalogService: ChartCatalogService
-  let geoGarageSessionService: GeoGarageSessionService
   private let instrumentDampingService: InstrumentDampingService<ContinuousClock>
   private let preferencesService: PreferencesServiceProtocol
   private let waypointService: WaypointService
@@ -300,7 +317,6 @@ final class ChartViewModel {
     instrumentDampingService: InstrumentDampingService<ContinuousClock>,
     preferencesService: PreferencesServiceProtocol,
     chartCatalogService: ChartCatalogService,
-    geoGarageSessionService: GeoGarageSessionService,
     anchorService: AnchorService,
     trackService: TrackService,
     trackRecordingService: TrackRecordingService,
@@ -311,7 +327,6 @@ final class ChartViewModel {
     self.instrumentDampingService = instrumentDampingService
     self.preferencesService = preferencesService
     self.chartCatalogService = chartCatalogService
-    self.geoGarageSessionService = geoGarageSessionService
     self.anchorService = anchorService
     self.waypointService = waypointService
     self.activeNavigationService = activeNavigationService
@@ -640,8 +655,9 @@ final class ChartViewModel {
   
   private func handleAnchorStateChange(vesselCoord: CLLocationCoordinate2D? = nil) {
     let setupPreview = anchorService.setupPreview
-    if observedAnchorSetupPreview != setupPreview {
-      observedAnchorSetupPreview = setupPreview
+    let interactionPhase = AnchorInteractionPhase(preview: setupPreview)
+    if observedAnchorInteractionPhase != interactionPhase {
+      observedAnchorInteractionPhase = interactionPhase
     }
 
     let status = anchorService.status

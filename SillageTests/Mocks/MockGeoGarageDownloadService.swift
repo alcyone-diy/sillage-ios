@@ -87,6 +87,7 @@ final class MockGeoGarageDownloadService: GeoGarageDownloadServiceProtocol {
   var failDownloadCalled = false
   var deletedDownloads: [OfflineChartDownload] = []
 
+  var lastLayerID: String? = nil
   var lastCustomName: String? = nil
   var lastReplacesChartID: UUID? = nil
   var lastZoomMax: Int? = nil
@@ -104,6 +105,7 @@ final class MockGeoGarageDownloadService: GeoGarageDownloadServiceProtocol {
   ) {
     let appliedZoomMax = zoomMax ?? AppConstants.Cartography.Zoom.defaultOfflineZoomMax
     startDownloadCalled = true
+    lastLayerID = layerID
     lastZoomMax = appliedZoomMax
     lastCustomName = customName
     lastReplacesChartID = replacesChartID

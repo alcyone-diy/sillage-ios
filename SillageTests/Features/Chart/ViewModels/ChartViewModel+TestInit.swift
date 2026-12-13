@@ -12,14 +12,13 @@ import Foundation
 @testable import Sillage
 
 extension ChartViewModel {
-  /// Test-only convenience initializer creating in-memory tracking, catalog, and GeoGarage session dependencies.
+  /// Test-only convenience initializer creating in-memory tracking and catalog dependencies.
   /// Calls `start()` by default, like the app bootstrap does.
   @MainActor
   convenience init(
     positioningService: PositioningService,
     instrumentDampingService: InstrumentDampingService<ContinuousClock>,
     preferencesService: PreferencesServiceProtocol,
-    authService: GeoGarageAuthServiceProtocol = MockGeoGarageAuthService(),
     anchorService: AnchorService,
     databaseManager: DatabaseManager? = nil,
     trackService: TrackService? = nil,
@@ -28,9 +27,7 @@ extension ChartViewModel {
     activeNavigationService: ActiveNavigationService? = nil,
     activeRouteService: ActiveRouteService? = nil,
     chartCatalogService: ChartCatalogService? = nil,
-    geoGarageSessionService: GeoGarageSessionService? = nil,
     messageService: MessageService? = nil,
-    keychainManager: (any KeychainManaging)? = nil,
     configuration: AppConfiguration = AppConfiguration(geoGarageClientID: "test_client_id"),
     autoStart: Bool = true
   ) {
@@ -45,7 +42,6 @@ extension ChartViewModel {
       preferencesService: preferencesService,
       messageService: resolvedMessageService
     )
-    let resolvedKeychain = keychainManager ?? MockKeychainManager()
     let resolvedWaypointService = waypointService ?? WaypointService(databaseManager: db)
     let resolvedActiveNavigationService = activeNavigationService ?? ActiveNavigationService(
       databaseManager: db,
@@ -61,25 +57,10 @@ extension ChartViewModel {
       preferencesService: preferencesService,
       configuration: configuration
     )
-    let resolvedSessionService = geoGarageSessionService ?? {
-      let session = GeoGarageSessionService(
-        authService: authService,
-        chartCatalogService: resolvedCatalogService,
-        messageService: messageService,
-        keychainManager: resolvedKeychain,
-        configuration: configuration,
-        isNavigationOrRecordingActive: { [weak resolvedTrackRecordingService, weak resolvedActiveNavigationService] in
-          (resolvedTrackRecordingService?.state ?? .idle) != .idle || resolvedActiveNavigationService?.goToWaypointID != nil
-        }
-      )
-      session.start()
-      return session
-    }()
     self.init(
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       chartCatalogService: resolvedCatalogService,
-      geoGarageSessionService: resolvedSessionService,
       anchorService: anchorService,
       trackService: resolvedTrackService,
       trackRecordingService: resolvedTrackRecordingService,

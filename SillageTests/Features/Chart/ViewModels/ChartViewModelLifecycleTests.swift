@@ -263,6 +263,17 @@ final class ChartViewModelLifecycleTests: XCTestCase {
     XCTAssertNil(fixture.chartVM.anchorVisualState)
 
     // 1. Publishing a setup preview renders the setup anchor visual at vessel coordinate with preview radius
+    // without invalidating `interactionState` when only the radius changes.
+    @MainActor final class ObservationFlag { var triggered = false }
+    let radiusOnlyFlag = ObservationFlag()
+    withObservationTracking {
+      _ = fixture.chartVM.interactionState
+    } onChange: {
+      Task { @MainActor in
+        radiusOnlyFlag.triggered = true
+      }
+    }
+
     let initialRadius = Measurement<UnitLength>(value: 40, unit: .meters)
     fixture.anchorService.setSetupPreview(
       AnchorSetupPreview(
@@ -276,9 +287,9 @@ final class ChartViewModelLifecycleTests: XCTestCase {
     XCTAssertEqual(fixture.chartVM.anchorVisualState?.pointCoordinate.latitude, vesselCoord.latitude)
     XCTAssertEqual(fixture.chartVM.interactionState, .browsing)
     XCTAssertFalse(fixture.chartVM.interactionState.isActionConfirmationCardActive)
+    XCTAssertFalse(radiusOnlyFlag.triggered, "Radius-only preview changes must not invalidate interactionState observers")
 
     // 2. Updating radius & enabling drop preparation updates visual state AND invalidates @Observable tracking
-    @MainActor final class ObservationFlag { var triggered = false }
     let activateFlag = ObservationFlag()
     withObservationTracking {
       _ = fixture.chartVM.interactionState
