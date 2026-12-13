@@ -260,13 +260,7 @@ struct MapCalloutView: View {
       // 2. Secondary Actions Row (Horizontal side-by-side)
       HStack(spacing: MarineTheme.Spacing.small) {
         Button {
-          Task { @MainActor [weak panelManager = panelManager, weak calloutViewModel = calloutViewModel] in
-            guard let panelManager, let calloutViewModel else { return }
-            Logger.navigation.info("Opening waypoint detail for ID: \(waypointID, privacy: .public)")
-            panelManager.commandPath = [.waypoints, .waypointDetail(waypointID)]
-            panelManager.openPanel(.command)
-            calloutViewModel.dismiss()
-          }
+          openWaypointDetail(waypointID: waypointID)
         } label: {
           Label("Show Details", marineIcon: .details)
             .padding(.horizontal, MarineTheme.Spacing.small)
@@ -382,13 +376,21 @@ struct MapCalloutView: View {
     }
   }
 
+  private func openWaypointDetail(waypointID: String) {
+    Logger.navigation.info("Opening waypoint detail for ID: \(waypointID, privacy: .public)")
+    panelManager.commandPath = [.waypoints, .waypointDetail(waypointID)]
+    panelManager.openPanel(.command)
+    calloutViewModel.dismiss()
+  }
+
   private func createWaypointDraft() {
     let waypointService = self.waypointService
     let appViewModel = self.appViewModel
     let calloutViewModel = self.calloutViewModel
     Task { @MainActor [weak waypointService, weak appViewModel, weak calloutViewModel] in
       guard let waypointService, let appViewModel, let calloutViewModel,
-            let draftCoord = await calloutViewModel.makeWaypointDraft(using: waypointService) else { return }
+            let draftCoord = await calloutViewModel.makeWaypointDraft(using: waypointService),
+            calloutViewModel.isCalloutVisible else { return }
       appViewModel.prepareWaypointDraftViewModel(for: draftCoord, waypointService: waypointService)
       calloutViewModel.dismiss()
       appViewModel.waypointDraft = draftCoord
