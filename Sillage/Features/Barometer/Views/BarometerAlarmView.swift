@@ -30,7 +30,9 @@ public struct BarometerAlarmView: View {
             VStack(alignment: .leading) {
               if let pressure = viewModel.formattedPressure {
                 Text(pressure)
-                  .marineFont(.instrumentData)
+                  .marineFont(.title3)
+                  .fontWeight(.semibold)
+                  .monospacedDigit()
                   .foregroundColor(alarmColor)
               } else {
                 Text("Acquiring...")

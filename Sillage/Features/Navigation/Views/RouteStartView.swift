@@ -84,7 +84,9 @@ struct RouteStartView: View {
           } label: {
             HStack(spacing: MarineTheme.Spacing.medium) {
               Text("\(index + 1)")
-                .marineFont(.instrumentData)
+                .marineFont(.title3)
+                .fontWeight(.semibold)
+                .monospacedDigit()
                 .foregroundStyle(.secondary)
               Text(point.displayName(ordinal: index + 1))
                 .marineFont(.body)

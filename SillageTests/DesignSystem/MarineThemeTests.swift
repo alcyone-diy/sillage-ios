@@ -21,77 +21,77 @@ final class MarineThemeTests: XCTestCase {
 
       switch style {
       case .instrumentData:
-        XCTAssertEqual(settings.size, .title3)
-        XCTAssertEqual(settings.weight, .semibold)
+        XCTAssertEqual(settings, .init(size: .textStyle(.title3), weight: .semibold, usesMonospacedDigits: true, locksDynamicType: true))
       case .instrumentLabel:
-        XCTAssertEqual(settings.size, .caption2)
-        XCTAssertEqual(settings.weight, .bold)
+        XCTAssertEqual(settings, .init(size: .textStyle(.caption2), weight: .bold, locksDynamicType: true))
       case .hudValue:
-        XCTAssertEqual(settings.size, .title)
-        XCTAssertEqual(settings.weight, .semibold)
+        XCTAssertEqual(settings, .init(size: .textStyle(.title), weight: .semibold, usesMonospacedDigits: true, locksDynamicType: true))
       case .hudUnit:
-        XCTAssertEqual(settings.size, .subheadline)
-        XCTAssertEqual(settings.weight, .semibold)
+        XCTAssertEqual(settings, .init(size: .textStyle(.subheadline), weight: .semibold, usesMonospacedDigits: true, locksDynamicType: true))
       case .spotlightValue:
-        XCTAssertEqual(settings.size, .largeTitle)
-        XCTAssertEqual(settings.weight, .bold)
+        XCTAssertEqual(
+          settings,
+          .init(size: .fixedPoints(MarineTheme.Metrics.spotlightValueFontSize), weight: .bold, usesMonospacedDigits: true, locksDynamicType: true)
+        )
       case .spotlightUnit:
-        XCTAssertEqual(settings.size, .title)
-        XCTAssertEqual(settings.weight, .semibold)
+        XCTAssertEqual(settings, .init(size: .textStyle(.title), weight: .semibold, usesMonospacedDigits: true, locksDynamicType: true))
       case .spotlightLabel:
-        XCTAssertEqual(settings.size, .title3)
-        XCTAssertEqual(settings.weight, .bold)
+        XCTAssertEqual(settings, .init(size: .textStyle(.title3), weight: .bold, locksDynamicType: true))
       case .largeTitle:
-        XCTAssertEqual(settings.size, .largeTitle)
-        XCTAssertNil(settings.weight)
+        XCTAssertEqual(settings, .init(size: .textStyle(.largeTitle)))
       case .title:
-        XCTAssertEqual(settings.size, .title)
-        XCTAssertNil(settings.weight)
+        XCTAssertEqual(settings, .init(size: .textStyle(.title)))
       case .title2:
-        XCTAssertEqual(settings.size, .title2)
-        XCTAssertNil(settings.weight)
+        XCTAssertEqual(settings, .init(size: .textStyle(.title2)))
       case .title3:
-        XCTAssertEqual(settings.size, .title3)
-        XCTAssertNil(settings.weight)
+        XCTAssertEqual(settings, .init(size: .textStyle(.title3)))
       case .headline:
-        XCTAssertEqual(settings.size, .headline)
-        XCTAssertNil(settings.weight)
+        XCTAssertEqual(settings, .init(size: .textStyle(.headline)))
       case .body:
-        XCTAssertEqual(settings.size, .body)
-        XCTAssertNil(settings.weight)
+        XCTAssertEqual(settings, .init(size: .textStyle(.body)))
       case .callout:
-        XCTAssertEqual(settings.size, .callout)
-        XCTAssertNil(settings.weight)
+        XCTAssertEqual(settings, .init(size: .textStyle(.callout)))
       case .subheadline:
-        XCTAssertEqual(settings.size, .subheadline)
-        XCTAssertNil(settings.weight)
+        XCTAssertEqual(settings, .init(size: .textStyle(.subheadline)))
       case .footnote:
-        XCTAssertEqual(settings.size, .footnote)
-        XCTAssertNil(settings.weight)
+        XCTAssertEqual(settings, .init(size: .textStyle(.footnote)))
       case .caption:
-        XCTAssertEqual(settings.size, .caption)
-        XCTAssertNil(settings.weight)
+        XCTAssertEqual(settings, .init(size: .textStyle(.caption)))
       case .caption2:
-        XCTAssertEqual(settings.size, .caption2)
-        XCTAssertNil(settings.weight)
+        XCTAssertEqual(settings, .init(size: .textStyle(.caption2)))
       }
     }
   }
 
   func testFontSettings_HeadlineUsesNativeSemanticStyle() {
     let settings = MarineTheme.fontSettings(for: .headline)
-    XCTAssertEqual(settings.size, .headline)
+    XCTAssertEqual(settings.size, .textStyle(.headline))
     XCTAssertNil(settings.weight)
+    XCTAssertFalse(settings.usesMonospacedDigits)
+    XCTAssertFalse(settings.locksDynamicType)
   }
 
   func testFontSettings_InstrumentStylesPreserveExplicitWeights() {
     let dataSettings = MarineTheme.fontSettings(for: .instrumentData)
-    XCTAssertEqual(dataSettings.size, .title3)
+    XCTAssertEqual(dataSettings.size, .textStyle(.title3))
     XCTAssertEqual(dataSettings.weight, .semibold)
+    XCTAssertTrue(dataSettings.usesMonospacedDigits)
+    XCTAssertTrue(dataSettings.locksDynamicType)
 
     let labelSettings = MarineTheme.fontSettings(for: .instrumentLabel)
-    XCTAssertEqual(labelSettings.size, .caption2)
+    XCTAssertEqual(labelSettings.size, .textStyle(.caption2))
     XCTAssertEqual(labelSettings.weight, .bold)
+    XCTAssertFalse(labelSettings.usesMonospacedDigits)
+    XCTAssertTrue(labelSettings.locksDynamicType)
+  }
+
+  func testMarineFont_PreservesChainedFontWeightOnStandardStyles() throws {
+    let regularRenderer = ImageRenderer(content: Text(verbatim: "1013 hPa").marineFont(.title3))
+    let semiboldRenderer = ImageRenderer(content: Text(verbatim: "1013 hPa").marineFont(.title3).fontWeight(.semibold))
+
+    let regularPNG = try XCTUnwrap(regularRenderer.uiImage?.pngData())
+    let semiboldPNG = try XCTUnwrap(semiboldRenderer.uiImage?.pngData())
+    XCTAssertNotEqual(regularPNG, semiboldPNG)
   }
 
   func testGloveMode_IncreasesTouchTargetOnly() {

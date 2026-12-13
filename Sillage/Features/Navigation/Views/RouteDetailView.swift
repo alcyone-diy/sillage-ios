@@ -177,7 +177,9 @@ struct RouteDetailView: View {
       ForEach(Array(route.points.enumerated()), id: \.element.id) { index, point in
         HStack(spacing: MarineTheme.Spacing.medium) {
           Text("\(index + 1)")
-            .marineFont(.instrumentData)
+            .marineFont(.title3)
+            .fontWeight(.semibold)
+            .monospacedDigit()
             .foregroundStyle(.secondary)
 
           VStack(alignment: .leading, spacing: MarineTheme.Spacing.tiny) {
@@ -238,11 +240,15 @@ struct RouteDetailView: View {
           Spacer()
 
           Text(leg.bearing?.marineBearingFormatted ?? "---")
-            .marineFont(.instrumentData)
+            .marineFont(.title3)
+            .fontWeight(.semibold)
+            .monospacedDigit()
             .foregroundStyle(.secondary)
 
           Text(leg.distance?.marineNauticalMilesFormatted(locale: locale) ?? "---")
-            .marineFont(.instrumentData)
+            .marineFont(.title3)
+            .fontWeight(.semibold)
+            .monospacedDigit()
         }
         .marineListCell()
         .swipeActions(edge: .leading) {

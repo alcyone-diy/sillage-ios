@@ -37,9 +37,10 @@ enum MarineTextStyle: CaseIterable {
   case caption
   case caption2
 
-  // MARK: - Marine Domain Specific Styles (HUD)
-  // These styles are STRICTLY LOCKED and immune to Dynamic Type scaling
-  // to ensure the structural integrity of the navigation grid (Head-Up Display).
+  // MARK: - Marine Domain Specific Styles (HUD & Compact Instruments)
+  // These styles are locked to `.dynamicTypeSize(.large)` so fixed-width HUD cells,
+  // cockpit spotlight, and compact multi-column instrument overlays never overflow.
+  // Standard screens (`List`/`Form` rows, sheets) must use semantic styles above with `.monospacedDigit()`.
 
   /// Used for dynamic sensor values (e.g., "12.4 kts", "345°").
   /// Automatically implements `.monospacedDigit()` to prevent horizontal visual jitter.

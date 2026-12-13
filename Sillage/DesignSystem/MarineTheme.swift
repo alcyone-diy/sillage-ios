@@ -315,29 +315,96 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     hasher.combine(isGloveMode)
   }
 
-  /// Resolves the semantic `Font.TextStyle` and optional explicit weight for a `MarineTextStyle`.
+  /// Sizing strategy for a `MarineTextStyle`: either a Dynamic Type semantic text style or fixed points.
+  enum FontSize: Equatable, Sendable {
+    case textStyle(Font.TextStyle)
+    case fixedPoints(CGFloat)
+  }
+
+  struct FontSettings: Equatable, Sendable {
+    let size: FontSize
+    let weight: Font.Weight?
+    let usesMonospacedDigits: Bool
+    let locksDynamicType: Bool
+
+    init(
+      size: FontSize,
+      weight: Font.Weight? = nil,
+      usesMonospacedDigits: Bool = false,
+      locksDynamicType: Bool = false
+    ) {
+      self.size = size
+      self.weight = weight
+      self.usesMonospacedDigits = usesMonospacedDigits
+      self.locksDynamicType = locksDynamicType
+    }
+  }
+
+  /// Resolves semantic typography settings for a `MarineTextStyle`.
   /// Declared `static` so typography is guaranteed at compile time to remain invariant to `isGloveMode`;
-  /// readability scaling is delegated exclusively to iOS Dynamic Type.
-  static func fontSettings(for style: MarineTextStyle) -> (size: Font.TextStyle, weight: Font.Weight?) {
+  /// standard styles scale with iOS Dynamic Type while compact instrument, HUD, and spotlight styles lock `.large`.
+  static func fontSettings(for style: MarineTextStyle) -> FontSettings {
     switch style {
-    case .largeTitle: return (.largeTitle, nil)
-    case .title: return (.title, nil)
-    case .title2: return (.title2, nil)
-    case .title3: return (.title3, nil)
-    case .headline: return (.headline, nil)
-    case .body: return (.body, nil)
-    case .callout: return (.callout, nil)
-    case .subheadline: return (.subheadline, nil)
-    case .footnote: return (.footnote, nil)
-    case .caption: return (.caption, nil)
-    case .caption2: return (.caption2, nil)
-    case .instrumentData: return (.title3, .semibold)
-    case .instrumentLabel: return (.caption2, .bold)
-    case .hudValue: return (.title, .semibold)
-    case .hudUnit: return (.subheadline, .semibold)
-    case .spotlightValue: return (.largeTitle, .bold)
-    case .spotlightUnit: return (.title, .semibold)
-    case .spotlightLabel: return (.title3, .bold)
+    case .largeTitle: return FontSettings(size: .textStyle(.largeTitle))
+    case .title: return FontSettings(size: .textStyle(.title))
+    case .title2: return FontSettings(size: .textStyle(.title2))
+    case .title3: return FontSettings(size: .textStyle(.title3))
+    case .headline: return FontSettings(size: .textStyle(.headline))
+    case .body: return FontSettings(size: .textStyle(.body))
+    case .callout: return FontSettings(size: .textStyle(.callout))
+    case .subheadline: return FontSettings(size: .textStyle(.subheadline))
+    case .footnote: return FontSettings(size: .textStyle(.footnote))
+    case .caption: return FontSettings(size: .textStyle(.caption))
+    case .caption2: return FontSettings(size: .textStyle(.caption2))
+    case .instrumentData:
+      return FontSettings(
+        size: .textStyle(.title3),
+        weight: .semibold,
+        usesMonospacedDigits: true,
+        locksDynamicType: true
+      )
+    case .instrumentLabel:
+      return FontSettings(
+        size: .textStyle(.caption2),
+        weight: .bold,
+        locksDynamicType: true
+      )
+    case .hudValue:
+      return FontSettings(
+        size: .textStyle(.title),
+        weight: .semibold,
+        usesMonospacedDigits: true,
+        locksDynamicType: true
+      )
+    case .hudUnit:
+      // Tabular digits stay enabled on unit segments because waypoint progress renders `/total` (e.g., "2/12") as a unit segment.
+      return FontSettings(
+        size: .textStyle(.subheadline),
+        weight: .semibold,
+        usesMonospacedDigits: true,
+        locksDynamicType: true
+      )
+    case .spotlightValue:
+      return FontSettings(
+        size: .fixedPoints(Metrics.spotlightValueFontSize),
+        weight: .bold,
+        usesMonospacedDigits: true,
+        locksDynamicType: true
+      )
+    case .spotlightUnit:
+      // Same rationale as `.hudUnit`: spotlight also displays `/total` waypoint progress using the unit segment style.
+      return FontSettings(
+        size: .textStyle(.title),
+        weight: .semibold,
+        usesMonospacedDigits: true,
+        locksDynamicType: true
+      )
+    case .spotlightLabel:
+      return FontSettings(
+        size: .textStyle(.title3),
+        weight: .bold,
+        locksDynamicType: true
+      )
     }
   }
 

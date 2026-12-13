@@ -16,6 +16,7 @@ import UIKit
 public struct BarometricHistoryChartView: View {
   let viewModel: BarometerViewModel
   @Environment(\.marineTheme) private var marineTheme
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   
   /// Total duration visible on screen at any given time (24 hours in seconds)
   private let visibleDurationSeconds: TimeInterval = 24 * 3600
@@ -32,15 +33,14 @@ public struct BarometricHistoryChartView: View {
   /// Currently tapped / scrubbed date on the chart for point inspection
   @State private var selectedDate: Date?
   
-  /// Width of the chart plot area in points, dynamically updated on geometry change
-  @State private var chartWidth: CGFloat = 360.0
+  /// Width of the chart plot area in points (excluding Y-axis labels), dynamically updated via `ChartProxy.plotFrame`
+  @State private var plotWidth: CGFloat = 300.0
+
+  /// Live rendered width of the inspection callout badge so clamping matches actual Dynamic Type layout
+  @State private var measuredCalloutWidth: CGFloat?
   
   /// UI font matching the Day AxisValueLabel for exact typographical width measurement
   private let labelFont = UIFont.systemFont(ofSize: 11, weight: .bold)
-  
-  /// UI fonts matching selectionCalloutView for exact typographical measurement
-  private let calloutTitleFont = UIFont.systemFont(ofSize: 15, weight: .bold)
-  private let calloutSubtitleFont = UIFont.systemFont(ofSize: 12)
   
   public init(viewModel: BarometerViewModel) {
     self.viewModel = viewModel
@@ -72,12 +72,37 @@ public struct BarometricHistoryChartView: View {
           .foregroundColor(marineTheme.colors.textSecondary)
       }
     }
-    .onGeometryChange(for: CGFloat.self) { proxy in
-      proxy.size.width
-    } action: { newWidth in
-      if newWidth > 0 && newWidth != chartWidth {
-        chartWidth = newWidth
+    .chartBackground { proxy in
+      // Measure the *visible* 24h plot width, NOT `geometry[plotFrame].width`:
+      // on a `.chartScrollableAxes(.horizontal)` chart, `plotFrame.width` is the entire 7-day scrollable
+      // content width (~7x the viewport), which would under-clamp the callout by 7x.
+      GeometryReader { geometry in
+        let resolvedPlotWidth = Self.visiblePlotWidth(
+          proxy: proxy,
+          geometry: geometry,
+          domainEnd: viewModel.latestTimestamp,
+          visibleDuration: visibleDurationSeconds
+        )
+        Color.clear
+          .onAppear {
+            if resolvedPlotWidth > 0 && resolvedPlotWidth != plotWidth {
+              plotWidth = resolvedPlotWidth
+            }
+          }
+          .onChange(of: resolvedPlotWidth) { _, newWidth in
+            if newWidth > 0 && newWidth != plotWidth {
+              plotWidth = newWidth
+            }
+          }
       }
+    }
+    .onChange(of: selectedDate) { _, newDate in
+      if newDate == nil {
+        measuredCalloutWidth = nil
+      }
+    }
+    .onChange(of: dynamicTypeSize) { _, _ in
+      measuredCalloutWidth = nil
     }
     .onAppear {
       Task {
@@ -256,64 +281,147 @@ public struct BarometricHistoryChartView: View {
     return nil
   }
   
+  /// Maximum width allowed for the callout badge so it always fits inside the plot area with edge clearance.
+  private var maxCalloutWidth: CGFloat {
+    max(plotWidth - 8.0, 80.0)
+  }
+
   /// High-contrast MarineTheme callout badge displaying the exact pressure value and formatted timestamp.
   @ViewBuilder
   private func selectionCalloutView(for reading: BarometricReading) -> some View {
-    VStack(alignment: .center, spacing: 2) {
-      Text(String(format: "%.1f hPa", reading.pressure.converted(to: .hectopascals).value))
-        .marineFont(.subheadline)
-        .fontWeight(.bold)
-        .foregroundColor(marineTheme.colors.textPrimary)
-      Text(reading.timestamp.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
-        .marineFont(.caption)
-        .foregroundColor(marineTheme.colors.textSecondary)
+    BoundedIdealWidthLayout(maxWidth: maxCalloutWidth) {
+      VStack(alignment: .center, spacing: 2) {
+        Text(String(format: "%.1f hPa", reading.pressure.converted(to: .hectopascals).value))
+          .marineFont(.subheadline)
+          .fontWeight(.bold)
+          .monospacedDigit()
+          .lineLimit(1)
+          .minimumScaleFactor(0.6)
+          .foregroundColor(marineTheme.colors.textPrimary)
+        Text(reading.timestamp.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
+          .marineFont(.caption)
+          .lineLimit(1)
+          .minimumScaleFactor(0.6)
+          .foregroundColor(marineTheme.colors.textSecondary)
+      }
+      .padding(.horizontal, 8)
+      .padding(.vertical, 4)
+      .background(
+        RoundedRectangle(cornerRadius: 6)
+          .fill(marineTheme.colors.panelBackground)
+          .overlay(
+            RoundedRectangle(cornerRadius: 6)
+              .stroke(marineTheme.colors.border, lineWidth: 1)
+          )
+          .shadow(color: marineTheme.colors.shadow, radius: 3, x: 0, y: 2)
+      )
     }
-    .fixedSize()
-    .padding(.horizontal, 8)
-    .padding(.vertical, 4)
-    .background(
-      RoundedRectangle(cornerRadius: 6)
-        .fill(marineTheme.colors.panelBackground)
-        .overlay(
-          RoundedRectangle(cornerRadius: 6)
-            .stroke(marineTheme.colors.border, lineWidth: 1)
-        )
-        .shadow(color: marineTheme.colors.shadow, radius: 3, x: 0, y: 2)
-    )
+    .onGeometryChange(for: CGFloat.self) { proxy in
+      proxy.size.width
+    } action: { newWidth in
+      if newWidth > 0 && newWidth != measuredCalloutWidth {
+        measuredCalloutWidth = newWidth
+      }
+    }
     .onTapGesture {
       selectedDate = nil
     }
   }
   
-  /// Computes the exact time duration corresponding to the half-width of the callout badge.
-  ///
-  /// 1. Measures the exact typographical pixel width of both title ("1013.2 hPa") and subtitle ("Wed. 14:30")
-  /// 2. Adds inner container padding (16pt total) and outer screen boundary clearance (4pt)
-  /// 3. Converts the resulting point half-width into a TimeInterval proportion of the active 24-hour viewport
-  private func calloutHalfWidthDuration(for reading: BarometricReading) -> TimeInterval {
+  /// Proposes a fixed ceiling width (`maxWidth`) regardless of narrow Chart annotation proposals,
+  /// returning the child's natural width when smaller and capping it at `maxWidth` under large Dynamic Type.
+  struct BoundedIdealWidthLayout: Layout {
+    let maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+      guard let subview = subviews.first else { return .zero }
+      return subview.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+      guard let subview = subviews.first else { return }
+      subview.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+    }
+  }
+
+  /// Resolves the visible plot viewport width (excluding the leading Y-axis) on a horizontally scrollable chart.
+  /// Uses the pixel span of one `visibleDuration` via `proxy.position(forX:)` because `proxy.plotFrame.width`
+  /// spans the full scrollable content domain (7 days) rather than the visible 24-hour viewport.
+  static func visiblePlotWidth(
+    proxy: ChartProxy,
+    geometry: GeometryProxy,
+    domainEnd: Date,
+    visibleDuration: TimeInterval
+  ) -> CGFloat {
+    let domainStart = domainEnd.addingTimeInterval(-visibleDuration)
+    if let xStart = proxy.position(forX: domainStart),
+       let xEnd = proxy.position(forX: domainEnd),
+       abs(xEnd - xStart) > 0 {
+      return abs(xEnd - xStart)
+    }
+    if let plotFrame = proxy.plotFrame {
+      return max(geometry.size.width - geometry[plotFrame].minX, 0)
+    }
+    return geometry.size.width
+  }
+
+  /// Estimates the callout badge width for the active Dynamic Type size before geometry measurement reports.
+  static func estimatedCalloutWidth(
+    title: String,
+    subtitle: String,
+    dynamicTypeSize: DynamicTypeSize
+  ) -> CGFloat {
+    let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
+    let titleBase = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: traits)
+    let titleFont = UIFont.systemFont(ofSize: titleBase.pointSize, weight: .bold)
+    let subtitleFont = UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: traits)
+
+    let titleWidth = (title as NSString).size(withAttributes: [.font: titleFont]).width
+    let subtitleWidth = (subtitle as NSString).size(withAttributes: [.font: subtitleFont]).width
+    let horizontalPadding: CGFloat = 16.0 // 8pt horizontal padding on each side
+    return ceil(max(titleWidth, subtitleWidth)) + horizontalPadding
+  }
+
+  /// Computes a continuous time anchor for the callout badge so it stays centered on the selected point
+  /// while clamping smoothly inside the visible plot bounds.
+  /// If the badge fills the entire plot width, centers it in the viewport instead of inverting bounds.
+  static func clampedCalloutDate(
+    for timestamp: Date,
+    visibleStart: Date,
+    visibleDuration: TimeInterval,
+    badgeWidth: CGFloat,
+    plotWidth: CGFloat,
+    edgeClearance: CGFloat = 4.0
+  ) -> Date {
+    let effectivePlotWidth = max(plotWidth, 100.0)
+    let halfWidthPoints = (badgeWidth / 2.0) + edgeClearance
+    let halfWidthDuration = (Double(halfWidthPoints) / Double(effectivePlotWidth)) * visibleDuration
+    let minCenterDate = visibleStart.addingTimeInterval(halfWidthDuration)
+    let maxCenterDate = visibleStart.addingTimeInterval(visibleDuration - halfWidthDuration)
+
+    guard minCenterDate < maxCenterDate else {
+      return visibleStart.addingTimeInterval(visibleDuration / 2.0)
+    }
+    return min(max(timestamp, minCenterDate), maxCenterDate)
+  }
+
+  /// Resolves the clamped callout date for `reading` using the rendered badge width (or Dynamic Type estimate on frame 0).
+  private func clampedCalloutDate(for reading: BarometricReading) -> Date {
     let title = String(format: "%.1f hPa", reading.pressure.converted(to: .hectopascals).value)
     let subtitle = reading.timestamp.formatted(.dateTime.weekday(.abbreviated).hour().minute())
-    
-    let titleWidth = (title as NSString).size(withAttributes: [.font: calloutTitleFont]).width
-    let subtitleWidth = (subtitle as NSString).size(withAttributes: [.font: calloutSubtitleFont]).width
-    
-    let contentWidth = max(titleWidth, subtitleWidth)
-    let totalBadgeWidth = contentWidth + 16.0 // 8pt horizontal padding on each side
-    let halfWidthPoints = (totalBadgeWidth / 2.0) + 4.0 // + 4pt screen edge clearance
-    
-    let effectiveWidth = max(chartWidth, 100.0)
-    return (Double(halfWidthPoints) / Double(effectiveWidth)) * visibleDurationSeconds
-  }
-  
-  /// Computes a continuous time anchor for the callout badge using its exact typographical width.
-  /// The badge stays centered on the point as long as possible, and smoothly clamps against the
-  /// visible edge only when it would otherwise touch the screen boundary.
-  private func clampedCalloutDate(for reading: BarometricReading) -> Date {
-    let halfWidthDuration = calloutHalfWidthDuration(for: reading)
-    let minCenterDate = scrollPosition.addingTimeInterval(halfWidthDuration)
-    let maxCenterDate = scrollPosition.addingTimeInterval(visibleDurationSeconds - halfWidthDuration)
-    
-    return min(max(reading.timestamp, minCenterDate), maxCenterDate)
+    let estimatedWidth = Self.estimatedCalloutWidth(
+      title: title,
+      subtitle: subtitle,
+      dynamicTypeSize: dynamicTypeSize
+    )
+    let effectiveBadgeWidth = min(max(measuredCalloutWidth ?? 0, estimatedWidth), maxCalloutWidth)
+    return Self.clampedCalloutDate(
+      for: reading.timestamp,
+      visibleStart: scrollPosition,
+      visibleDuration: visibleDurationSeconds,
+      badgeWidth: effectiveBadgeWidth,
+      plotWidth: plotWidth
+    )
   }
   
   // MARK: - Day Label Positioning Helpers
@@ -328,7 +436,7 @@ public struct BarometricHistoryChartView: View {
   private func labelWidthTime(for label: String) -> TimeInterval {
     let size = (label as NSString).size(withAttributes: [.font: labelFont])
     let widthInPoints = size.width
-    let effectiveChartWidth = max(chartWidth, 100.0)
+    let effectiveChartWidth = max(plotWidth, 100.0)
     return (Double(widthInPoints) / Double(effectiveChartWidth)) * visibleDurationSeconds
   }
   

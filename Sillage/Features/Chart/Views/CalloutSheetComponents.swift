@@ -150,7 +150,6 @@ struct CalloutTelemetryCard: View {
         .foregroundColor(marineTheme.colors.textSecondary)
 
       Text(verbatim: value ?? "---")
-        .monospacedDigit()
         .marineFont(.instrumentData)
         .foregroundColor(value != nil ? marineTheme.colors.textPrimary : marineTheme.colors.textSecondary)
         .lineLimit(1)

@@ -274,7 +274,7 @@ public struct TelemetrySpotlightOverlay: View {
     .marineFont(.spotlightLabel)
     .lineLimit(1)
     .minimumScaleFactor(0.7)
-    // Reserve symmetric horizontal space for the top-trailing pin button so large Dynamic Type labels never collide with it.
+    // Reserve symmetric horizontal space for the top-trailing pin button so long localized labels never collide with it.
     .padding(.horizontal, marineTheme.minTouchTarget)
     .foregroundColor(marineTheme.colors.textPrimary)
   }
