@@ -176,7 +176,7 @@ struct MapLibreView: UIViewRepresentable {
       chartSource: chartCatalogService.currentChartSource,
       isOpenSeaMapOverlayEnabled: chartCatalogService.isOpenSeaMapOverlayEnabled,
       marineTheme: marineTheme,
-      offlineMask: viewModel.offlineMaskVisualState,
+      offlineMask: offlineSelectionViewModel.offlineMaskVisualState,
       offlineHighlight: chartCatalogService.highlightedOfflineRegion,
       offlineSelectionBounds: activeSelectionBounds,
       gpsAccuracy: viewModel.gpsAccuracyVisualState,
@@ -226,7 +226,7 @@ struct MapLibreView: UIViewRepresentable {
       )
 
       if dirty.contains(.offlineMask) {
-        viewModel.updateOfflineRegionScreenPositions(
+        offlineSelectionViewModel.updateOfflineRegionScreenPositions(
           projection: { uiView.convert($0, toPointTo: uiView) },
           bounds: uiView.bounds
         )
@@ -640,7 +640,7 @@ struct MapLibreView: UIViewRepresentable {
       cameraController.restoreCameraAfterStyleLoad(from: parent.viewModel, in: mapView)
 
       if snapshot.offlineMask != nil, mapView.bounds.width > 0, mapView.bounds.height > 0 {
-        parent.viewModel.updateOfflineRegionScreenPositions(
+        parent.offlineSelectionViewModel.updateOfflineRegionScreenPositions(
           projection: { mapView.convert($0, toPointTo: mapView) },
           bounds: mapView.bounds
         )
@@ -666,6 +666,10 @@ struct MapLibreView: UIViewRepresentable {
         in: mapView,
         viewModel: parent.viewModel,
         isGloveMode: parent.marineTheme.isGloveMode
+      )
+      parent.offlineSelectionViewModel.updateOfflineRegionScreenPositions(
+        projection: { mapView.convert($0, toPointTo: mapView) },
+        bounds: mapView.bounds
       )
       calloutController.regionIsChanging(
         in: mapView,
@@ -697,6 +701,14 @@ struct MapLibreView: UIViewRepresentable {
         }
       )
       cameraController.regionDidChange(in: mapView, reason: reason, viewModel: parent.viewModel)
+      // Defer projection to next MainActor turn: regionDidChangeWith can fire synchronously during updateUIView.
+      Task { @MainActor [weak self, weak mapView] in
+        guard let self, let mapView else { return }
+        self.parent.offlineSelectionViewModel.updateOfflineRegionScreenPositions(
+          projection: { mapView.convert($0, toPointTo: mapView) },
+          bounds: mapView.bounds
+        )
+      }
       magneticPlacementController.regionDidChange(
         in: mapView,
         viewModel: parent.viewModel,

@@ -67,6 +67,12 @@ final class OfflineSelectionViewModel {
   /// The initial geographic bounds of the chart being modified, to align the crop box exactly on the existing zone.
   private(set) var initialBounds: GeographicBoundingBox?
 
+  /// Visual state for the offline coverage dimming mask and saved offline region borders rendered on the map.
+  private(set) var offlineMaskVisualState: OfflineMaskVisualState?
+
+  /// Projected screen-space positions for saved offline region badge labels during selection mode.
+  private(set) var offlineRegionScreenLabels: [OfflineRegionScreenLabel] = []
+
   /// Clears initialBounds once it has been projected into cropRect by the map engine.
   func consumeInitialBounds() {
     self.initialBounds = nil
@@ -89,6 +95,9 @@ final class OfflineSelectionViewModel {
 
   @ObservationIgnored
   private var calculationTask: Task<Void, Never>?
+
+  @ObservationIgnored
+  private var maskCalculationTask: TaskCancellable?
 
   private let maxArea = AppConstants.Cartography.Offline.maxDownloadArea
 
@@ -224,12 +233,6 @@ final class OfflineSelectionViewModel {
     zoomMax = AppConstants.Cartography.Zoom.defaultOfflineZoomMax
     chartCatalogService.clearOfflineRegionHighlight()
     calculationTask?.cancel()
-    chartViewModel.updateOfflineMaskState(
-      isSelectionActive: false,
-      activeLayerID: nil,
-      selectedBounds: nil,
-      downloads: []
-    )
   }
 
   /// Enters region selection mode for creating a new offline chart.
@@ -330,14 +333,105 @@ final class OfflineSelectionViewModel {
     return bounds
   }
 
-  /// Triggers asynchronous calculation of the offline mask visual state on ChartViewModel.
+  /// Triggers asynchronous calculation of the offline mask visual state.
   func refreshOfflineMask() {
-    chartViewModel.updateOfflineMaskState(
+    updateOfflineMaskState(
       isSelectionActive: isSelectionModeActive,
       activeLayerID: targetLayerID,
       selectedBounds: isSelectionModeActive ? selectedBounds : nil,
       downloads: availableDownloadedChartsForMask
     )
+  }
+
+  /// Asynchronously computes the offline mask visual state on a detached background task
+  /// by filtering downloaded packages for the active layer and performing topological union merging.
+  /// Punches unmasked holes for both saved offline regions and the currently active selection area,
+  /// guaranteeing that the active selection area is never dimmed.
+  private func updateOfflineMaskState(
+    isSelectionActive: Bool,
+    activeLayerID: String?,
+    selectedBounds: GeographicBoundingBox?,
+    downloads: [OfflineChartDownload]
+  ) {
+    maskCalculationTask?.cancel()
+    maskCalculationTask = nil
+
+    guard isSelectionActive else {
+      self.offlineMaskVisualState = nil
+      self.offlineRegionScreenLabels = []
+      return
+    }
+
+    let availableLayers = geoGarageSessionService.availableLayers.map {
+      OfflineMaskBuilder.LayerDescriptor(id: $0.layer, displayName: $0.brandName)
+    }
+    let downloadDescriptors = downloads.map {
+      OfflineMaskBuilder.DownloadDescriptor(
+        id: $0.id.uuidString,
+        layerID: $0.layerID,
+        layerName: $0.layerName,
+        boundsWKT: $0.boundsWKT,
+        customName: $0.customName
+      )
+    }
+    let targetLayer = OfflineMaskBuilder.resolveTargetLayer(
+      activeLayerID: activeLayerID,
+      currentChartSource: chartCatalogService.currentChartSource,
+      availableLayers: availableLayers
+    )
+
+    let task = Task.detached(priority: .userInitiated) { [weak self] in
+      if Task.isCancelled { return }
+
+      let geometry = OfflineMaskBuilder.build(
+        targetLayer: targetLayer,
+        availableLayers: availableLayers,
+        selectedBounds: selectedBounds,
+        downloads: downloadDescriptors
+      )
+
+      if Task.isCancelled { return }
+
+      let visualState = OfflineMaskVisualState(
+        isActive: true,
+        maskHoles: geometry.maskHoles,
+        savedOfflinePolygons: geometry.savedOfflinePolygons,
+        regionLabels: geometry.regionLabels.map {
+          OfflineRegionLabelInfo(id: $0.id, name: $0.name, coordinate: $0.coordinate)
+        }
+      )
+
+      await MainActor.run { [weak self] in
+        guard let self, !Task.isCancelled else { return }
+        self.offlineMaskVisualState = visualState
+      }
+    }
+    self.maskCalculationTask = TaskCancellable(task)
+  }
+
+  /// Synchronously updates the projected screen coordinates of offline region labels from the MapLibre viewport.
+  /// Runs on the `@MainActor` during the camera render loop (`mapViewRegionIsChanging`) for zero-drift tracking.
+  func updateOfflineRegionScreenPositions(projection: (CLLocationCoordinate2D) -> CGPoint, bounds: CGRect) {
+    guard let state = offlineMaskVisualState, state.isActive, !state.regionLabels.isEmpty else {
+      if !offlineRegionScreenLabels.isEmpty {
+        offlineRegionScreenLabels = []
+      }
+      return
+    }
+
+    // Add margin so labels don't abruptly pop in/out at screen edges
+    let extendedBounds = bounds.insetBy(dx: -50, dy: -50)
+
+    self.offlineRegionScreenLabels = state.regionLabels.map { label in
+      let point = projection(label.coordinate)
+      let isVisible = extendedBounds.contains(point)
+      return OfflineRegionScreenLabel(
+        id: label.id,
+        name: label.name,
+        screenPoint: point,
+        isVisible: isVisible
+      )
+    }
   }
 
   // MARK: - CAAS Download Actions

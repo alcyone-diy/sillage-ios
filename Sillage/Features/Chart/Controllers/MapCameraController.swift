@@ -481,10 +481,6 @@ final class MapCameraController {
     let mpp = mapView.metersPerPoint(atLatitude: mapView.centerCoordinate.latitude)
     viewModel.throttledUpdateMapScaleAndZoom(metersPerPoint: mpp, zoomLevel: mapView.zoomLevel)
     viewModel.throttledUpdateCenterCoordinate(mapView.centerCoordinate)
-    viewModel.updateOfflineRegionScreenPositions(
-      projection: { mapView.convert($0, toPointTo: mapView) },
-      bounds: mapView.bounds
-    )
 
     if viewModel.trackingMode != .free,
        !viewModel.anchorViewModel.isAdjustingAnchor,
@@ -517,11 +513,6 @@ final class MapCameraController {
       viewModel.currentVisibleBounds = GeographicBoundingBox(
         southWest: visibleBounds.sw,
         northEast: visibleBounds.ne
-      )
-
-      viewModel.updateOfflineRegionScreenPositions(
-        projection: { mapView.convert($0, toPointTo: mapView) },
-        bounds: mapView.bounds
       )
 
       if viewModel.trackingMode != .free {

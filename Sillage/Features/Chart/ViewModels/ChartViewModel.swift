@@ -84,8 +84,6 @@ final class ChartViewModel {
   }
   var bearingLineVisualState: BearingLineVisualState?
   var anchorVisualState: AnchorVisualState?
-  var offlineMaskVisualState: OfflineMaskVisualState?
-  var offlineRegionScreenLabels: [OfflineRegionScreenLabel] = []
   var displayedTrackSessionID: String? {
     didSet {
       preferencesService.displayedTrackSessionID = displayedTrackSessionID
@@ -192,7 +190,6 @@ final class ChartViewModel {
   @ObservationIgnored private var pendingCenterCoordinate: CLLocationCoordinate2D?
   @ObservationIgnored private var pendingScaleAndZoom: (metersPerPoint: Double, zoomLevel: Double)?
 
-  @ObservationIgnored private var maskCalculationTask: TaskCancellable?
   @ObservationIgnored private var displayedTrackObservationTask: TaskCancellable?
   /// Bumped on every saved-track load so a slower, older load can never overwrite a newer one.
   @ObservationIgnored private var savedTrackLoadGeneration: UInt64 = 0
@@ -402,8 +399,6 @@ final class ChartViewModel {
     finalizedTrackSessionsTask = nil
     displayedTrackObservationTask?.cancel()
     displayedTrackObservationTask = nil
-    maskCalculationTask?.cancel()
-    maskCalculationTask = nil
     centerCoordinateThrottleTask?.cancel()
     centerCoordinateThrottleTask = nil
     mapScaleThrottleTask?.cancel()
@@ -852,97 +847,6 @@ final class ChartViewModel {
     }
     if let center = fallbackCenter {
       self.centerCoordinate = center
-    }
-  }
-
-  /// Asynchronously computes the offline mask visual state on a detached background task
-  /// by filtering downloaded packages for the active layer and performing topological union merging.
-  /// Punches unmasked holes for both saved offline regions and the currently active selection area,
-  /// guaranteeing that the active selection area is never dimmed.
-  func updateOfflineMaskState(
-    isSelectionActive: Bool,
-    activeLayerID: String?,
-    selectedBounds: GeographicBoundingBox?,
-    downloads: [OfflineChartDownload]
-  ) {
-    maskCalculationTask?.cancel()
-    maskCalculationTask = nil
-
-    guard isSelectionActive else {
-      self.offlineMaskVisualState = nil
-      self.offlineRegionScreenLabels = []
-      return
-    }
-
-    let availableLayers = geoGarageSessionService.availableLayers.map {
-      OfflineMaskBuilder.LayerDescriptor(id: $0.layer, displayName: $0.brandName)
-    }
-    let downloadDescriptors = downloads.map {
-      OfflineMaskBuilder.DownloadDescriptor(
-        id: $0.id.uuidString,
-        layerID: $0.layerID,
-        layerName: $0.layerName,
-        boundsWKT: $0.boundsWKT,
-        customName: $0.customName
-      )
-    }
-    let targetLayer = OfflineMaskBuilder.resolveTargetLayer(
-      activeLayerID: activeLayerID,
-      currentChartSource: chartCatalogService.currentChartSource,
-      availableLayers: availableLayers
-    )
-
-    let task = Task.detached(priority: .userInitiated) { [weak self] in
-      if Task.isCancelled { return }
-
-      let geometry = OfflineMaskBuilder.build(
-        targetLayer: targetLayer,
-        availableLayers: availableLayers,
-        selectedBounds: selectedBounds,
-        downloads: downloadDescriptors
-      )
-
-      if Task.isCancelled { return }
-
-      let visualState = OfflineMaskVisualState(
-        isActive: true,
-        maskHoles: geometry.maskHoles,
-        savedOfflinePolygons: geometry.savedOfflinePolygons,
-        regionLabels: geometry.regionLabels.map {
-          OfflineRegionLabelInfo(id: $0.id, name: $0.name, coordinate: $0.coordinate)
-        }
-      )
-
-      await MainActor.run { [weak self] in
-        guard let self, !Task.isCancelled else { return }
-        self.offlineMaskVisualState = visualState
-      }
-    }
-    self.maskCalculationTask = TaskCancellable(task)
-  }
-
-  /// Synchronously updates the projected screen coordinates of offline region labels from the MapLibre viewport.
-  /// Runs on the `@MainActor` during the camera render loop (`mapViewRegionIsChanging`) for zero-drift tracking.
-  func updateOfflineRegionScreenPositions(projection: (CLLocationCoordinate2D) -> CGPoint, bounds: CGRect) {
-    guard let state = offlineMaskVisualState, state.isActive, !state.regionLabels.isEmpty else {
-      if !offlineRegionScreenLabels.isEmpty {
-        offlineRegionScreenLabels = []
-      }
-      return
-    }
-
-    // Add margin so labels don't abruptly pop in/out at screen edges
-    let extendedBounds = bounds.insetBy(dx: -50, dy: -50)
-
-    self.offlineRegionScreenLabels = state.regionLabels.map { label in
-      let point = projection(label.coordinate)
-      let isVisible = extendedBounds.contains(point)
-      return OfflineRegionScreenLabel(
-        id: label.id,
-        name: label.name,
-        screenPoint: point,
-        isVisible: isVisible
-      )
     }
   }
   

@@ -23,8 +23,8 @@ struct OfflineSelectionHUD: View {
     if let viewModel = viewModel, viewModel.isSelectionModeActive {
       ZStack(alignment: .topLeading) {
         // Saved Offline Region Labels (Centered inside each offline package area)
-        if let chartVM = chartViewModel, !chartVM.offlineRegionScreenLabels.isEmpty {
-          ForEach(chartVM.offlineRegionScreenLabels) { label in
+        if !viewModel.offlineRegionScreenLabels.isEmpty {
+          ForEach(viewModel.offlineRegionScreenLabels) { label in
             if label.isVisible {
               OfflineRegionBadgeView(name: label.name)
                 .position(x: label.screenPoint.x, y: label.screenPoint.y)

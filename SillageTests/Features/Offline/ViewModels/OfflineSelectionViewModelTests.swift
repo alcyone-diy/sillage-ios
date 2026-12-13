@@ -1373,7 +1373,7 @@ final class OfflineSelectionViewModelTests: XCTestCase {
 
   // MARK: - Offline Mask Integration Tests
 
-  func testOfflineMask_whenSelectionModeActive_triggersBackgroundComputationOnChartViewModel() async throws {
+  func testOfflineMask_whenSelectionModeActive_triggersBackgroundComputation() async throws {
     let downloadRepo = MockDownloadRepository()
     let download = OfflineChartDownload(
       id: UUID(),
@@ -1387,26 +1387,25 @@ final class OfflineSelectionViewModelTests: XCTestCase {
     )
     downloadRepo.downloads = [download]
 
-    let (sut, _, _, _, chartVM, _, _, _) = makeSUT(downloadRepository: downloadRepo)
+    let (sut, _, _, _, _, _, _, _) = makeSUT(downloadRepository: downloadRepo)
     sut.selectedLayerID = "shom"
 
     // Activate selection mode
     sut.isSelectionModeActive = true
 
-    // Wait for detached Task on ChartViewModel to complete
-    for _ in 0..<100 {
-      if chartVM.offlineMaskVisualState != nil { break }
-      try await Task.sleep(nanoseconds: 10_000_000)
+    // Wait for detached mask computation Task to complete
+    try await waitFor(timeout: .seconds(1)) {
+      sut.offlineMaskVisualState != nil
     }
 
-    let maskState = chartVM.offlineMaskVisualState
+    let maskState = sut.offlineMaskVisualState
     XCTAssertNotNil(maskState)
     XCTAssertTrue(maskState?.isActive == true)
     XCTAssertEqual(maskState?.savedOfflinePolygons.count, 1)
 
     // Deactivate selection mode
     sut.isSelectionModeActive = false
-    XCTAssertNil(chartVM.offlineMaskVisualState)
+    XCTAssertNil(sut.offlineMaskVisualState)
   }
 
   func testOfflineMask_whenSelectedLayerChanges_refreshesMatchingDownloadsOnly() async throws {
@@ -1433,16 +1432,16 @@ final class OfflineSelectionViewModelTests: XCTestCase {
     )
     downloadRepo.downloads = [shomDownload, ukhoDownload]
 
-    let (sut, _, _, _, chartVM, _, _, _) = makeSUT(downloadRepository: downloadRepo)
+    let (sut, _, _, _, _, _, _, _) = makeSUT(downloadRepository: downloadRepo)
     sut.isSelectionModeActive = true
     sut.selectedLayerID = "ukho"
 
-    // Wait for detached Task on ChartViewModel to complete
+    // Wait for detached mask computation Task to complete
     try await waitFor(timeout: .seconds(2)) {
-      chartVM.offlineMaskVisualState?.savedOfflinePolygons.count == 1
+      sut.offlineMaskVisualState?.savedOfflinePolygons.count == 1
     }
 
-    let maskState = chartVM.offlineMaskVisualState
+    let maskState = sut.offlineMaskVisualState
     XCTAssertNotNil(maskState)
     XCTAssertTrue(maskState?.isActive == true)
     // Only 1 polygon corresponding to UKHO saved packages, not SHOM
@@ -1452,7 +1451,7 @@ final class OfflineSelectionViewModelTests: XCTestCase {
   }
 
   func testOfflineMask_whenBoundingBoxUpdated_punchesUnDimmedHoleForSelectionArea() async throws {
-    let (sut, _, _, _, chartVM, _, _, _) = makeSUT()
+    let (sut, _, _, _, _, _, _, _) = makeSUT()
     sut.isSelectionModeActive = true
     sut.selectedLayerID = "shom"
 
@@ -1462,13 +1461,12 @@ final class OfflineSelectionViewModelTests: XCTestCase {
     )
     sut.updateBoundingBox(selectionBounds)
 
-    // Wait for detached Task on ChartViewModel to complete
-    for _ in 0..<100 {
-      if chartVM.offlineMaskVisualState?.maskHoles.isEmpty == false { break }
-      try await Task.sleep(nanoseconds: 10_000_000)
+    // Wait for detached mask computation Task to complete
+    try await waitFor(timeout: .seconds(1)) {
+      sut.offlineMaskVisualState?.maskHoles.isEmpty == false
     }
 
-    let maskState = chartVM.offlineMaskVisualState
+    let maskState = sut.offlineMaskVisualState
     XCTAssertNotNil(maskState)
     XCTAssertTrue(maskState?.isActive == true)
     // The selection area itself is punched as a hole in maskHoles (so it is NEVER dimmed)
@@ -1476,6 +1474,144 @@ final class OfflineSelectionViewModelTests: XCTestCase {
     let firstCoord = maskState?.maskHoles.first?.first
     XCTAssertEqual(firstCoord?.latitude ?? 0.0, 45.0, accuracy: 1e-4)
     XCTAssertEqual(firstCoord?.longitude ?? 0.0, -1.0, accuracy: 1e-4)
+  }
+
+  func testUpdateOfflineMaskState_FiltersDownloadsStrictlyBySelectedLayer() async throws {
+    let downloadRepo = MockDownloadRepository()
+    let shomDownload = OfflineChartDownload(
+      id: UUID(),
+      layerID: "shom",
+      layerName: "SHOM France",
+      downloadDate: Date(),
+      relativePath: "Charts/shom.mbtiles",
+      md5: "hash_shom",
+      zoomMax: 14,
+      boundsWKT: "POLYGON((-5.0 48.0, -4.0 48.0, -4.0 49.0, -5.0 49.0, -5.0 48.0))"
+    )
+    downloadRepo.downloads = [shomDownload]
+
+    let (sut, _, _, _, _, _, _, _) = makeSUT(downloadRepository: downloadRepo)
+
+    // 1. When UKHO is selected, SHOM downloads should NOT be shown in UKHO offline mask
+    sut.selectedLayerID = "ukho"
+    sut.isSelectionModeActive = true
+
+    try await waitFor(timeout: .seconds(1)) {
+      sut.offlineMaskVisualState != nil
+    }
+
+    XCTAssertEqual(sut.offlineMaskVisualState?.savedOfflinePolygons.count, 0, "UKHO selection must not include SHOM saved offline polygons")
+
+    // 2. When SHOM is selected by layer ID, SHOM downloads MUST be included in offline mask
+    sut.selectedLayerID = "shom"
+
+    try await waitFor(timeout: .seconds(1)) {
+      sut.offlineMaskVisualState?.savedOfflinePolygons.count == 1
+    }
+
+    XCTAssertEqual(sut.offlineMaskVisualState?.savedOfflinePolygons.count, 1, "SHOM layer ID selection must include SHOM saved offline polygons")
+
+    // Reset mask before testing brand-name matching so step 3 cannot pass on stale step 2 state
+    sut.isSelectionModeActive = false
+    XCTAssertNil(sut.offlineMaskVisualState)
+
+    // 3. When SHOM is selected by brand name ("SHOM France"), SHOM downloads MUST also be included
+    sut.selectedLayerID = "SHOM France"
+    sut.isSelectionModeActive = true
+
+    try await waitFor(timeout: .seconds(1)) {
+      sut.offlineMaskVisualState?.savedOfflinePolygons.count == 1
+    }
+
+    XCTAssertEqual(sut.offlineMaskVisualState?.savedOfflinePolygons.count, 1, "SHOM brand name selection must include SHOM saved offline polygons")
+  }
+
+  func testUpdateOfflineMaskState_GeneratesValidatedRegionLabels() async throws {
+    let downloadRepo = MockDownloadRepository()
+
+    let downloadWithCustom = OfflineChartDownload(
+      id: UUID(),
+      layerID: "shom",
+      layerName: "SHOM France",
+      downloadDate: Date(),
+      relativePath: "Charts/shom1.mbtiles",
+      md5: "hash_1",
+      zoomMax: 14,
+      boundsWKT: "POLYGON((-5.0 48.0, -4.0 48.0, -4.0 49.0, -5.0 49.0, -5.0 48.0))",
+      customName: "Bretagne Sud"
+    )
+
+    let downloadWithFallback = OfflineChartDownload(
+      id: UUID(),
+      layerID: "shom",
+      layerName: "SHOM Atlantique",
+      downloadDate: Date(),
+      relativePath: "Charts/shom2.mbtiles",
+      md5: "hash_2",
+      zoomMax: 14,
+      boundsWKT: "POLYGON((-3.0 47.0, -2.0 47.0, -2.0 48.0, -3.0 48.0, -3.0 47.0))",
+      customName: nil
+    )
+
+    let downloadWithEmptyName = OfflineChartDownload(
+      id: UUID(),
+      layerID: "shom",
+      layerName: "   ",
+      downloadDate: Date(),
+      relativePath: "Charts/shom3.mbtiles",
+      md5: "hash_3",
+      zoomMax: 14,
+      boundsWKT: "POLYGON((-1.0 46.0, 0.0 46.0, 0.0 47.0, -1.0 47.0, -1.0 46.0))",
+      customName: "  "
+    )
+    downloadRepo.downloads = [downloadWithCustom, downloadWithFallback, downloadWithEmptyName]
+
+    let (sut, _, _, _, _, _, _, _) = makeSUT(downloadRepository: downloadRepo)
+    sut.selectedLayerID = "shom"
+    sut.isSelectionModeActive = true
+
+    try await waitFor(timeout: .seconds(1)) {
+      sut.offlineMaskVisualState?.regionLabels.count == 2
+    }
+
+    let labels = sut.offlineMaskVisualState?.regionLabels ?? []
+    XCTAssertEqual(labels.count, 2, "Must generate exactly 2 labels, discarding the download with empty/whitespace name")
+
+    guard let customLabel = labels.first(where: { $0.id == downloadWithCustom.id.uuidString }) else {
+      XCTFail("Missing custom label")
+      return
+    }
+    XCTAssertEqual(customLabel.name, "Bretagne Sud")
+    XCTAssertEqual(customLabel.coordinate.latitude, 48.5, accuracy: 0.001)
+    XCTAssertEqual(customLabel.coordinate.longitude, -4.5, accuracy: 0.001)
+
+    guard let fallbackLabel = labels.first(where: { $0.id == downloadWithFallback.id.uuidString }) else {
+      XCTFail("Missing fallback label")
+      return
+    }
+    XCTAssertEqual(fallbackLabel.name, "SHOM Atlantique")
+    XCTAssertEqual(fallbackLabel.coordinate.latitude, 47.5, accuracy: 0.001)
+    XCTAssertEqual(fallbackLabel.coordinate.longitude, -2.5, accuracy: 0.001)
+
+    // Test screen positions projection
+    let screenBounds = CGRect(x: 0, y: 0, width: 400, height: 800)
+    sut.updateOfflineRegionScreenPositions(
+      projection: { coord in
+        // Simple linear mock projection for testing
+        CGPoint(x: (coord.longitude + 10.0) * 20.0, y: (50.0 - coord.latitude) * 40.0)
+      },
+      bounds: screenBounds
+    )
+
+    XCTAssertEqual(sut.offlineRegionScreenLabels.count, 2)
+    let screenLabel1 = sut.offlineRegionScreenLabels.first { $0.id == downloadWithCustom.id.uuidString }
+    XCTAssertNotNil(screenLabel1)
+    XCTAssertEqual(screenLabel1?.name, "Bretagne Sud")
+    XCTAssertTrue(screenLabel1?.isVisible ?? false)
+
+    // When selection mode is deactivated, labels are cleared
+    sut.isSelectionModeActive = false
+    XCTAssertTrue(sut.offlineRegionScreenLabels.isEmpty)
   }
 
   func testOfflineChartItem_GeographicBounds() {
