@@ -21,7 +21,7 @@ import OSLog
 final class GeoGarageOfflineCoordinator {
 
   private let authService: GeoGarageAuthService
-  private let downloadRepository: GeoGarageDownloadRepository
+  private let downloadRepository: any GeoGarageDownloadRepositoryProtocol
   private let offlineTileProvider: any GeoGarageOfflineTileProviderProtocol
   private let preferencesService: PreferencesService
   private let partnerSecretService: any GeoGaragePartnerSecretServiceProtocol
@@ -42,7 +42,7 @@ final class GeoGarageOfflineCoordinator {
 
   init(
     authService: GeoGarageAuthService,
-    downloadRepository: GeoGarageDownloadRepository,
+    downloadRepository: any GeoGarageDownloadRepositoryProtocol,
     offlineTileProvider: any GeoGarageOfflineTileProviderProtocol,
     preferencesService: PreferencesService,
     partnerSecretService: any GeoGaragePartnerSecretServiceProtocol,
@@ -67,7 +67,7 @@ final class GeoGarageOfflineCoordinator {
   /// Creates the `GeoGarageOfflineTileProvider` with V3 compatibility reconciliation
   /// wired back into `downloadRepository`.
   static func makeOfflineTileProvider(
-    downloadRepository: GeoGarageDownloadRepository
+    downloadRepository: any GeoGarageDownloadRepositoryProtocol
   ) -> GeoGarageOfflineTileProvider {
     GeoGarageOfflineTileProvider(
       onCompatibilityMismatch: { [weak downloadRepository] downloadID, correctedRequiresV3 in

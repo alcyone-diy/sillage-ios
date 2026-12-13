@@ -171,39 +171,6 @@ final class OfflineSelectionViewModel {
     calculationTask?.cancel()
   }
 
-  /// Convenience initializer constructing a `GeoGarageDownloadService` when individual components are passed.
-  convenience init(
-    downloader: GeoGarageChartDownloaderProtocol,
-    packageService: GeoGaragePackageServiceProtocol,
-    downloadRepository: GeoGarageDownloadRepositoryProtocol,
-    preferencesService: PreferencesServiceProtocol,
-    chartViewModel: ChartViewModel,
-    offlineMapManager: OfflineMapManagerProtocol? = nil,
-    networkMonitor: NetworkMonitorServiceProtocol? = nil,
-    messageService: MessageService,
-    keychainManager: any KeychainManaging
-  ) {
-    let monitor = networkMonitor ?? NetworkMonitorService()
-    let service = GeoGarageDownloadService(
-      packageService: packageService,
-      downloader: downloader,
-      downloadRepository: downloadRepository,
-      preferencesService: preferencesService,
-      networkMonitor: monitor,
-      messageService: messageService,
-      keychainManager: keychainManager
-    )
-    self.init(
-      downloadService: service,
-      downloadRepository: downloadRepository,
-      preferencesService: preferencesService,
-      chartViewModel: chartViewModel,
-      offlineMapManager: offlineMapManager,
-      downloader: downloader,
-      keychainManager: keychainManager
-    )
-  }
-
   // MARK: - Selection Updates
 
   /// Updates the geographical bounding box linked to the UI selection area.

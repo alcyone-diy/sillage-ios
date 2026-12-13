@@ -90,20 +90,6 @@ final class GeoGarageAuthService: GeoGarageAuthServiceProtocol {
     self.configuration = configuration
   }
 
-  init(
-    preferencesService: PreferencesServiceProtocol,
-    databaseManager: DatabaseManager,
-    keychainManager: any KeychainManaging,
-    session: URLSession = .shared,
-    configuration: AppConfiguration
-  ) {
-    self.preferencesService = preferencesService
-    self.layerRepository = GeoGarageLayerRepository(databaseManager: databaseManager)
-    self.keychainManager = keychainManager
-    self.session = session
-    self.configuration = configuration
-  }
-
   func bootstrap() async {
     guard isGeoGarageConfigured else {
       self.isGeoGarageAuthenticated = false

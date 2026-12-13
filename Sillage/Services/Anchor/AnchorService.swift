@@ -214,7 +214,7 @@ final class AnchorService {
     notificationService: NotificationService,
     permissionService: PermissionServiceProtocol,
     backgroundMonitoringService: BackgroundMonitoringService,
-    alarmAudioService: (any AlarmAudioServiceProtocol)? = nil,
+    alarmAudioService: any AlarmAudioServiceProtocol,
     stateStore: AnchorStateStoreProtocol,
     degradedAlertDelay: Duration = .seconds(2),
     signalSilenceTimeout: Duration = AnchorService.defaultSignalSilenceTimeout,
@@ -228,7 +228,7 @@ final class AnchorService {
     self.notificationService = notificationService
     self.permissionService = permissionService
     self.backgroundMonitoringService = backgroundMonitoringService
-    self.alarmAudioService = alarmAudioService ?? AlarmAudioService()
+    self.alarmAudioService = alarmAudioService
     self.stateStore = stateStore
     self.degradedAlertDelay = degradedAlertDelay
     self.signalSilenceTimeout = signalSilenceTimeout

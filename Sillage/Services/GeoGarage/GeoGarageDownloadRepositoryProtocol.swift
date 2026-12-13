@@ -10,8 +10,10 @@
 
 import Foundation
 
+/// Service-scoped repository contract managing locally downloaded GeoGarage CAAS MBTiles packages.
 protocol GeoGarageDownloadRepositoryProtocol: AnyObject, Sendable {
   @MainActor var downloads: [OfflineChartDownload] { get }
+  @MainActor var downloadsDidChangeStream: AsyncStream<Void> { get }
   @MainActor func load() async
   @MainActor func save(_ download: OfflineChartDownload) async throws
   @MainActor func delete(id: UUID) async throws

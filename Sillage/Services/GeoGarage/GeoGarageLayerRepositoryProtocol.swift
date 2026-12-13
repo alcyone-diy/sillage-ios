@@ -10,6 +10,7 @@
 
 import Foundation
 
+/// Service-scoped repository contract managing cached GeoGarage chart layers.
 @MainActor
 protocol GeoGarageLayerRepositoryProtocol: AnyObject, Sendable {
   var layers: [GeoGarageLayer] { get }
