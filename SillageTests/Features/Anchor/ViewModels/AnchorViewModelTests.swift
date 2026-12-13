@@ -30,9 +30,9 @@ private final class AnchorViewModelMockPositioningService: PositioningService {
     return stream
   }
 
-  var currentAuthorizationStatus: CLAuthorizationStatus = .authorizedAlways
-  var authorizationStatusStream: AsyncStream<CLAuthorizationStatus> {
-    let (stream, _) = AsyncStream.makeStream(of: CLAuthorizationStatus.self)
+  var currentAuthorizationStatus: PositioningAuthorizationStatus = .authorizedAlways
+  var authorizationStatusStream: AsyncStream<PositioningAuthorizationStatus> {
+    let (stream, _) = AsyncStream.makeStream(of: PositioningAuthorizationStatus.self)
     return stream
   }
 

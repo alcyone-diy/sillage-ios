@@ -34,9 +34,9 @@ struct TrackRecordingServiceTests {
   class MockPositioningService: PositioningService, Sendable {
     let (locationUpdates, locationContinuation) = AsyncStream.makeStream(of: PositioningState.self)
     var currentDistanceFilter: PositioningDistanceFilter = .distance(Measurement(value: 5, unit: .meters))
-    let (authorizationStatusStream, authContinuation) = AsyncStream.makeStream(of: CLAuthorizationStatus.self)
+    let (authorizationStatusStream, authContinuation) = AsyncStream.makeStream(of: PositioningAuthorizationStatus.self)
     
-    var currentAuthorizationStatus: CLAuthorizationStatus = .notDetermined
+    var currentAuthorizationStatus: PositioningAuthorizationStatus = .notDetermined
     
     var lastKnownLocation: NavigationFix?
 

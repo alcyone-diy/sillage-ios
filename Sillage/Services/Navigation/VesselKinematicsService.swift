@@ -9,7 +9,6 @@
 //
 
 import Foundation
-import CoreLocation
 import OSLog
 
 // MARK: - COG & SOG Calculation Source
@@ -45,7 +44,7 @@ final class VesselKinematicsService: PositioningService {
   private var locationContinuations: [UUID: AsyncStream<PositioningState>.Continuation] = [:]
   private var lastObservedSource: COGSOGCalculationSource?
 
-  var currentAuthorizationStatus: CLAuthorizationStatus {
+  var currentAuthorizationStatus: PositioningAuthorizationStatus {
     positioningService.currentAuthorizationStatus
   }
 
@@ -53,7 +52,7 @@ final class VesselKinematicsService: PositioningService {
     positioningService.currentDistanceFilter
   }
 
-  var authorizationStatusStream: AsyncStream<CLAuthorizationStatus> {
+  var authorizationStatusStream: AsyncStream<PositioningAuthorizationStatus> {
     positioningService.authorizationStatusStream
   }
 

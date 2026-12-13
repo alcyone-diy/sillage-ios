@@ -9,7 +9,6 @@
 //
 
 import XCTest
-import CoreLocation
 import UserNotifications
 import os
 @testable import Sillage
@@ -79,7 +78,7 @@ private nonisolated final class MockNotificationAuthorizationProvider: Notificat
 
 @MainActor
 private final class PermissionTestMockPositioningService: PositioningService {
-  var currentAuthorizationStatus: CLAuthorizationStatus = .authorizedAlways
+  var currentAuthorizationStatus: PositioningAuthorizationStatus = .authorizedAlways
   var currentDistanceFilter: PositioningDistanceFilter = .distance(Measurement(value: 10, unit: .meters))
   var lastKnownLocation: NavigationFix?
 
@@ -87,8 +86,8 @@ private final class PermissionTestMockPositioningService: PositioningService {
     AsyncStream.makeStream(of: PositioningState.self).stream
   }
 
-  var authorizationStatusStream: AsyncStream<CLAuthorizationStatus> {
-    AsyncStream.makeStream(of: CLAuthorizationStatus.self).stream
+  var authorizationStatusStream: AsyncStream<PositioningAuthorizationStatus> {
+    AsyncStream.makeStream(of: PositioningAuthorizationStatus.self).stream
   }
 
   func requestAuthorization() {}

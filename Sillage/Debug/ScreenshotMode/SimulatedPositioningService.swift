@@ -20,7 +20,7 @@ import os
 final class SimulatedPositioningService: PositioningService {
   private let scenario: ScreenshotScenario
 
-  var currentAuthorizationStatus: CLAuthorizationStatus {
+  var currentAuthorizationStatus: PositioningAuthorizationStatus {
     .authorizedAlways
   }
 
@@ -28,7 +28,7 @@ final class SimulatedPositioningService: PositioningService {
   private(set) var lastKnownLocation: NavigationFix?
 
   private var locationContinuations: [UUID: AsyncStream<PositioningState>.Continuation] = [:]
-  private var authContinuations: [UUID: AsyncStream<CLAuthorizationStatus>.Continuation] = [:]
+  private var authContinuations: [UUID: AsyncStream<PositioningAuthorizationStatus>.Continuation] = [:]
   private var activeUpdateTokens = Set<UUID>()
   private var emissionTask: Task<Void, Never>?
   private var hasEmittedLegOrigin = false
@@ -53,8 +53,8 @@ final class SimulatedPositioningService: PositioningService {
     return stream
   }
 
-  var authorizationStatusStream: AsyncStream<CLAuthorizationStatus> {
-    let (stream, continuation) = AsyncStream.makeStream(of: CLAuthorizationStatus.self)
+  var authorizationStatusStream: AsyncStream<PositioningAuthorizationStatus> {
+    let (stream, continuation) = AsyncStream.makeStream(of: PositioningAuthorizationStatus.self)
     let id = UUID()
     authContinuations[id] = continuation
     continuation.yield(.authorizedAlways)

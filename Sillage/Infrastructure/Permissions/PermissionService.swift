@@ -9,7 +9,6 @@
 //
 
 import Foundation
-import CoreLocation
 import UserNotifications
 import CoreMotion
 import Observation
@@ -66,14 +65,7 @@ final class PermissionService: PermissionServiceProtocol {
         
         // Sync initialization for statuses that don't require async
         refreshMotionStatus()
-        
-        let locAuth = positioningService.currentAuthorizationStatus
-        switch locAuth {
-        case .notDetermined: self.locationStatus = .notDetermined
-        case .restricted, .denied: self.locationStatus = .denied
-        case .authorizedAlways, .authorizedWhenInUse: self.locationStatus = .authorized
-        @unknown default: self.locationStatus = .unknown
-        }
+        updateLocationStatus(from: positioningService.currentAuthorizationStatus)
         
         Task { [weak self] in
             await self?.checkInitialStatuses()
@@ -178,7 +170,7 @@ final class PermissionService: PermissionServiceProtocol {
         }
     }
     
-    private func updateLocationStatus(from status: CLAuthorizationStatus) {
+    private func updateLocationStatus(from status: PositioningAuthorizationStatus) {
         switch status {
         case .notDetermined:
             self.locationStatus = .notDetermined
@@ -186,7 +178,7 @@ final class PermissionService: PermissionServiceProtocol {
             self.locationStatus = .denied
         case .authorizedAlways, .authorizedWhenInUse:
             self.locationStatus = .authorized
-        @unknown default:
+        case .unknown:
             self.locationStatus = .unknown
         }
     }

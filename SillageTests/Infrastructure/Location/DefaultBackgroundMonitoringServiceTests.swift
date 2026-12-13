@@ -9,7 +9,6 @@
 //
 
 import XCTest
-import CoreLocation
 @testable import Sillage
 
 @MainActor
@@ -26,10 +25,10 @@ final class DefaultBackgroundMonitoringServiceTests: XCTestCase {
   }
 
   private final class MockPositioningService: PositioningService {
-    var currentAuthorizationStatus: CLAuthorizationStatus = .authorizedAlways
+    var currentAuthorizationStatus: PositioningAuthorizationStatus = .authorizedAlways
     var locationContinuation: AsyncStream<PositioningState>.Continuation?
     var locationUpdates: AsyncStream<PositioningState>
-    var authorizationStatusStream: AsyncStream<CLAuthorizationStatus>
+    var authorizationStatusStream: AsyncStream<PositioningAuthorizationStatus>
     var currentDistanceFilter: PositioningDistanceFilter = .distance(Measurement(value: 10, unit: .meters))
     var lastKnownLocation: NavigationFix?
 
@@ -43,7 +42,7 @@ final class DefaultBackgroundMonitoringServiceTests: XCTestCase {
       self.locationUpdates = locStream
       self.locationContinuation = locCont
 
-      let (authStream, _) = AsyncStream.makeStream(of: CLAuthorizationStatus.self)
+      let (authStream, _) = AsyncStream.makeStream(of: PositioningAuthorizationStatus.self)
       self.authorizationStatusStream = authStream
     }
 

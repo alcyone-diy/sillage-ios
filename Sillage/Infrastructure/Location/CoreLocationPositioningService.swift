@@ -36,8 +36,8 @@ class CoreLocationPositioningService: NSObject, PositioningService, CLLocationMa
 
   private let locationManager: CLLocationManager
 
-  var currentAuthorizationStatus: CLAuthorizationStatus {
-    locationManager.authorizationStatus
+  var currentAuthorizationStatus: PositioningAuthorizationStatus {
+    Self.authorizationStatus(for: locationManager.authorizationStatus)
   }
 
   var currentDistanceFilter: PositioningDistanceFilter {
@@ -108,10 +108,10 @@ class CoreLocationPositioningService: NSObject, PositioningService, CLLocationMa
     return stream
   }
   
-  private var authContinuations: [UUID: AsyncStream<CLAuthorizationStatus>.Continuation] = [:]
+  private var authContinuations: [UUID: AsyncStream<PositioningAuthorizationStatus>.Continuation] = [:]
   
-  var authorizationStatusStream: AsyncStream<CLAuthorizationStatus> {
-    let (stream, continuation) = AsyncStream.makeStream(of: CLAuthorizationStatus.self)
+  var authorizationStatusStream: AsyncStream<PositioningAuthorizationStatus> {
+    let (stream, continuation) = AsyncStream.makeStream(of: PositioningAuthorizationStatus.self)
     let id = UUID()
     authContinuations[id] = continuation
     
@@ -274,8 +274,7 @@ class CoreLocationPositioningService: NSObject, PositioningService, CLLocationMa
     let wasEmpty = activeUpdateTokens.isEmpty
     activeUpdateTokens.insert(tokenID)
 
-    let status = locationManager.authorizationStatus
-    if wasEmpty && (status == .authorizedWhenInUse || status == .authorizedAlways) {
+    if wasEmpty && currentAuthorizationStatus.isAuthorized {
       startUpdatingLocation()
     }
 
@@ -464,22 +463,40 @@ class CoreLocationPositioningService: NSObject, PositioningService, CLLocationMa
   }
 
   nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-    // Snapshot status synchronously before hopping actors so we observe the callback's exact state.
-    let status = manager.authorizationStatus
+    // Snapshot and map status synchronously before hopping actors so we observe the callback's exact state.
+    let status = Self.authorizationStatus(for: manager.authorizationStatus)
     Task { @MainActor [weak self] in
       guard let self = self else { return }
       for continuation in self.authContinuations.values {
         continuation.yield(status)
       }
       
-      switch status {
-      case .authorizedWhenInUse, .authorizedAlways:
+      if status.isAuthorized {
         if !self.activeUpdateTokens.isEmpty {
           self.startUpdatingLocation()
         }
-      default:
+      } else {
         self.stopUpdatingLocation()
       }
+    }
+  }
+
+  /// Maps Apple's `CLAuthorizationStatus` to the domain enum at the infrastructure boundary.
+  /// Internal for deterministic unit testing.
+  nonisolated static func authorizationStatus(for status: CLAuthorizationStatus) -> PositioningAuthorizationStatus {
+    switch status {
+    case .notDetermined:
+      return .notDetermined
+    case .restricted:
+      return .restricted
+    case .denied:
+      return .denied
+    case .authorizedWhenInUse:
+      return .authorizedWhenInUse
+    case .authorizedAlways:
+      return .authorizedAlways
+    @unknown default:
+      return .unknown
     }
   }
 

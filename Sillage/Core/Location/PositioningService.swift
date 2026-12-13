@@ -9,7 +9,6 @@
 //
 
 import Foundation
-import CoreLocation
 
 @MainActor
 public protocol LocationUpdateToken: AnyObject, Sendable {
@@ -17,9 +16,9 @@ public protocol LocationUpdateToken: AnyObject, Sendable {
 }
 
 protocol PositioningService {
-  var currentAuthorizationStatus: CLAuthorizationStatus { get }
+  var currentAuthorizationStatus: PositioningAuthorizationStatus { get }
   var locationUpdates: AsyncStream<PositioningState> { get }
-  var authorizationStatusStream: AsyncStream<CLAuthorizationStatus> { get }
+  var authorizationStatusStream: AsyncStream<PositioningAuthorizationStatus> { get }
   var currentDistanceFilter: PositioningDistanceFilter { get }
   var lastKnownLocation: NavigationFix? { get }
 

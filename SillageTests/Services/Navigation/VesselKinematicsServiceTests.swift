@@ -17,8 +17,8 @@ import CoreLocation
 struct VesselKinematicsServiceTests {
 
   private final class MockPositioningService: PositioningService, @unchecked Sendable {
-    var currentAuthorizationStatus: CLAuthorizationStatus = .authorizedWhenInUse
-    var authorizationStatusStream: AsyncStream<CLAuthorizationStatus> { AsyncStream { _ in } }
+    var currentAuthorizationStatus: PositioningAuthorizationStatus = .authorizedWhenInUse
+    var authorizationStatusStream: AsyncStream<PositioningAuthorizationStatus> { AsyncStream { _ in } }
     var currentDistanceFilter: PositioningDistanceFilter = .distance(Measurement(value: 5.0, unit: .meters))
 
     let continuation: AsyncStream<PositioningState>.Continuation

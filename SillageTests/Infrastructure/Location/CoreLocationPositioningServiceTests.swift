@@ -334,6 +334,22 @@ struct CoreLocationPositioningServiceTests {
     #expect(service.currentDistanceFilter == .distance(Measurement(value: 10.0, unit: .meters)))
   }
 
+  @Test("CLAuthorizationStatus maps cleanly to domain PositioningAuthorizationStatus")
+  func testAuthorizationStatusMapping() {
+    #expect(CoreLocationPositioningService.authorizationStatus(for: .notDetermined) == .notDetermined)
+    #expect(CoreLocationPositioningService.authorizationStatus(for: .restricted) == .restricted)
+    #expect(CoreLocationPositioningService.authorizationStatus(for: .denied) == .denied)
+    #expect(CoreLocationPositioningService.authorizationStatus(for: .authorizedWhenInUse) == .authorizedWhenInUse)
+    #expect(CoreLocationPositioningService.authorizationStatus(for: .authorizedAlways) == .authorizedAlways)
+
+    #expect(PositioningAuthorizationStatus.notDetermined.isAuthorized == false)
+    #expect(PositioningAuthorizationStatus.restricted.isAuthorized == false)
+    #expect(PositioningAuthorizationStatus.denied.isAuthorized == false)
+    #expect(PositioningAuthorizationStatus.unknown.isAuthorized == false)
+    #expect(PositioningAuthorizationStatus.authorizedWhenInUse.isAuthorized == true)
+    #expect(PositioningAuthorizationStatus.authorizedAlways.isAuthorized == true)
+  }
+
   // MARK: - Helpers
 
   private func makeLocation(

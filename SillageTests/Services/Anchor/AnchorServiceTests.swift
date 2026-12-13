@@ -41,14 +41,14 @@ final class MockPositioningService: PositioningService {
     
     @discardableResult
     @MainActor
-    func yield(_ value: CLAuthorizationStatus) -> AsyncStream<CLAuthorizationStatus>.Continuation.YieldResult {
+    func yield(_ value: PositioningAuthorizationStatus) -> AsyncStream<PositioningAuthorizationStatus>.Continuation.YieldResult {
       service?.yieldAuth(value)
       return .enqueued(remaining: 0)
     }
   }
 
   private var locationContinuations: [UUID: AsyncStream<PositioningState>.Continuation] = [:]
-  private var authContinuations: [UUID: AsyncStream<CLAuthorizationStatus>.Continuation] = [:]
+  private var authContinuations: [UUID: AsyncStream<PositioningAuthorizationStatus>.Continuation] = [:]
 
   private(set) var locationUpdatesAccessCount = 0
 
@@ -75,8 +75,8 @@ final class MockPositioningService: PositioningService {
     return stream
   }
 
-  var authorizationStatusStream: AsyncStream<CLAuthorizationStatus> {
-    let (stream, continuation) = AsyncStream.makeStream(of: CLAuthorizationStatus.self)
+  var authorizationStatusStream: AsyncStream<PositioningAuthorizationStatus> {
+    let (stream, continuation) = AsyncStream.makeStream(of: PositioningAuthorizationStatus.self)
     let id = UUID()
     authContinuations[id] = continuation
     continuation.onTermination = { [weak self] _ in
@@ -90,7 +90,7 @@ final class MockPositioningService: PositioningService {
   var locationContinuation: LocationContinuationWrapper?
   var currentDistanceFilter: PositioningDistanceFilter = .distance(Measurement(value: 10, unit: .meters))
   
-  var currentAuthorizationStatus: CLAuthorizationStatus = .notDetermined
+  var currentAuthorizationStatus: PositioningAuthorizationStatus = .notDetermined
   
   var authContinuation: AuthContinuationWrapper?
   
@@ -111,7 +111,7 @@ final class MockPositioningService: PositioningService {
     }
   }
 
-  func yieldAuth(_ status: CLAuthorizationStatus) {
+  func yieldAuth(_ status: PositioningAuthorizationStatus) {
     self.currentAuthorizationStatus = status
     for continuation in authContinuations.values {
       continuation.yield(status)
