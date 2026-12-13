@@ -315,45 +315,14 @@ final class ChartViewModel {
   /// Computes an initial end point positioned at a fixed screen distance from point A, independent of the map's zoom level.
   func startMeasuring(from coordinate: CLLocationCoordinate2D) {
     chartInteractedByUser()
-    let initialEnd = computeInitialMeasureEndCoordinate(from: coordinate)
+    let initialEnd = MeasureToolGeometry.initialEndCoordinate(
+      from: coordinate,
+      mapScale: mapScale,
+      zoomLevel: zoomLevel,
+      chartDirection: chartDirection,
+      screenDistancePoints: Double(AppConstants.Map.measureInitialPinScreenDistance)
+    )
     measureToolViewModel.start(at: coordinate, initialEnd: initialEnd)
-  }
-
-  /// Computes an initial end coordinate positioned at a fixed screen distance from the start point,
-  /// guaranteeing that the distance between Pin A and Pin B on the screen is strictly independent of the map zoom level.
-  func computeInitialMeasureEndCoordinate(from coordinate: CLLocationCoordinate2D) -> CLLocationCoordinate2D {
-    // 1. Retrieve current map scale (meters per point), or fallback to standard MapLibre Web Mercator (512pt) calculation for current zoom
-    let mppMeters: Double
-    if let mapScale {
-      mppMeters = mapScale.converted(to: .meters).value
-    } else {
-      let latRadians = Measurement(value: coordinate.latitude, unit: UnitAngle.degrees).converted(to: .radians).value
-      let calculatedMpp = AppConstants.Map.earthEquatorialMetersPerPointAtZoomZero * cos(latRadians) / pow(2.0, zoomLevel)
-      mppMeters = max(calculatedMpp, 0.05)
-    }
-
-    // 2. Physical ground distance corresponding to the fixed screen distance in points
-    let groundDistance = Measurement(
-      value: AppConstants.Map.measureInitialPinScreenDistance * mppMeters,
-      unit: UnitLength.meters
-    )
-
-    // 3. Orient towards the upper right of the screen (45°), normalized in [0, 360) and taking chart rotation into account
-    let screenBearing = Measurement(value: 45.0, unit: UnitAngle.degrees)
-    let rawBearing = screenBearing + chartDirection
-    let geographicBearing = Measurement(value: rawBearing.normalizedDegrees, unit: UnitAngle.degrees)
-
-    // 4. Project coordinates using Rhumb line (preserving constant bearing on Mercator chart) or Great Circle
-    if let projectedCoord = coordinate.rhumbCoordinate(atDistance: groundDistance, bearing: geographicBearing) ??
-                            coordinate.greatCircleCoordinate(atDistance: groundDistance, bearing: geographicBearing) {
-      return projectedCoord
-    }
-
-    // Fallback in extreme degenerate conditions
-    return CLLocationCoordinate2D(
-      latitude: coordinate.latitude + 0.001,
-      longitude: coordinate.longitude + 0.001
-    )
   }
 
   // MARK: - Camera Multicast Stream
@@ -949,91 +918,43 @@ final class ChartViewModel {
       return
     }
 
-    let targetLayer: String?
-    if let id = activeLayerID, !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-      targetLayer = id
-    } else if case .remoteGeoGarage(_, let layerID) = currentChartSource, !layerID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-      targetLayer = layerID
-    } else {
-      targetLayer = availableGeoGarageLayers.first?.layer
+    let availableLayers = availableGeoGarageLayers.map {
+      OfflineMaskBuilder.LayerDescriptor(id: $0.layer, displayName: $0.brandName)
     }
-
-    let availableLayers = self.availableGeoGarageLayers
+    let downloadDescriptors = downloads.map {
+      OfflineMaskBuilder.DownloadDescriptor(
+        id: $0.id.uuidString,
+        layerID: $0.layerID,
+        layerName: $0.layerName,
+        boundsWKT: $0.boundsWKT,
+        customName: $0.customName
+      )
+    }
+    let targetLayer = OfflineMaskBuilder.resolveTargetLayer(
+      activeLayerID: activeLayerID,
+      currentChartSource: currentChartSource,
+      availableLayers: availableLayers
+    )
 
     let task = Task.detached(priority: .userInitiated) { [weak self] in
       if Task.isCancelled { return }
 
-      let matchingDownloads: [OfflineChartDownload]
-      if let targetLayer = targetLayer?.trimmingCharacters(in: .whitespacesAndNewlines), !targetLayer.isEmpty {
-        let targetLower = targetLayer.lowercased()
-        var validTargetIdentifiers: Set<String> = [targetLower]
-        if let matchingLayer = availableLayers.first(where: {
-          $0.layer.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) == targetLower ||
-          $0.brandName.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) == targetLower
-        }) {
-          validTargetIdentifiers.insert(matchingLayer.layer.lowercased().trimmingCharacters(in: .whitespacesAndNewlines))
-          validTargetIdentifiers.insert(matchingLayer.brandName.lowercased().trimmingCharacters(in: .whitespacesAndNewlines))
-        }
-
-        matchingDownloads = downloads.filter { download in
-          let downloadLayerID = download.layerID.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-          let downloadLayerName = download.layerName.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-
-          // Strict equality only: substring matching made "layer1" match "layer10".
-          return validTargetIdentifiers.contains(downloadLayerID) || validTargetIdentifiers.contains(downloadLayerName)
-        }
-      } else {
-        matchingDownloads = []
-      }
-
-      if Task.isCancelled { return }
-
-      var regionLabels: [OfflineRegionLabelInfo] = []
-      var savedBoxes: [GeographicBoundingBox] = []
-      savedBoxes.reserveCapacity(matchingDownloads.count)
-      regionLabels.reserveCapacity(matchingDownloads.count)
-
-      for download in matchingDownloads {
-        guard let box = GeographicBoundingBox(wkt: download.boundsWKT) else {
-          continue
-        }
-        savedBoxes.append(box)
-
-        // Strict validation: Reject empty or whitespace-only names to prevent dummy values/empty labels
-        let effectiveName: String?
-        if let custom = download.customName?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty {
-          effectiveName = custom
-        } else {
-          let layerNameTrimmed = download.layerName.trimmingCharacters(in: .whitespacesAndNewlines)
-          effectiveName = layerNameTrimmed.isEmpty ? nil : layerNameTrimmed
-        }
-
-        if let validName = effectiveName {
-          regionLabels.append(
-            OfflineRegionLabelInfo(
-              id: download.id.uuidString,
-              name: validName,
-              coordinate: box.center
-            )
-          )
-        }
-      }
-
-      let savedPolygons = savedBoxes.map { $0.polygonCoordinates }
-
-      var allBoxes = savedBoxes
-      if let selectedBounds {
-        allBoxes.append(selectedBounds)
-      }
-      let maskHoles = GeographicBoundingBox.mergeIntoNonIntersectingPolygons(allBoxes)
+      let geometry = OfflineMaskBuilder.build(
+        targetLayer: targetLayer,
+        availableLayers: availableLayers,
+        selectedBounds: selectedBounds,
+        downloads: downloadDescriptors
+      )
 
       if Task.isCancelled { return }
 
       let visualState = OfflineMaskVisualState(
         isActive: true,
-        maskHoles: maskHoles,
-        savedOfflinePolygons: savedPolygons,
-        regionLabels: regionLabels
+        maskHoles: geometry.maskHoles,
+        savedOfflinePolygons: geometry.savedOfflinePolygons,
+        regionLabels: geometry.regionLabels.map {
+          OfflineRegionLabelInfo(id: $0.id, name: $0.name, coordinate: $0.coordinate)
+        }
       )
 
       await MainActor.run { [weak self] in
@@ -1295,22 +1216,22 @@ final class ChartViewModel {
       return
     }
     
-    let (visualState, bounds) = await Task.detached(priority: .userInitiated) {
-      Self.processTrackData(points)
+    let geometry = await Task.detached(priority: .userInitiated) {
+      TrackGeometryBuilder.build(from: points)
     }.value
 
     guard generation == savedTrackLoadGeneration else { return }
-    guard let visualState = visualState else {
+    guard let geometry else {
       clearSavedTrack()
       return
     }
     
-    self.savedTrackVisualState = visualState
+    self.savedTrackVisualState = SavedTrackVisualState(segments: geometry.segments)
     self.displayedTrackSessionID = sessionID
     setupDisplayedTrackObservation(sessionID: sessionID)
     
     if centerOnTrack {
-      if let bounds = bounds {
+      if let bounds = geometry.bounds {
         let event = CameraMoveEvent.fitBounds(bounds: bounds, padding: UIEdgeInsets(top: resolvedPadding, left: resolvedPadding, bottom: resolvedPadding, right: resolvedPadding), animated: true)
         emitCameraMove(event)
       } else if let firstPoint = points.first {
@@ -1345,67 +1266,6 @@ final class ChartViewModel {
     displayedTrackObservationTask = nil
     self.savedTrackVisualState = nil
     self.displayedTrackSessionID = nil
-  }
-  
-  nonisolated private static func processTrackData(_ points: [TrackPoint]) -> (SavedTrackVisualState?, GeographicBoundingBox?) {
-    guard points.count >= 2 else { return (nil, nil) }
-    
-    let strideCount = max(1, points.count / 10000)
-    
-    var minLat = 90.0, maxLat = -90.0
-    var minLon = 180.0, maxLon = -180.0
-    
-    var segments: [[CLLocationCoordinate2D]] = []
-    var currentSegment: [CLLocationCoordinate2D] = []
-    var currentSegmentIndex: Int?
-    var lastLon: Double?
-    var crossesAntimeridian = false
-    
-    for (index, point) in points.enumerated() {
-      if index % strideCount != 0 && index != 0 && index != points.count - 1 {
-        continue
-      }
-      
-      let lat = point.coordinate.latitude
-      let lon = point.coordinate.longitude
-      
-      if lat < minLat { minLat = lat }
-      if lat > maxLat { maxLat = lat }
-      if lon < minLon { minLon = lon }
-      if lon > maxLon { maxLon = lon }
-      
-      if let lLon = lastLon, abs(lon - lLon) > 180 {
-        crossesAntimeridian = true
-      }
-      lastLon = lon
-      
-      if let currentIdx = currentSegmentIndex, currentIdx != point.segmentIndex {
-        if currentSegment.count >= 2 {
-          segments.append(currentSegment)
-        }
-        currentSegment = []
-      }
-      currentSegmentIndex = point.segmentIndex
-      currentSegment.append(CLLocationCoordinate2D(latitude: lat, longitude: lon))
-    }
-    
-    if currentSegment.count >= 2 {
-      segments.append(currentSegment)
-    }
-    
-    guard !segments.isEmpty else { return (nil, nil) }
-    
-    let bounds: GeographicBoundingBox?
-    if crossesAntimeridian {
-      bounds = nil
-    } else {
-      bounds = GeographicBoundingBox(
-        southWest: CLLocationCoordinate2D(latitude: minLat, longitude: minLon),
-        northEast: CLLocationCoordinate2D(latitude: maxLat, longitude: maxLon)
-      )
-    }
-    
-    return (SavedTrackVisualState(segments: segments), bounds)
   }
 
   // MARK: - Persistence
