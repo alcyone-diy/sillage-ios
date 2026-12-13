@@ -421,7 +421,6 @@ struct ActiveNavigationServiceTests {
       preferencesService: preferencesService,
       authService: MockGeoGarageAuthService(),
       anchorService: anchorService,
-      anchorViewModel: AnchorViewModel(anchorService: anchorService),
       waypointService: waypointService,
       activeNavigationService: activeNavigationService
     )
@@ -510,7 +509,6 @@ struct ActiveNavigationServiceTests {
       preferencesService: preferencesService,
       authService: MockGeoGarageAuthService(),
       anchorService: anchorService,
-      anchorViewModel: AnchorViewModel(anchorService: anchorService),
       databaseManager: db,
       waypointService: waypointService,
       activeNavigationService: activeNavigationService

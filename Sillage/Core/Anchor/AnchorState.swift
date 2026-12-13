@@ -24,6 +24,8 @@ public struct AnchorState: Sendable, Equatable {
   public let isSensorDegraded: Bool
   /// An armed watch has not received a fresh fix for a while; the silence alarm is pending (no siren yet).
   public let isSignalUncertain: Bool
+  /// Transient UI setup/adjustment preview published while the user configures or repositions the anchor.
+  public let setupPreview: AnchorSetupPreview?
   
   public init(
     activeWatch: AnchorWatch? = nil,
@@ -34,7 +36,8 @@ public struct AnchorState: Sendable, Equatable {
     gpsAccuracy: Measurement<UnitLength>? = nil,
     isMuted: Bool = false,
     isSensorDegraded: Bool = false,
-    isSignalUncertain: Bool = false
+    isSignalUncertain: Bool = false,
+    setupPreview: AnchorSetupPreview? = nil
   ) {
     self.activeWatch = activeWatch
     self.status = status
@@ -45,5 +48,6 @@ public struct AnchorState: Sendable, Equatable {
     self.isMuted = isMuted
     self.isSensorDegraded = isSensorDegraded
     self.isSignalUncertain = isSignalUncertain
+    self.setupPreview = setupPreview
   }
 }

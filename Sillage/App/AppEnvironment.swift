@@ -314,7 +314,6 @@ final class AppEnvironment {
       chartCatalogService: chartCatalogService,
       geoGarageSessionService: geoGarageSessionService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       trackService: navServices.trackService,
       trackRecordingService: navServices.trackRecordingService,
       waypointService: navServices.waypointService,

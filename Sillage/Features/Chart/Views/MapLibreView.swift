@@ -78,8 +78,8 @@ struct MapLibreView: UIViewRepresentable {
       let measureVM = viewModel.measureToolViewModel
 
       let isPositionPickerCrosshairDisplayed =
-        viewModel.anchorViewModel.isAdjustingAnchor ||
-        viewModel.anchorViewModel.isPreparingDropAnchor ||
+        viewModel.isAdjustingAnchor ||
+        viewModel.isPreparingDropAnchor ||
         viewModel.waypointAdjustmentSession != nil ||
         viewModel.routeBuilderViewModel.isActive
 

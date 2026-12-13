@@ -34,7 +34,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     
 
     // Act
@@ -45,7 +44,6 @@ final class ChartViewModelTests: XCTestCase {
       preferencesService: preferencesService,
       authService: mockAuthService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       waypointService: nil,
       messageService: messageService,
       keychainManager: mockKeychain
@@ -82,7 +80,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     
 
     // Act
@@ -93,7 +90,6 @@ final class ChartViewModelTests: XCTestCase {
       preferencesService: preferencesService,
       authService: mockAuthService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       waypointService: nil,
       messageService: messageService,
       keychainManager: mockKeychain
@@ -127,7 +123,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
 
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
     let viewModel = ChartViewModel(
@@ -136,7 +131,6 @@ final class ChartViewModelTests: XCTestCase {
       preferencesService: preferencesService,
       authService: mockAuthService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       waypointService: nil,
       messageService: messageService
     )
@@ -161,7 +155,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     let viewModel = ChartViewModel(
@@ -170,7 +163,6 @@ final class ChartViewModelTests: XCTestCase {
       preferencesService: preferencesService,
       authService: mockAuthService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       waypointService: nil,
       messageService: MessageService()
     )
@@ -211,7 +203,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
 
     // Act
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
@@ -221,7 +212,6 @@ final class ChartViewModelTests: XCTestCase {
       preferencesService: preferencesService,
       authService: mockAuthService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       waypointService: nil,
       messageService: messageService,
       keychainManager: mockKeychain
@@ -259,7 +249,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
 
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
     let viewModel = ChartViewModel(
@@ -268,7 +257,6 @@ final class ChartViewModelTests: XCTestCase {
       preferencesService: preferencesService,
       authService: mockAuthService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       waypointService: nil,
       messageService: messageService
     )
@@ -309,7 +297,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
 
     // Act
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
@@ -319,7 +306,6 @@ final class ChartViewModelTests: XCTestCase {
       preferencesService: preferencesService,
       authService: mockAuthService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       waypointService: nil,
       messageService: messageService,
       keychainManager: mockKeychain
@@ -351,7 +337,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     let viewModel = ChartViewModel(
@@ -360,7 +345,6 @@ final class ChartViewModelTests: XCTestCase {
       preferencesService: preferencesService,
       authService: mockAuthService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       waypointService: nil,
       messageService: messageService,
       keychainManager: mockKeychain
@@ -392,7 +376,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
 
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
     let viewModel = ChartViewModel(
@@ -401,7 +384,6 @@ final class ChartViewModelTests: XCTestCase {
       preferencesService: preferencesService,
       authService: mockAuthService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       waypointService: nil,
       messageService: messageService
     )
@@ -423,7 +405,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
 
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
     let viewModel = ChartViewModel(
@@ -432,7 +413,6 @@ final class ChartViewModelTests: XCTestCase {
       preferencesService: preferencesService,
       authService: mockAuthService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       waypointService: nil,
       messageService: nil
     )
@@ -465,7 +445,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
 
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
     let viewModel = ChartViewModel(
@@ -474,7 +453,6 @@ final class ChartViewModelTests: XCTestCase {
       preferencesService: preferencesService,
       authService: mockAuthService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       waypointService: nil,
       messageService: messageService
     )
@@ -498,7 +476,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     let viewModel = ChartViewModel(
@@ -506,8 +483,7 @@ final class ChartViewModelTests: XCTestCase {
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       authService: MockGeoGarageAuthService(),
-      anchorService: anchorService,
-      anchorViewModel: anchorViewModel
+      anchorService: anchorService
     )
 
     viewModel.switchChartSource(to: .remoteGeoGarage(clientID: "test_client", layerID: "test_layer"))
@@ -525,7 +501,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     let viewModel = ChartViewModel(
@@ -533,8 +508,7 @@ final class ChartViewModelTests: XCTestCase {
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       authService: MockGeoGarageAuthService(),
-      anchorService: anchorService,
-      anchorViewModel: anchorViewModel
+      anchorService: anchorService
     )
 
     viewModel.switchChartSource(to: .openSeaMap)
@@ -653,7 +627,6 @@ final class ChartViewModelTests: XCTestCase {
       backgroundMonitoringService: backgroundMonitoringService,
       stateStore: MockAnchorStateStore()
     )
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     return ChartViewModel(
@@ -661,8 +634,7 @@ final class ChartViewModelTests: XCTestCase {
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       authService: MockGeoGarageAuthService(),
-      anchorService: anchorService,
-      anchorViewModel: anchorViewModel
+      anchorService: anchorService
     )
   }
 
@@ -806,8 +778,7 @@ final class ChartViewModelTests: XCTestCase {
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       authService: MockGeoGarageAuthService(),
-      anchorService: anchorService,
-      anchorViewModel: anchorViewModel
+      anchorService: anchorService
     )
 
     XCTAssertFalse(viewModel.isActionConfirmationCardActive)
@@ -831,7 +802,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
     instrumentDampingService.start()
 
@@ -840,8 +810,7 @@ final class ChartViewModelTests: XCTestCase {
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       authService: MockGeoGarageAuthService(),
-      anchorService: anchorService,
-      anchorViewModel: anchorViewModel
+      anchorService: anchorService
     )
 
     let expectedCoord = CLLocationCoordinate2D(latitude: 48.8566, longitude: 2.3522)
@@ -895,7 +864,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     let viewModel = ChartViewModel(
@@ -903,8 +871,7 @@ final class ChartViewModelTests: XCTestCase {
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       authService: MockGeoGarageAuthService(),
-      anchorService: anchorService,
-      anchorViewModel: anchorViewModel
+      anchorService: anchorService
     )
 
     let initialCenter = CLLocationCoordinate2D(latitude: 47.0, longitude: -3.0)
@@ -947,7 +914,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     let viewModel = ChartViewModel(
@@ -955,8 +921,7 @@ final class ChartViewModelTests: XCTestCase {
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       authService: MockGeoGarageAuthService(),
-      anchorService: anchorService,
-      anchorViewModel: anchorViewModel
+      anchorService: anchorService
     )
 
     viewModel.updateMapScaleAndZoomImmediately(metersPerPoint: 10.0, zoomLevel: 12.0)
@@ -985,7 +950,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     let viewModel = ChartViewModel(
@@ -993,8 +957,7 @@ final class ChartViewModelTests: XCTestCase {
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       authService: mockAuthService,
-      anchorService: anchorService,
-      anchorViewModel: anchorViewModel
+      anchorService: anchorService
     )
 
     // Initially or with OpenSeaMap
@@ -1016,7 +979,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let mockAuthService = MockGeoGarageAuthService()
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
@@ -1025,8 +987,7 @@ final class ChartViewModelTests: XCTestCase {
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       authService: mockAuthService,
-      anchorService: anchorService,
-      anchorViewModel: anchorViewModel
+      anchorService: anchorService
     )
 
     let pinACoord = CLLocationCoordinate2D(latitude: 48.0, longitude: -4.0)
@@ -1084,7 +1045,6 @@ final class ChartViewModelTests: XCTestCase {
       backgroundMonitoringService: backgroundMonitoringService,
       stateStore: MockAnchorStateStore()
     )
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     let viewModel = ChartViewModel(
@@ -1092,8 +1052,7 @@ final class ChartViewModelTests: XCTestCase {
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       authService: mockAuthService,
-      anchorService: anchorService,
-      anchorViewModel: anchorViewModel
+      anchorService: anchorService
     )
 
     let initialSource: ChartSource = .openSeaMap
@@ -1125,7 +1084,6 @@ final class ChartViewModelTests: XCTestCase {
       backgroundMonitoringService: backgroundMonitoringService,
       stateStore: MockAnchorStateStore()
     )
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     let viewModel = ChartViewModel(
@@ -1133,8 +1091,7 @@ final class ChartViewModelTests: XCTestCase {
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       authService: mockAuthService,
-      anchorService: anchorService,
-      anchorViewModel: anchorViewModel
+      anchorService: anchorService
     )
 
     let dummyURL = URL(fileURLWithPath: "/path/to/harbor_detail.mbtiles")
@@ -1166,7 +1123,6 @@ final class ChartViewModelTests: XCTestCase {
       backgroundMonitoringService: backgroundMonitoringService,
       stateStore: MockAnchorStateStore()
     )
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     let viewModel = ChartViewModel(
@@ -1175,7 +1131,6 @@ final class ChartViewModelTests: XCTestCase {
       preferencesService: preferencesService,
       authService: mockAuthService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       configuration: AppConfiguration(geoGarageClientID: "test_client_id")
     )
 
@@ -1208,7 +1163,6 @@ final class ChartViewModelTests: XCTestCase {
       backgroundMonitoringService: backgroundMonitoringService,
       stateStore: MockAnchorStateStore()
     )
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
     let db = try DatabaseManager.inMemory()
     let waypointService = WaypointService(databaseManager: db)
@@ -1230,7 +1184,6 @@ final class ChartViewModelTests: XCTestCase {
       preferencesService: preferencesService,
       authService: mockAuthService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       waypointService: waypointService,
       activeNavigationService: activeNavigationService
     )
@@ -1265,7 +1218,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     let viewModel = ChartViewModel(
@@ -1273,8 +1225,7 @@ final class ChartViewModelTests: XCTestCase {
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       authService: MockGeoGarageAuthService(),
-      anchorService: anchorService,
-      anchorViewModel: anchorViewModel
+      anchorService: anchorService
     )
 
     viewModel.trackingMode = .courseUp
@@ -1295,7 +1246,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     // Test 0: default on first launch without saved preferences (mode rien / .free)
@@ -1304,8 +1254,7 @@ final class ChartViewModelTests: XCTestCase {
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       authService: MockGeoGarageAuthService(),
-      anchorService: anchorService,
-      anchorViewModel: anchorViewModel
+      anchorService: anchorService
     )
     XCTAssertEqual(vmDefault.trackingMode, .free, "ChartViewModel must default to .free tracking mode on first launch")
 
@@ -1316,8 +1265,7 @@ final class ChartViewModelTests: XCTestCase {
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       authService: MockGeoGarageAuthService(),
-      anchorService: anchorService,
-      anchorViewModel: anchorViewModel
+      anchorService: anchorService
     )
     XCTAssertEqual(vmCourseUp.trackingMode, .courseUp, "ChartViewModel must restore .courseUp tracking mode from preferences on init")
 
@@ -1328,8 +1276,7 @@ final class ChartViewModelTests: XCTestCase {
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       authService: MockGeoGarageAuthService(),
-      anchorService: anchorService,
-      anchorViewModel: anchorViewModel
+      anchorService: anchorService
     )
     XCTAssertEqual(vmNorthUp.trackingMode, .northUp, "ChartViewModel must restore .northUp tracking mode from preferences on init")
 
@@ -1340,8 +1287,7 @@ final class ChartViewModelTests: XCTestCase {
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       authService: MockGeoGarageAuthService(),
-      anchorService: anchorService,
-      anchorViewModel: anchorViewModel
+      anchorService: anchorService
     )
     XCTAssertEqual(vmFree.trackingMode, .free, "ChartViewModel must restore .free tracking mode from preferences on init")
   }
@@ -1356,7 +1302,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     preferencesService.savedTrackingMode = .northUp
@@ -1366,8 +1311,7 @@ final class ChartViewModelTests: XCTestCase {
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       authService: MockGeoGarageAuthService(),
-      anchorService: anchorService,
-      anchorViewModel: anchorViewModel
+      anchorService: anchorService
     )
 
     XCTAssertEqual(viewModel.trackingMode, .northUp)
@@ -1403,7 +1347,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     let viewModel = ChartViewModel(
@@ -1411,8 +1354,7 @@ final class ChartViewModelTests: XCTestCase {
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       authService: MockGeoGarageAuthService(),
-      anchorService: anchorService,
-      anchorViewModel: anchorViewModel
+      anchorService: anchorService
     )
 
     viewModel.trackingMode = .northUp
@@ -1467,8 +1409,7 @@ final class ChartViewModelTests: XCTestCase {
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       authService: MockGeoGarageAuthService(),
-      anchorService: anchorService,
-      anchorViewModel: anchorViewModel
+      anchorService: anchorService
     )
 
     viewModel.trackingMode = .northUp
@@ -1518,7 +1459,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let messageService = MessageService()
     let trackRecordingService = TrackRecordingService(
       positioningService: positioningService,
@@ -1540,7 +1480,6 @@ final class ChartViewModelTests: XCTestCase {
       preferencesService: preferencesService,
       authService: mockAuthService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       trackService: trackService,
       trackRecordingService: trackRecordingService,
       waypointService: waypointService,
@@ -1599,7 +1538,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let messageService = MessageService()
     let trackRecordingService = TrackRecordingService(
       positioningService: positioningService,
@@ -1621,7 +1559,6 @@ final class ChartViewModelTests: XCTestCase {
       preferencesService: preferencesService,
       authService: mockAuthService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       trackService: trackService,
       trackRecordingService: trackRecordingService,
       waypointService: waypointService,
@@ -1696,7 +1633,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: preferencesService, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
     let mockAuthService = MockGeoGarageAuthService()
     let messageService = MessageService()
@@ -1706,7 +1642,6 @@ final class ChartViewModelTests: XCTestCase {
       preferencesService: preferencesService,
       authService: mockAuthService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       waypointService: nil,
       messageService: messageService
     )
@@ -1744,7 +1679,6 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: prefs, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     return ChartViewModel(
@@ -1753,7 +1687,6 @@ final class ChartViewModelTests: XCTestCase {
       preferencesService: prefs,
       authService: auth,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       messageService: messageService
     )
   }
@@ -1796,7 +1729,6 @@ final class ChartViewModelTests: XCTestCase {
       backgroundMonitoringService: backgroundMonitoringService,
       stateStore: MockAnchorStateStore()
     )
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
 
     let viewModel = ChartViewModel(
@@ -1805,7 +1737,6 @@ final class ChartViewModelTests: XCTestCase {
       preferencesService: preferencesService,
       authService: mockAuthService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       configuration: AppConfiguration(geoGarageClientID: nil)
     )
 
@@ -2015,15 +1946,13 @@ final class ChartViewModelTests: XCTestCase {
     let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
     let anchorService = AnchorService(positioningService: positioningService, preferencesService: prefs, notificationService: LocalNotificationService(), permissionService: permissionService, backgroundMonitoringService: backgroundMonitoringService, stateStore: MockAnchorStateStore())
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
 
     let viewModel = ChartViewModel(
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
       preferencesService: prefs,
       authService: auth,
-      anchorService: anchorService,
-      anchorViewModel: anchorViewModel
+      anchorService: anchorService
     )
 
     try await waitFor { viewModel.vesselVisualState != nil }

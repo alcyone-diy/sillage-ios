@@ -46,6 +46,7 @@ final class AnchorService {
   private(set) var latestFix: NavigationFix?
   private(set) var currentDistance: Measurement<UnitLength>?
   private(set) var gpsAccuracy: Measurement<UnitLength>?
+  private(set) var setupPreview: AnchorSetupPreview?
   
   public var currentState: AnchorState {
     AnchorState(
@@ -57,7 +58,8 @@ final class AnchorService {
       gpsAccuracy: gpsAccuracy,
       isMuted: isMuted,
       isSensorDegraded: isSensorDegraded,
-      isSignalUncertain: isSignalUncertain
+      isSignalUncertain: isSignalUncertain,
+      setupPreview: setupPreview
     )
   }
   
@@ -250,6 +252,14 @@ final class AnchorService {
     startListeningToGPS()
   }
   
+  /// Publishes (or clears with `nil`) transient anchor setup/adjustment UI state so chart consumers
+  /// can react through `stateUpdates` without holding a reference to `AnchorViewModel`.
+  func setSetupPreview(_ preview: AnchorSetupPreview?) {
+    guard setupPreview != preview else { return }
+    setupPreview = preview
+    notifyStateChange()
+  }
+
   /// Technical Design Choice: Resource & Lifecycle Management
   /// Requests a foreground `LocationUpdateToken` when setup UI is active, preventing continuous high-frequency GPS drain
   /// when the user is not actively viewing or setting up an anchor.

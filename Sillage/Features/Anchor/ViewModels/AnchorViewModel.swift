@@ -28,11 +28,21 @@ final class AnchorViewModel {
   
   // MARK: - UI Configuration & Transient State
   
-  var configuredRadius: Measurement<UnitLength>
+  private(set) var configuredRadius: Measurement<UnitLength> {
+    didSet {
+      guard oldValue != configuredRadius else { return }
+      publishSetupPreview()
+    }
+  }
   private(set) var anchorDropError: String?
   
   /// Indicates whether the UI is currently in manual anchor position adjustment mode.
-  var isAdjustingAnchor: Bool = false
+  var isAdjustingAnchor: Bool = false {
+    didSet {
+      updateLocationUpdatesState()
+      publishSetupPreview()
+    }
+  }
 
   /// Technical Design Choice: Ephemeral Preparation Mode
   /// Indicates whether the UI is in full-screen drop anchor confirmation mode.
@@ -40,6 +50,7 @@ final class AnchorViewModel {
   var isPreparingDropAnchor: Bool = false {
     didSet {
       updateLocationUpdatesState()
+      publishSetupPreview()
     }
   }
 
@@ -49,6 +60,7 @@ final class AnchorViewModel {
   var isSetupModeActive: Bool = false {
     didSet {
       updateLocationUpdatesState()
+      publishSetupPreview()
     }
   }
 
@@ -66,6 +78,22 @@ final class AnchorViewModel {
     } else {
       anchorService.stopSetupLocationUpdates()
     }
+  }
+
+  /// Publishes transient setup state onto `AnchorService` so `ChartViewModel` can render setup visuals
+  /// and suspend camera follow without holding a reference to `AnchorViewModel`.
+  private func publishSetupPreview() {
+    guard isDisplayingSetupVisuals else {
+      anchorService.setSetupPreview(nil)
+      return
+    }
+    anchorService.setSetupPreview(
+      AnchorSetupPreview(
+        radius: configuredRadius,
+        isAdjustingAnchor: isAdjustingAnchor,
+        isPreparingDropAnchor: isPreparingDropAnchor
+      )
+    )
   }
   
   // MARK: - Reactive UI State Properties
@@ -263,12 +291,13 @@ final class AnchorViewModel {
   }
   
   private func updateRadius(to newRadius: Measurement<UnitLength>) {
-    self.configuredRadius = newRadius
+    // Update the service before mutating `configuredRadius` so `didSet`'s preview broadcast
+    // already carries the updated watch radius and never bounces back to the old radius in `applyState`.
     anchorService.defaultRadius = newRadius
-    
     if anchorService.status != .inactive {
       anchorService.update(radius: newRadius)
     }
+    self.configuredRadius = newRadius
   }
   
   func armAlarm() {

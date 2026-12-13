@@ -181,7 +181,6 @@ final class WaypointTests: XCTestCase {
       backgroundMonitoringService: backgroundMonitoringService,
       stateStore: MockAnchorStateStore()
     )
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
     let mockAuthService = MockGeoGarageAuthService()
     let messageService = MessageService()
@@ -192,7 +191,6 @@ final class WaypointTests: XCTestCase {
       preferencesService: preferencesService,
       authService: mockAuthService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       waypointService: service,
       messageService: messageService
     )
@@ -245,7 +243,6 @@ final class WaypointTests: XCTestCase {
       backgroundMonitoringService: backgroundMonitoringService,
       stateStore: MockAnchorStateStore()
     )
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
     let mockAuthService = MockGeoGarageAuthService()
     let messageService = MessageService()
@@ -256,7 +253,6 @@ final class WaypointTests: XCTestCase {
       preferencesService: preferencesService,
       authService: mockAuthService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       waypointService: service,
       messageService: messageService
     )
@@ -337,7 +333,6 @@ final class WaypointTests: XCTestCase {
       backgroundMonitoringService: backgroundMonitoringService,
       stateStore: MockAnchorStateStore()
     )
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
     let mockAuthService = MockGeoGarageAuthService()
     let messageService = MessageService()
@@ -348,7 +343,6 @@ final class WaypointTests: XCTestCase {
       preferencesService: preferencesService,
       authService: mockAuthService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       waypointService: service,
       messageService: messageService
     )
@@ -434,7 +428,6 @@ final class WaypointTests: XCTestCase {
       backgroundMonitoringService: backgroundMonitoringService,
       stateStore: MockAnchorStateStore()
     )
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
     let mockAuthService = MockGeoGarageAuthService()
     let messageService = MessageService()
@@ -445,7 +438,6 @@ final class WaypointTests: XCTestCase {
       preferencesService: preferencesService,
       authService: mockAuthService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       waypointService: service,
       messageService: messageService
     )
@@ -527,7 +519,6 @@ final class WaypointTests: XCTestCase {
       backgroundMonitoringService: backgroundMonitoringService,
       stateStore: MockAnchorStateStore()
     )
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
     let mockAuthService = MockGeoGarageAuthService()
     let messageService = MessageService()
@@ -538,7 +529,6 @@ final class WaypointTests: XCTestCase {
       preferencesService: preferencesService,
       authService: mockAuthService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       waypointService: service,
       messageService: messageService
     )
@@ -609,7 +599,6 @@ final class WaypointTests: XCTestCase {
       backgroundMonitoringService: backgroundMonitoringService,
       stateStore: MockAnchorStateStore()
     )
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
     let mockAuthService = MockGeoGarageAuthService()
     let messageService = MessageService()
@@ -620,7 +609,6 @@ final class WaypointTests: XCTestCase {
       preferencesService: preferencesService,
       authService: mockAuthService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       waypointService: service,
       messageService: messageService
     )
@@ -722,7 +710,6 @@ final class WaypointTests: XCTestCase {
       backgroundMonitoringService: backgroundMonitoringService,
       stateStore: MockAnchorStateStore()
     )
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
     let activeNavigationService = ActiveNavigationService(
       databaseManager: dbManager,
@@ -738,7 +725,6 @@ final class WaypointTests: XCTestCase {
       preferencesService: preferencesService,
       authService: mockAuthService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       waypointService: service,
       activeNavigationService: activeNavigationService,
       messageService: messageService
@@ -822,7 +808,6 @@ final class WaypointTests: XCTestCase {
       backgroundMonitoringService: backgroundMonitoringService,
       stateStore: MockAnchorStateStore()
     )
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
     let mockAuthService = MockGeoGarageAuthService()
     let messageService = MessageService()
@@ -833,7 +818,6 @@ final class WaypointTests: XCTestCase {
       preferencesService: preferencesService,
       authService: mockAuthService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       waypointService: service,
       messageService: messageService
     )

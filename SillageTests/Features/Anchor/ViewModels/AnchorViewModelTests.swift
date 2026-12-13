@@ -489,6 +489,151 @@ final class AnchorViewModelTests: XCTestCase {
     XCTAssertNil(anchorService.activeWatch)
   }
 
+  func testSetupPreview_publishedAndBroadcastOnModeAndRadiusChanges() async throws {
+    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let (anchorService, _, _) = await makeIsolatedAnchorService(directoryURL: tempDir)
+    let viewModel = AnchorViewModel(anchorService: anchorService)
+    let metricLocale = Locale(components: .init(languageCode: .french, script: nil, languageRegion: .france))
+
+    // Initial state: no setup visuals active -> preview is nil
+    XCTAssertNil(anchorService.currentState.setupPreview)
+
+    var receivedPreviews: [AnchorSetupPreview?] = []
+    let stream = anchorService.stateUpdates
+    let collector = Task { @MainActor in
+      for await state in stream {
+        receivedPreviews.append(state.setupPreview)
+      }
+    }
+    defer { collector.cancel() }
+
+    try await waitFor(timeout: .seconds(1)) { receivedPreviews.count == 1 }
+    XCTAssertNil(receivedPreviews.last ?? nil)
+
+    // 1. Entering setup mode publishes preview with configured radius
+    viewModel.isSetupModeActive = true
+    let expectedSetupPreview = AnchorSetupPreview(
+      radius: viewModel.configuredRadius,
+      isAdjustingAnchor: false,
+      isPreparingDropAnchor: false
+    )
+    XCTAssertEqual(anchorService.currentState.setupPreview, expectedSetupPreview)
+    try await waitFor(timeout: .seconds(1)) { receivedPreviews.last == expectedSetupPreview }
+
+    // 2. Incrementing radius while setup mode is active updates the published preview
+    viewModel.incrementRadius(locale: metricLocale)
+    let expectedRadiusPreview = AnchorSetupPreview(
+      radius: viewModel.configuredRadius,
+      isAdjustingAnchor: false,
+      isPreparingDropAnchor: false
+    )
+    XCTAssertEqual(anchorService.currentState.setupPreview, expectedRadiusPreview)
+    try await waitFor(timeout: .seconds(1)) { receivedPreviews.last == expectedRadiusPreview }
+
+    // 3. Entering drop preparation mode sets isPreparingDropAnchor
+    viewModel.startPreparingDropAnchor()
+    let expectedDropPreview = AnchorSetupPreview(
+      radius: viewModel.configuredRadius,
+      isAdjustingAnchor: false,
+      isPreparingDropAnchor: true
+    )
+    XCTAssertEqual(anchorService.currentState.setupPreview, expectedDropPreview)
+    viewModel.cancelPreparingDropAnchor()
+    XCTAssertEqual(anchorService.currentState.setupPreview, expectedRadiusPreview)
+
+    // 4. Entering manual adjustment sets isAdjustingAnchor; leaving all modes clears preview to nil
+    viewModel.isSetupModeActive = false
+    XCTAssertNil(anchorService.currentState.setupPreview)
+
+    viewModel.startAdjustingAnchor()
+    let expectedAdjustPreview = AnchorSetupPreview(
+      radius: viewModel.configuredRadius,
+      isAdjustingAnchor: true,
+      isPreparingDropAnchor: false
+    )
+    XCTAssertEqual(anchorService.currentState.setupPreview, expectedAdjustPreview)
+    try await waitFor(timeout: .seconds(1)) { receivedPreviews.last == expectedAdjustPreview }
+
+    viewModel.cancelAdjustAnchor()
+    XCTAssertNil(anchorService.currentState.setupPreview)
+    try await waitFor(timeout: .seconds(1)) { receivedPreviews.last == .some(nil) }
+  }
+
+  func testIncrementRadius_whileDroppedAndSetupModeActive_doesNotOscillate() async throws {
+    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let (anchorService, _, _) = await makeIsolatedAnchorService(directoryURL: tempDir)
+    let initialRadius = Measurement<UnitLength>(value: 50, unit: .meters)
+    let expectedRadius = Measurement<UnitLength>(value: 55, unit: .meters)
+    let metricLocale = Locale(components: .init(languageCode: .french, script: nil, languageRegion: .france))
+
+    anchorService.drop(
+      coordinate: CLLocationCoordinate2D(latitude: 47.2, longitude: -1.5),
+      radius: initialRadius
+    )
+
+    let viewModel = AnchorViewModel(anchorService: anchorService)
+    viewModel.isSetupModeActive = true
+    try await waitFor(timeout: .seconds(1)) {
+      viewModel.status == .dropped && viewModel.configuredRadius == initialRadius
+    }
+
+    @MainActor
+    final class StateRecorder {
+      var didReceiveInitialSnapshot = false
+      var isRecording = false
+      var emittedStates: [Sillage.AnchorState] = []
+      var observedRadii: [Measurement<UnitLength>] = []
+    }
+    let recorder = StateRecorder()
+    let stream = anchorService.stateUpdates
+    let collector = Task { @MainActor in
+      for await state in stream {
+        recorder.didReceiveInitialSnapshot = true
+        if recorder.isRecording {
+          recorder.emittedStates.append(state)
+          recorder.observedRadii.append(viewModel.configuredRadius)
+        }
+      }
+    }
+    defer { collector.cancel() }
+
+    // Wait deterministically for the initial snapshot emitted on subscription before starting to record
+    try await waitFor(timeout: .seconds(1)) { recorder.didReceiveInitialSnapshot }
+    recorder.isRecording = true
+
+    viewModel.incrementRadius(locale: metricLocale)
+    XCTAssertEqual(viewModel.configuredRadius, expectedRadius)
+
+    try await waitFor(timeout: .seconds(1)) {
+      recorder.emittedStates.last?.setupPreview?.radius == expectedRadius
+    }
+    // Give any stray feedback loop ample time to surface if oscillation were present
+    try await Task.sleep(for: .milliseconds(100))
+
+    XCTAssertEqual(viewModel.configuredRadius, expectedRadius)
+    XCTAssertEqual(anchorService.activeWatch?.radius, expectedRadius)
+    XCTAssertEqual(anchorService.setupPreview?.radius, expectedRadius)
+    XCTAssertTrue(
+      recorder.emittedStates.allSatisfy { $0.activeWatch?.radius == expectedRadius },
+      "Every state emitted after incrementRadius must carry the updated watch radius without reverting to \(initialRadius)"
+    )
+    XCTAssertTrue(
+      recorder.observedRadii.allSatisfy { $0 == expectedRadius },
+      "configuredRadius must never dip back to the old radius while draining stateUpdates"
+    )
+    XCTAssertLessThanOrEqual(
+      recorder.emittedStates.count,
+      2,
+      "Expected at most 2 broadcasts (watch update + setupPreview update), got \(recorder.emittedStates.count)"
+    )
+  }
+
   private func makeIsolatedAnchorService(
     directoryURL: URL
   ) async -> (AnchorService, AnchorViewModelMockPositioningService, MockNotificationService) {

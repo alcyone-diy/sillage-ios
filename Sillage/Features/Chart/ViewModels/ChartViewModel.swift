@@ -44,10 +44,24 @@ final class ChartViewModel {
   /// so framed content stays clear of the HUD whatever its height (1 or 2 rows). `nil` until measured.
   var hudBottomEdge: CGFloat?
 
+  /// Mirrors `anchorService.setupPreview` inside `@Observable` tracking so SwiftUI views
+  /// reading `isActionConfirmationCardActive` invalidate when the preview changes, without tracking 1 Hz GPS fixes.
+  private var observedAnchorSetupPreview: AnchorSetupPreview?
+
+  var isAdjustingAnchor: Bool {
+    _ = observedAnchorSetupPreview
+    return anchorService.setupPreview?.isAdjustingAnchor == true
+  }
+
+  var isPreparingDropAnchor: Bool {
+    _ = observedAnchorSetupPreview
+    return anchorService.setupPreview?.isPreparingDropAnchor == true
+  }
+
   var isActionConfirmationCardActive: Bool {
     get {
-      return anchorViewModel.isAdjustingAnchor ||
-             anchorViewModel.isPreparingDropAnchor ||
+      return isAdjustingAnchor ||
+             isPreparingDropAnchor ||
              waypointAdjustmentSession != nil ||
              routeBuilderViewModel.isActive ||
              _isActionConfirmationCardActiveOverride
@@ -130,7 +144,6 @@ final class ChartViewModel {
   private let trackService: TrackService
   private let trackRecordingService: TrackRecordingService
   private let anchorService: AnchorService
-  let anchorViewModel: AnchorViewModel
   let calloutViewModel = MapCalloutViewModel()
   let measureToolViewModel = MeasureToolViewModel()
   let routeBuilderViewModel = RouteBuilderViewModel()
@@ -331,7 +344,6 @@ final class ChartViewModel {
     chartCatalogService: ChartCatalogService,
     geoGarageSessionService: GeoGarageSessionService,
     anchorService: AnchorService,
-    anchorViewModel: AnchorViewModel,
     trackService: TrackService,
     trackRecordingService: TrackRecordingService,
     waypointService: WaypointService,
@@ -343,7 +355,6 @@ final class ChartViewModel {
     self.chartCatalogService = chartCatalogService
     self.geoGarageSessionService = geoGarageSessionService
     self.anchorService = anchorService
-    self.anchorViewModel = anchorViewModel
     self.waypointService = waypointService
     self.activeNavigationService = activeNavigationService
     self.activeRouteService = activeRouteService
@@ -371,7 +382,7 @@ final class ChartViewModel {
     setupCatalogStreams()
     setupInstrumentTask()
     setupWaypointService(generation: generation)
-    setupAnchorService(generation: generation)
+    setupAnchorService()
     setupTrackRecordingService()
     observePreferences(generation: generation)
     if let displayedTrackSessionID {
@@ -656,47 +667,34 @@ final class ChartViewModel {
 
   // MARK: - Anchor Observation
   
-  private func setupAnchorService(generation: UInt64) {
+  private func setupAnchorService() {
+    handleAnchorStateChange()
+
     // Subscribe synchronously so no anchor state change is missed between `start()` and the first Task tick.
     let stateUpdates = anchorService.stateUpdates
     anchorObservationTask = TaskCancellable(Task { @MainActor [weak self] in
-      // Process initial state safely without persistent strong capture
-      self?.handleAnchorStateChange()
-
       for await _ in stateUpdates {
         guard !Task.isCancelled else { break }
         self?.handleAnchorStateChange()
       }
     })
-    
-    observeAnchorSetupMode(generation: generation)
-  }
-
-  private func observeAnchorSetupMode(generation: UInt64) {
-    let anchorViewModel = self.anchorViewModel
-    withObservationTracking {
-      _ = anchorViewModel.isDisplayingSetupVisuals
-      _ = anchorViewModel.configuredRadius
-      _ = anchorViewModel.anchorCoordinate
-    } onChange: { [weak self] in
-      Task { @MainActor [weak self] in
-        guard let self, self.isStarted, self.observationGeneration == generation else { return }
-        self.handleAnchorStateChange()
-        self.observeAnchorSetupMode(generation: generation)
-      }
-    }
   }
   
   private func handleAnchorStateChange(vesselCoord: CLLocationCoordinate2D? = nil) {
+    let setupPreview = anchorService.setupPreview
+    if observedAnchorSetupPreview != setupPreview {
+      observedAnchorSetupPreview = setupPreview
+    }
+
     let status = anchorService.status
     let currentVesselCoord = vesselCoord ?? instrumentDampingService.state?.coordinate
     
     if status == .inactive {
-      if anchorViewModel.isDisplayingSetupVisuals, let coord = currentVesselCoord {
+      if let preview = setupPreview, let coord = currentVesselCoord {
         anchorVisualState = AnchorVisualState(
           status: .setup,
           pointCoordinate: coord,
-          radius: anchorViewModel.configuredRadius,
+          radius: preview.radius,
           vesselCoordinate: nil
         )
       } else {
@@ -773,7 +771,7 @@ final class ChartViewModel {
     /// 1. While manual anchor position adjustment is active, to avoid pulling the camera while aiming with the crosshair.
     /// 2. While the user is actively touching/panning the map (`isMapMoving`), preventing GPS fixes from fighting
     ///    the user's touch within the tolerance margin. Once the gesture finishes, centering resumes deterministically.
-    if trackingMode != .free, !isMapMoving, !anchorViewModel.isAdjustingAnchor, waypointAdjustmentSession == nil, let coordinate = state.coordinate {
+    if trackingMode != .free, !isMapMoving, !isAdjustingAnchor, waypointAdjustmentSession == nil, let coordinate = state.coordinate {
       let heading = (trackingMode == .courseUp) ? state.smoothedCOG : nil
       let event = CameraMoveEvent.center(coordinate: coordinate, zoom: nil, heading: heading)
       emitCameraMove(event)

@@ -10,6 +10,7 @@
 
 import XCTest
 import CoreLocation
+import Observation
 @testable import Sillage
 
 @MainActor
@@ -17,9 +18,11 @@ final class ChartViewModelLifecycleTests: XCTestCase {
 
   private struct Fixture {
     let chartVM: ChartViewModel
+    let anchorService: AnchorService
     let waypointService: WaypointService
     let trackRecordingService: TrackRecordingService
     let positioningService: MockPositioningService
+    let instrumentDampingService: InstrumentDampingService<ContinuousClock>
     let appVM: AppViewModel
   }
 
@@ -38,7 +41,7 @@ final class ChartViewModelLifecycleTests: XCTestCase {
       backgroundMonitoringService: backgroundMonitoringService,
       stateStore: MockAnchorStateStore()
     )
-    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
+    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
     let waypointService = WaypointService(databaseManager: db)
     let trackRecordingService = TrackRecordingService(
       positioningService: positioningService,
@@ -48,10 +51,9 @@ final class ChartViewModelLifecycleTests: XCTestCase {
     )
     let chartVM = ChartViewModel(
       positioningService: positioningService,
-      instrumentDampingService: InstrumentDampingService(positioningService: positioningService),
+      instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
       anchorService: anchorService,
-      anchorViewModel: anchorViewModel,
       databaseManager: db,
       trackRecordingService: trackRecordingService,
       waypointService: waypointService,
@@ -59,9 +61,11 @@ final class ChartViewModelLifecycleTests: XCTestCase {
     )
     return Fixture(
       chartVM: chartVM,
+      anchorService: anchorService,
       waypointService: waypointService,
       trackRecordingService: trackRecordingService,
       positioningService: positioningService,
+      instrumentDampingService: instrumentDampingService,
       appVM: AppViewModel(preferencesService: preferencesService)
     )
   }
@@ -232,5 +236,84 @@ final class ChartViewModelLifecycleTests: XCTestCase {
     fixture.waypointService.clearEditPreview(for: "wp-1")
     try await waitFor { fixture.chartVM.visibleWaypointVisualStates.first?.name == "Persisted" }
     XCTAssertEqual(fixture.chartVM.visibleWaypointVisualStates.first?.coordinate.latitude, 46.16)
+  }
+
+  // MARK: - 4. Anchor setup preview without ViewModel coupling
+
+  func testAnchorSetupPreviewDrivesChartWithoutAnchorViewModel() async throws {
+    let fixture = try makeFixture(autoStart: true)
+    fixture.instrumentDampingService.start()
+    defer { fixture.instrumentDampingService.stop() }
+    // Wait until both AnchorService and InstrumentDampingService have subscribed to positioning updates.
+    try await waitFor { fixture.positioningService.locationUpdatesAccessCount >= 2 }
+
+    let vesselCoord = CLLocationCoordinate2D(latitude: 46.16, longitude: -1.15)
+    fixture.positioningService.yieldLocation(.active(NavigationFix(
+      coordinate: vesselCoord,
+      horizontalAccuracy: Measurement(value: 5, unit: .meters),
+      courseOverGround: nil,
+      courseOverGroundAccuracy: nil,
+      speedOverGround: nil,
+      speedOverGroundAccuracy: nil,
+      timestamp: Date()
+    )))
+    try await waitFor { fixture.chartVM.vesselVisualState != nil }
+    XCTAssertNil(fixture.chartVM.anchorVisualState)
+
+    // 1. Publishing a setup preview renders the setup anchor visual at vessel coordinate with preview radius
+    let initialRadius = Measurement<UnitLength>(value: 40, unit: .meters)
+    fixture.anchorService.setSetupPreview(
+      AnchorSetupPreview(
+        radius: initialRadius,
+        isAdjustingAnchor: false,
+        isPreparingDropAnchor: false
+      )
+    )
+    try await waitFor { fixture.chartVM.anchorVisualState?.radius == initialRadius }
+    XCTAssertEqual(fixture.chartVM.anchorVisualState?.status, .setup)
+    XCTAssertEqual(fixture.chartVM.anchorVisualState?.pointCoordinate.latitude, vesselCoord.latitude)
+    XCTAssertFalse(fixture.chartVM.isActionConfirmationCardActive)
+
+    // 2. Updating radius & enabling drop preparation updates visual state AND invalidates @Observable tracking
+    @MainActor final class ObservationFlag { var triggered = false }
+    let activateFlag = ObservationFlag()
+    withObservationTracking {
+      _ = fixture.chartVM.isActionConfirmationCardActive
+    } onChange: {
+      Task { @MainActor in
+        activateFlag.triggered = true
+      }
+    }
+
+    let updatedRadius = Measurement<UnitLength>(value: 65, unit: .meters)
+    fixture.anchorService.setSetupPreview(
+      AnchorSetupPreview(
+        radius: updatedRadius,
+        isAdjustingAnchor: false,
+        isPreparingDropAnchor: true
+      )
+    )
+    try await waitFor {
+      fixture.chartVM.anchorVisualState?.radius == updatedRadius && activateFlag.triggered
+    }
+    XCTAssertTrue(fixture.chartVM.isPreparingDropAnchor)
+    XCTAssertTrue(fixture.chartVM.isActionConfirmationCardActive)
+
+    // 3. Clearing the preview removes setup visuals, deactivates the confirmation card, and invalidates @Observable tracking
+    let clearFlag = ObservationFlag()
+    withObservationTracking {
+      _ = fixture.chartVM.isActionConfirmationCardActive
+    } onChange: {
+      Task { @MainActor in
+        clearFlag.triggered = true
+      }
+    }
+
+    fixture.anchorService.setSetupPreview(nil)
+    try await waitFor {
+      fixture.chartVM.anchorVisualState == nil && clearFlag.triggered
+    }
+    XCTAssertFalse(fixture.chartVM.isPreparingDropAnchor)
+    XCTAssertFalse(fixture.chartVM.isActionConfirmationCardActive)
   }
 }

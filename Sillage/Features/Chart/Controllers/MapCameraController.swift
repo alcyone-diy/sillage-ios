@@ -458,7 +458,7 @@ final class MapCameraController {
     viewModel.isMapMoving = true
 
     guard viewModel.trackingMode != .free,
-          !viewModel.anchorViewModel.isAdjustingAnchor,
+          !viewModel.isAdjustingAnchor,
           viewModel.waypointAdjustmentSession == nil else {
       return
     }
@@ -483,7 +483,7 @@ final class MapCameraController {
     viewModel.throttledUpdateCenterCoordinate(mapView.centerCoordinate)
 
     if viewModel.trackingMode != .free,
-       !viewModel.anchorViewModel.isAdjustingAnchor,
+       !viewModel.isAdjustingAnchor,
        viewModel.waypointAdjustmentSession == nil,
        let initialCoord = initialPanCenterCoordinate {
       let currentPoint = mapView.convert(initialCoord, toPointTo: mapView)
@@ -519,7 +519,7 @@ final class MapCameraController {
         if self.hasExceededTrackingMargin {
           viewModel.chartInteractedByUser()
         } else if Self.shouldBreakTracking(for: reason) {
-          if !viewModel.anchorViewModel.isAdjustingAnchor &&
+          if !viewModel.isAdjustingAnchor &&
              viewModel.waypointAdjustmentSession == nil &&
              !viewModel.calloutViewModel.isCalloutVisible {
             Logger.chart.info("Manual drag remained within tolerance margin; recentering on vessel.")

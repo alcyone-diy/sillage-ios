@@ -284,14 +284,12 @@ final class OfflineSelectionViewModelTests: XCTestCase {
       backgroundMonitoringService: bgMonService,
       stateStore: MockAnchorStateStore()
     )
-    let anchorVM = AnchorViewModel(anchorService: anchorService)
     let chartVM = ChartViewModel(
       positioningService: posService,
       instrumentDampingService: dampService,
       preferencesService: preferences,
       authService: authService,
       anchorService: anchorService,
-      anchorViewModel: anchorVM,
       waypointService: nil,
       messageService: messageService
     )

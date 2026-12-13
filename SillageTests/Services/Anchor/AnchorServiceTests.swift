@@ -1314,6 +1314,57 @@ final class AnchorServiceTests: XCTestCase {
     XCTAssertEqual(draggingAudio.startSirenCallCount, 1)
     XCTAssertTrue(draggingAudio.isPlaying)
   }
+
+  func testSetSetupPreview_BroadcastsViaStateUpdatesAndDeduplicates() async throws {
+    let mockGPS = MockPositioningService()
+    let mockPrefs = MockPreferencesService()
+    let mockNotif = MockNotificationService()
+    let mockPermission = PermissionService(positioningService: mockGPS, notificationService: mockNotif)
+    let mockMonitoring = DefaultBackgroundMonitoringService(positioningService: mockGPS)
+
+    let service = AnchorService(
+      positioningService: mockGPS,
+      preferencesService: mockPrefs,
+      notificationService: mockNotif,
+      permissionService: mockPermission,
+      backgroundMonitoringService: mockMonitoring,
+      stateStore: MockAnchorStateStore()
+    )
+
+    XCTAssertNil(service.currentState.setupPreview)
+
+    var receivedPreviews: [AnchorSetupPreview?] = []
+    let stream = service.stateUpdates
+    let collector = Task { @MainActor in
+      for await state in stream {
+        receivedPreviews.append(state.setupPreview)
+      }
+    }
+    defer { collector.cancel() }
+
+    try await waitFor { receivedPreviews.count == 1 }
+    XCTAssertNil(receivedPreviews[0])
+
+    let preview = AnchorSetupPreview(
+      radius: Measurement(value: 45, unit: .meters),
+      isAdjustingAnchor: false,
+      isPreparingDropAnchor: true
+    )
+    service.setSetupPreview(preview)
+    XCTAssertEqual(service.currentState.setupPreview, preview)
+
+    // Setting an identical preview must not emit a duplicate broadcast
+    service.setSetupPreview(preview)
+
+    try await waitFor { receivedPreviews.count == 2 }
+    XCTAssertEqual(receivedPreviews[1], preview)
+
+    service.setSetupPreview(nil)
+    XCTAssertNil(service.currentState.setupPreview)
+
+    try await waitFor { receivedPreviews.count == 3 }
+    XCTAssertNil(receivedPreviews[2])
+  }
 }
 
 
