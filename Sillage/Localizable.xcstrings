@@ -1301,6 +1301,9 @@
     "Navigation Lights & Electronics" : {
 
     },
+    "Network connection unavailable: %@." : {
+
+    },
     "Network error: %@" : {
 
     },
