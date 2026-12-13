@@ -22,6 +22,8 @@ struct CalloutSheetGeometry: Equatable, Sendable {
 struct CalloutMeasuredSheetContainer<Content: View>: View {
   @Environment(\.marineTheme) private var marineTheme
 
+  /// Navigation bar inset once settled, as retained by the sheet owner.
+  let settledTopInset: CGFloat
   let onGeometryChange: @MainActor (CalloutSheetGeometry) -> Void
   @ViewBuilder let content: () -> Content
 
@@ -38,6 +40,12 @@ struct CalloutMeasuredSheetContainer<Content: View>: View {
       CalloutSheetGeometry(contentHeight: proxy.size.height, topInset: proxy.safeAreaInsets.top)
     } action: { geometry in
       onGeometryChange(geometry)
+    }
+    // While a pop is in flight this container hugs its content below a still provisional bar, so
+    // the content would arrive too high and then drop. Shift it to its settled place meanwhile.
+    // `visualEffect` applies in the same layout pass and leaves the measurement above untouched.
+    .visualEffect { [settledTopInset] effect, proxy in
+      effect.offset(y: max(0, settledTopInset - proxy.safeAreaInsets.top))
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .background(marineTheme.colors.panelBackground)

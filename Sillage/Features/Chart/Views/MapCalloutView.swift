@@ -201,10 +201,11 @@ struct MapCalloutView: View {
           onClose: {
             chartViewModel.dismissTransientTools()
           },
+          settledTopInset: sheetTopInset,
           onGeometryChange: updateMeasureGeometry
         )
       } else {
-        CalloutMeasuredSheetContainer(onGeometryChange: updateCalloutGeometry) {
+        CalloutMeasuredSheetContainer(settledTopInset: sheetTopInset, onGeometryChange: updateCalloutGeometry) {
           standardCalloutSheetContent
         }
         .navigationTitle("")
@@ -249,6 +250,7 @@ struct MapCalloutView: View {
               onClose: {
                 chartViewModel.dismissTransientTools()
               },
+              settledTopInset: sheetTopInset,
               onGeometryChange: updateMeasureGeometry
             )
           }
