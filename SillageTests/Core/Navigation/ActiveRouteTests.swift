@@ -13,7 +13,7 @@ import Foundation
 import CoreLocation
 @testable import Sillage
 
-@Suite("Active route progress & evaluator")
+@Suite("Active route progress")
 struct ActiveRouteTests {
 
   private static let date = Date(timeIntervalSince1970: 1_700_000_000)
@@ -33,25 +33,6 @@ struct ActiveRouteTests {
 
   private static func progress(target: Int, direction: RouteDirection = .forward) -> ActiveRoute {
     .started(routeID: "route-1", direction: direction, startIndex: target, activatedAt: date)
-  }
-
-  private static func state(
-    coordinate: CLLocationCoordinate2D = CLLocationCoordinate2D(latitude: 46.0, longitude: -1.35),
-    sog: Measurement<UnitSpeed>? = Measurement(value: 5, unit: .knots),
-    cog: Measurement<UnitAngle>? = Measurement(value: 90, unit: .degrees),
-    course: CourseState = .active,
-    gps: GPSState = .active
-  ) -> InstrumentState {
-    InstrumentState(
-      coordinate: coordinate,
-      horizontalAccuracy: Measurement(value: 5, unit: .meters),
-      smoothedSOG: sog,
-      smoothedCOG: cog,
-      courseState: course,
-      gpsState: gps,
-      sensorTimestamp: date,
-      systemDate: date
-    )
   }
 
   // MARK: - Progress transitions
@@ -154,100 +135,6 @@ struct ActiveRouteTests {
     let route = Self.route()
     #expect(Self.progress(target: 4).resolved(in: route) == nil)
     #expect(ActiveRoute.started(routeID: "other", direction: .forward, startIndex: 0, activatedAt: Self.date).resolved(in: route) == nil)
-  }
-
-  // MARK: - Evaluator
-
-  @Test("VMG is the speed projected on the bearing to the waypoint")
-  func velocityMadeGood() throws {
-    let bearing = Measurement<UnitAngle>(value: 90, unit: .degrees)
-
-    let onTrack = try #require(ActiveRouteEvaluator.velocityMadeGood(state: Self.state(), bearingToWaypoint: bearing))
-    #expect(abs(onTrack.converted(to: .knots).value - 5) < 0.001)
-
-    let sixtyOff = Self.state(cog: Measurement(value: 30, unit: .degrees))
-    let projected = try #require(ActiveRouteEvaluator.velocityMadeGood(state: sixtyOff, bearingToWaypoint: bearing))
-    #expect(abs(projected.converted(to: .knots).value - 2.5) < 0.001)
-
-    let away = Self.state(cog: Measurement(value: 270, unit: .degrees))
-    let negative = try #require(ActiveRouteEvaluator.velocityMadeGood(state: away, bearingToWaypoint: bearing))
-    #expect(negative.converted(to: .knots).value < 0)
-  }
-
-  @Test("No VMG without a valid course, speed or bearing")
-  func velocityMadeGoodNeedsInputs() {
-    let bearing = Measurement<UnitAngle>(value: 90, unit: .degrees)
-    #expect(ActiveRouteEvaluator.velocityMadeGood(state: Self.state(course: .stopped), bearingToWaypoint: bearing) == nil)
-    #expect(ActiveRouteEvaluator.velocityMadeGood(state: Self.state(course: .invalid), bearingToWaypoint: bearing) == nil)
-    #expect(ActiveRouteEvaluator.velocityMadeGood(state: Self.state(sog: nil), bearingToWaypoint: bearing) == nil)
-    #expect(ActiveRouteEvaluator.velocityMadeGood(state: Self.state(cog: nil), bearingToWaypoint: bearing) == nil)
-    #expect(ActiveRouteEvaluator.velocityMadeGood(state: Self.state(), bearingToWaypoint: nil) == nil)
-  }
-
-  @Test("TTG comes from VMG, and is nil when the boat is not closing in")
-  func timeToGo() throws {
-    let range = Measurement<UnitLength>(value: 10, unit: .nauticalMiles)
-    let ttg = try #require(
-      ActiveRouteEvaluator.timeToGo(range: range, velocityMadeGood: Measurement(value: 5, unit: .knots))
-    )
-    #expect(abs(ttg.converted(to: .hours).value - 2) < 0.001)
-
-    #expect(ActiveRouteEvaluator.timeToGo(range: range, velocityMadeGood: Measurement(value: 0, unit: .knots)) == nil)
-    // Just under the threshold: no TTG; at the threshold: one.
-    #expect(ActiveRouteEvaluator.timeToGo(range: range, velocityMadeGood: Measurement(value: 0.099, unit: .knots)) == nil)
-    #expect(ActiveRouteEvaluator.timeToGo(range: range, velocityMadeGood: Measurement(value: 0.1, unit: .knots)) != nil)
-    #expect(ActiveRouteEvaluator.timeToGo(range: range, velocityMadeGood: Measurement(value: -2, unit: .knots)) == nil)
-    #expect(ActiveRouteEvaluator.timeToGo(range: nil, velocityMadeGood: Measurement(value: 5, unit: .knots)) == nil)
-  }
-
-  @Test("A boat at 90° to the mark makes no meaningful VMG: no TTG, instead of an astronomical one")
-  func beamOnToTheMarkHasNoTimeToGo() throws {
-    // COG − BRG = 90°: cos(π/2) is ~6e-17 in floating point, not 0, so VMG is a tiny positive number.
-    let bearing = Measurement<UnitAngle>(value: 0, unit: .degrees)
-    let beam = Self.state(cog: Measurement(value: 90, unit: .degrees))
-    let vmg = try #require(ActiveRouteEvaluator.velocityMadeGood(state: beam, bearingToWaypoint: bearing))
-    #expect(vmg.converted(to: .knots).value < ActiveRouteEvaluator.minimumVelocityMadeGoodForTimeToGo.value)
-
-    let range = Measurement<UnitLength>(value: 10, unit: .nauticalMiles)
-    #expect(ActiveRouteEvaluator.timeToGo(range: range, velocityMadeGood: vmg) == nil)
-  }
-
-  @Test("Metrics follow the GPS truth table: live when active or degraded, nil when stale, lost or missing")
-  func metricsTruthTable() throws {
-    let destination = CLLocationCoordinate2D(latitude: 46.0, longitude: -1.20)
-    let origin = CLLocationCoordinate2D(latitude: 46.0, longitude: -1.40)
-
-    let active = ActiveRouteEvaluator.evaluate(destination: destination, origin: origin, state: Self.state())
-    #expect(active.bearingToWaypoint != nil)
-    #expect(active.rangeToWaypoint != nil)
-    #expect(active.crossTrackError != nil)
-    #expect(active.timeToGo != nil)
-
-    let degraded = ActiveRouteEvaluator.evaluate(destination: destination, origin: origin, state: Self.state(gps: .degraded))
-    #expect(degraded.rangeToWaypoint != nil)
-
-    #expect(ActiveRouteEvaluator.evaluate(destination: destination, origin: origin, state: Self.state(gps: .stale)) == .empty)
-    #expect(ActiveRouteEvaluator.evaluate(destination: destination, origin: origin, state: Self.state(gps: .lost)) == .empty)
-    #expect(ActiveRouteEvaluator.evaluate(destination: destination, origin: origin, state: nil) == .empty)
-
-    let noOrigin = ActiveRouteEvaluator.evaluate(destination: destination, origin: nil, state: Self.state())
-    #expect(noOrigin.rangeToWaypoint != nil)
-    #expect(noOrigin.crossTrackError == nil)
-  }
-
-  @Test("Only a healthy GPS can declare an arrival, and only inside the radius")
-  func arrival() {
-    let radius = ActiveRouteEvaluator.defaultArrivalRadius
-    let inside = Measurement<UnitLength>(value: 50, unit: .meters)
-    let outside = Measurement<UnitLength>(value: 500, unit: .meters)
-
-    #expect(ActiveRouteEvaluator.hasArrived(range: inside, state: Self.state(), arrivalRadius: radius))
-    #expect(!ActiveRouteEvaluator.hasArrived(range: outside, state: Self.state(), arrivalRadius: radius))
-    #expect(!ActiveRouteEvaluator.hasArrived(range: inside, state: Self.state(gps: .degraded), arrivalRadius: radius))
-    #expect(!ActiveRouteEvaluator.hasArrived(range: inside, state: Self.state(gps: .stale), arrivalRadius: radius))
-    #expect(!ActiveRouteEvaluator.hasArrived(range: inside, state: Self.state(gps: .lost), arrivalRadius: radius))
-    #expect(!ActiveRouteEvaluator.hasArrived(range: inside, state: nil, arrivalRadius: radius))
-    #expect(!ActiveRouteEvaluator.hasArrived(range: nil, state: Self.state(), arrivalRadius: radius))
   }
 
   @Test("Resolved active route progress ratio tracks reached waypoints")

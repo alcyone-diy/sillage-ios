@@ -27,7 +27,7 @@ public enum ActiveNavigationError: LocalizedError, Equatable, Sendable {
 }
 
 /// Domain orchestrator owning the active point-to-point navigation leg ("Go To") and its real-time
-/// geodesic telemetry (`BTW`, `RNG`, `XTE`, `TTG`).
+/// geodesic telemetry (`BTW`, `RNG`, `XTE`, `VMG`, `TTG`).
 ///
 /// Persists both `waypoint_id` and `originCoordinate` atomically in SQLite (`active_navigation`
 /// with `ON DELETE CASCADE` on `waypoint`) so app restarts at sea never reset Cross-Track Error to zero.
@@ -57,10 +57,13 @@ public final class ActiveNavigationService {
     activeLeg?.waypoint.id
   }
 
-  public private(set) var bearingToWaypoint: Measurement<UnitAngle>?
-  public private(set) var rangeToWaypoint: Measurement<UnitLength>?
-  public private(set) var crossTrackError: Measurement<UnitLength>?
-  public private(set) var timeToGo: Measurement<UnitDuration>?
+  public private(set) var metrics: ActiveLegMetrics = .empty
+
+  public var bearingToWaypoint: Measurement<UnitAngle>? { metrics.bearingToWaypoint }
+  public var rangeToWaypoint: Measurement<UnitLength>? { metrics.rangeToWaypoint }
+  public var crossTrackError: Measurement<UnitLength>? { metrics.crossTrackError }
+  public var timeToGo: Measurement<UnitDuration>? { metrics.timeToGo }
+  public var velocityMadeGood: Measurement<UnitSpeed>? { metrics.velocityMadeGood }
 
   // MARK: - Activation Multicast Stream
 
@@ -158,7 +161,7 @@ public final class ActiveNavigationService {
 
       if let leg = hydratedLeg,
          leg.originCoordinate == nil,
-         let validOrigin = ActiveNavigationEvaluator.eligibleOriginCoordinate(from: initialState) {
+         let validOrigin = ActiveLegEvaluator.eligibleOriginCoordinate(from: initialState) {
         try await persistLockedOrigin(validOrigin, forWaypointID: leg.waypoint.id)
         hydratedLeg = leg.withOrigin(validOrigin)
       }
@@ -221,7 +224,7 @@ public final class ActiveNavigationService {
     guard !isRouteInProgress else { throw ActiveNavigationError.routeInProgress }
 
     let snapshotState = resolveCurrentInstrumentState()
-    let initialOrigin = ActiveNavigationEvaluator.eligibleOriginCoordinate(from: snapshotState)
+    let initialOrigin = ActiveLegEvaluator.eligibleOriginCoordinate(from: snapshotState)
     let activatedAt = dateProvider()
 
     let persistedLeg = try await databaseManager.write { db -> ActiveNavigationLeg in
@@ -240,7 +243,7 @@ public final class ActiveNavigationService {
     var resolvedLeg = persistedLeg
     let postWriteState = resolveCurrentInstrumentState()
     if resolvedLeg.originCoordinate == nil,
-       let lateOrigin = ActiveNavigationEvaluator.eligibleOriginCoordinate(from: postWriteState) {
+       let lateOrigin = ActiveLegEvaluator.eligibleOriginCoordinate(from: postWriteState) {
       resolvedLeg = resolvedLeg.withOrigin(lateOrigin)
       scheduleOriginPersistence(lateOrigin, forWaypointID: waypointID)
     }
@@ -313,7 +316,7 @@ public final class ActiveNavigationService {
          inMemoryLeg.waypoint.id == leg.waypoint.id,
          let inMemoryOrigin = inMemoryLeg.originCoordinate {
         leg = leg.withOrigin(inMemoryOrigin)
-      } else if let validOrigin = ActiveNavigationEvaluator.eligibleOriginCoordinate(from: state) {
+      } else if let validOrigin = ActiveLegEvaluator.eligibleOriginCoordinate(from: state) {
         leg = leg.withOrigin(validOrigin)
         scheduleOriginPersistence(validOrigin, forWaypointID: leg.waypoint.id)
       }
@@ -337,7 +340,7 @@ public final class ActiveNavigationService {
   private func handleInstrumentState(_ state: InstrumentState) {
     if let leg = activeLeg,
        leg.originCoordinate == nil,
-       let validOrigin = ActiveNavigationEvaluator.eligibleOriginCoordinate(from: state) {
+       let validOrigin = ActiveLegEvaluator.eligibleOriginCoordinate(from: state) {
       let lockedLeg = leg.withOrigin(validOrigin)
       self.activeLeg = lockedLeg
       scheduleOriginPersistence(validOrigin, forWaypointID: leg.waypoint.id)
@@ -380,18 +383,18 @@ public final class ActiveNavigationService {
   }
 
   private func applyMetrics(for leg: ActiveNavigationLeg?, state: InstrumentState?) {
-    let metrics = ActiveNavigationEvaluator.evaluate(leg: leg, state: state)
-    if self.bearingToWaypoint != metrics.bearingToWaypoint {
-      self.bearingToWaypoint = metrics.bearingToWaypoint
+    let evaluated: ActiveLegMetrics
+    if let leg {
+      evaluated = ActiveLegEvaluator.evaluate(
+        destination: leg.waypoint.coordinate,
+        origin: leg.originCoordinate,
+        state: state
+      )
+    } else {
+      evaluated = .empty
     }
-    if self.rangeToWaypoint != metrics.rangeToWaypoint {
-      self.rangeToWaypoint = metrics.rangeToWaypoint
-    }
-    if self.crossTrackError != metrics.crossTrackError {
-      self.crossTrackError = metrics.crossTrackError
-    }
-    if self.timeToGo != metrics.timeToGo {
-      self.timeToGo = metrics.timeToGo
+    if self.metrics != evaluated {
+      self.metrics = evaluated
     }
   }
 
@@ -401,7 +404,7 @@ public final class ActiveNavigationService {
       return
     }
 
-    let initialOrigin = ActiveNavigationEvaluator.eligibleOriginCoordinate(from: resolveCurrentInstrumentState())
+    let initialOrigin = ActiveLegEvaluator.eligibleOriginCoordinate(from: resolveCurrentInstrumentState())
     let now = dateProvider()
 
     do {

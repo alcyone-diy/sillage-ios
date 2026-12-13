@@ -1,8 +1,8 @@
 //
-//  ActiveRouteEvaluator.swift
+//  ActiveLegEvaluator.swift
 //  Alcyone Sillage
 //
-//  Created by Alcyone on 2026-11-28.
+//  Created by Alcyone on 2026-12-13.
 //  Copyright © 2026 Alcyone.
 //  This file is released under the MIT License.
 //  See LICENSE file in the project root for full license information.
@@ -11,17 +11,17 @@
 import Foundation
 import CoreLocation
 
-/// Real-time metrics of the active route leg, strictly typed with `Foundation.Measurement`.
-public struct ActiveRouteMetrics: Sendable, Equatable {
+/// Snapshot of real-time active leg metrics, strictly typed with `Foundation.Measurement`.
+public struct ActiveLegMetrics: Sendable, Equatable {
   public let bearingToWaypoint: Measurement<UnitAngle>?
   public let rangeToWaypoint: Measurement<UnitLength>?
   public let crossTrackError: Measurement<UnitLength>?
   /// Speed at which the boat closes in on the waypoint (can be negative when sailing away from it).
   public let velocityMadeGood: Measurement<UnitSpeed>?
-  /// Time to reach the waypoint at the current VMG; `nil` when VMG is not positive.
+  /// Time to reach the waypoint at the current VMG; `nil` when VMG is below the minimum closing threshold.
   public let timeToGo: Measurement<UnitDuration>?
 
-  nonisolated public static let empty = ActiveRouteMetrics(
+  nonisolated public static let empty = ActiveLegMetrics(
     bearingToWaypoint: nil,
     rangeToWaypoint: nil,
     crossTrackError: nil,
@@ -44,19 +44,41 @@ public struct ActiveRouteMetrics: Sendable, Equatable {
   }
 }
 
-/// Pure evaluator of the active route leg. Great-circle bearing, range and XTE, same as the Go To engine.
-public enum ActiveRouteEvaluator {
+/// Pure, stateless domain evaluator shared by every active leg (Go To and route).
+/// Enforces deterministic origin locking, great-circle leg metrics, VMG/TTG, and arrival safety rules.
+public enum ActiveLegEvaluator {
 
   /// Default arrival radius: the boat is "at" the waypoint once closer than this (0.1 nm).
   nonisolated public static let defaultArrivalRadius = Measurement<UnitLength>(value: 0.1, unit: .nauticalMiles)
 
-  /// - `.active` / `.degraded`: bearing, range and XTE are computed (degradation is shown by the chart, never hidden).
-  /// - `.stale` / `.lost` / no state: everything is `nil`, so a frozen value is never shown as live.
+  /// Below this VMG the boat is not really closing in (beam reach to the mark, drifting): a TTG would be
+  /// meaningless, and a near-zero VMG would otherwise yield an absurdly large one.
+  nonisolated public static let minimumVelocityMadeGoodForTimeToGo = Measurement<UnitSpeed>(value: 0.1, unit: .knots)
+
+  /// Determines whether `state` qualifies to lock an unset direct-leg origin coordinate.
+  ///
+  /// Marine Safety Rule:
+  /// - Only an `.active` GPS state may lock the leg origin (accepting stationary vessels within `distanceFilter`).
+  /// - `.degraded`, `.stale`, and `.lost` states must never lock the origin onto an inaccurate or cached coordinate.
+  nonisolated public static func eligibleOriginCoordinate(from state: InstrumentState?) -> CLLocationCoordinate2D? {
+    guard let state,
+          state.gpsState == .active,
+          let coordinate = state.coordinate,
+          CLLocationCoordinate2DIsValid(coordinate) else {
+      return nil
+    }
+    return coordinate
+  }
+
+  /// Evaluates BTW, RNG, XTE, VMG and TTG according to the strict GPS state truth table:
+  /// - `.active`: computes all available metrics (XTE when `origin` is known).
+  /// - `.degraded`: computes metrics per No Silent Filtering; visual degradation is shown on the chart, never hidden.
+  /// - `.stale` / `.lost` / `nil`: returns `.empty` so frozen values are never displayed as live in HUDs.
   nonisolated public static func evaluate(
     destination: CLLocationCoordinate2D,
     origin: CLLocationCoordinate2D?,
     state: InstrumentState?
-  ) -> ActiveRouteMetrics {
+  ) -> ActiveLegMetrics {
     guard let state else { return .empty }
 
     switch state.gpsState {
@@ -64,14 +86,17 @@ public enum ActiveRouteEvaluator {
       return .empty
 
     case .active, .degraded:
-      guard let current = state.coordinate, CLLocationCoordinate2DIsValid(current) else {
+      guard let current = state.coordinate,
+            CLLocationCoordinate2DIsValid(current),
+            CLLocationCoordinate2DIsValid(destination) else {
         return .empty
       }
       let bearing = current.greatCircleBearing(to: destination)
       let range = current.geodesicDistance(to: destination)
-      let crossTrack = origin.flatMap { current.crossTrackError(from: $0, to: destination) }
+      let validOrigin = origin.flatMap { CLLocationCoordinate2DIsValid($0) ? $0 : nil }
+      let crossTrack = validOrigin.flatMap { current.crossTrackError(from: $0, to: destination) }
       let vmg = velocityMadeGood(state: state, bearingToWaypoint: bearing)
-      return ActiveRouteMetrics(
+      return ActiveLegMetrics(
         bearingToWaypoint: bearing,
         rangeToWaypoint: range,
         crossTrackError: crossTrack,
@@ -95,10 +120,6 @@ public enum ActiveRouteEvaluator {
     let offCourse = (cog - bearingToWaypoint).converted(to: .radians)
     return sog * cos(offCourse.value)
   }
-
-  /// Below this VMG the boat is not really closing in (beam reach to the mark, drifting): a TTG would be
-  /// meaningless, and a near-zero VMG would otherwise yield an absurdly large one.
-  nonisolated public static let minimumVelocityMadeGoodForTimeToGo = Measurement<UnitSpeed>(value: 0.1, unit: .knots)
 
   /// TTG is derived from VMG, never from raw SOG: sailing away from the mark or tacking across it must not show a
   /// misleadingly short time. `nil` when VMG is below `minimumVelocityMadeGoodForTimeToGo`.

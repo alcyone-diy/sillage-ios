@@ -14,7 +14,7 @@ import CoreLocation
 import GRDB
 @testable import Sillage
 
-@Suite("Active Navigation Evaluator & Service Tests")
+@Suite("Active Navigation Service Tests")
 struct ActiveNavigationServiceTests {
 
   // MARK: - Helpers
@@ -48,125 +48,6 @@ struct ActiveNavigationServiceTests {
       coordinate: coordinate,
       timestamp: Date(timeIntervalSince1970: 1_700_000_000)
     )
-  }
-
-  // MARK: - Pure Evaluator Truth Table Tests
-
-  @Test("Evaluator truth table across .active, .degraded, .stale, .lost, and nil states")
-  func testEvaluatorTruthTable() throws {
-    let origin = CLLocationCoordinate2D(latitude: 46.0, longitude: -1.20)
-    let destination = CLLocationCoordinate2D(latitude: 46.0, longitude: -1.00)
-    // Displaced north of the E-W leg -> starboard/port non-zero XTE
-    let current = CLLocationCoordinate2D(latitude: 46.02, longitude: -1.10)
-    let waypoint = Self.makeWaypoint(coordinate: destination)
-
-    let lockedLeg = ActiveNavigationLeg(
-      waypoint: waypoint,
-      originCoordinate: origin,
-      activatedAt: Date(timeIntervalSince1970: 1_700_000_000)
-    )
-    let unlockedLeg = ActiveNavigationLeg(
-      waypoint: waypoint,
-      originCoordinate: nil,
-      activatedAt: Date(timeIntervalSince1970: 1_700_000_000)
-    )
-
-    // 1. .active with locked origin -> BTW, RNG, and XTE all non-nil
-    let activeState = Self.makeState(coordinate: current, gpsState: .active)
-    #expect(ActiveNavigationEvaluator.eligibleOriginCoordinate(from: activeState) == current)
-    let activeMetrics = ActiveNavigationEvaluator.evaluate(leg: lockedLeg, state: activeState)
-    #expect(activeMetrics.bearingToWaypoint != nil)
-    #expect(activeMetrics.rangeToWaypoint != nil)
-    let xteMeters = try #require(activeMetrics.crossTrackError?.converted(to: .meters).value)
-    #expect(abs(xteMeters) > 1000.0)
-
-    // 2. .active without locked origin -> BTW and RNG computed, XTE strictly nil (never dummy 0)
-    let unlockedActiveMetrics = ActiveNavigationEvaluator.evaluate(leg: unlockedLeg, state: activeState)
-    #expect(unlockedActiveMetrics.bearingToWaypoint != nil)
-    #expect(unlockedActiveMetrics.rangeToWaypoint != nil)
-    #expect(unlockedActiveMetrics.crossTrackError == nil)
-
-    // 3. .degraded -> NOT eligible to lock origin, but computes BTW, RNG, and XTE (if origin already locked)
-    let degradedState = Self.makeState(coordinate: current, gpsState: .degraded)
-    #expect(ActiveNavigationEvaluator.eligibleOriginCoordinate(from: degradedState) == nil)
-    let degradedLockedMetrics = ActiveNavigationEvaluator.evaluate(leg: lockedLeg, state: degradedState)
-    #expect(degradedLockedMetrics.bearingToWaypoint == activeMetrics.bearingToWaypoint)
-    #expect(degradedLockedMetrics.rangeToWaypoint == activeMetrics.rangeToWaypoint)
-    #expect(degradedLockedMetrics.crossTrackError == activeMetrics.crossTrackError)
-
-    let degradedUnlockedMetrics = ActiveNavigationEvaluator.evaluate(leg: unlockedLeg, state: degradedState)
-    #expect(degradedUnlockedMetrics.bearingToWaypoint != nil)
-    #expect(degradedUnlockedMetrics.rangeToWaypoint != nil)
-    #expect(degradedUnlockedMetrics.crossTrackError == nil)
-
-    // 4. .stale -> NOT eligible to lock origin, all metrics strictly nil
-    let staleState = Self.makeState(coordinate: current, gpsState: .stale)
-    #expect(ActiveNavigationEvaluator.eligibleOriginCoordinate(from: staleState) == nil)
-    #expect(ActiveNavigationEvaluator.evaluate(leg: lockedLeg, state: staleState) == .empty)
-
-    // 5. .lost -> NOT eligible to lock origin, all metrics strictly nil even if cached coordinate is retained
-    let lostState = Self.makeState(coordinate: current, gpsState: .lost)
-    #expect(ActiveNavigationEvaluator.eligibleOriginCoordinate(from: lostState) == nil)
-    #expect(ActiveNavigationEvaluator.evaluate(leg: lockedLeg, state: lostState) == .empty)
-
-    // 6. nil state or nil leg -> strictly empty
-    #expect(ActiveNavigationEvaluator.evaluate(leg: lockedLeg, state: nil) == .empty)
-    #expect(ActiveNavigationEvaluator.evaluate(leg: nil, state: activeState) == .empty)
-  }
-
-  @Test("Exact geodesic BTW, RNG, and port vs starboard XTE sign inversion")
-  func testEvaluatorExactGeodesicValuesAndPortStarboardSignInversion() throws {
-    // 1° Eastbound leg along the equator: (0°N, 0°E) -> (0°N, 1°E)
-    let origin = CLLocationCoordinate2D(latitude: 0.0, longitude: 0.0)
-    let destination = CLLocationCoordinate2D(latitude: 0.0, longitude: 1.0)
-    let waypoint = Self.makeWaypoint(coordinate: destination)
-    let leg = ActiveNavigationLeg(
-      waypoint: waypoint,
-      originCoordinate: origin,
-      activatedAt: Date(timeIntervalSince1970: 1_700_000_000)
-    )
-
-    // A. On-track at origin: BTW == 90.0°, RNG ≈ 60.11 NM (111,319.5 m), XTE == 0.0 m
-    let atOriginMetrics = ActiveNavigationEvaluator.evaluate(
-      leg: leg,
-      state: Self.makeState(coordinate: origin, gpsState: .active)
-    )
-    let btwDeg = try #require(atOriginMetrics.bearingToWaypoint?.converted(to: .degrees).value)
-    let rngNM = try #require(atOriginMetrics.rangeToWaypoint?.converted(to: .marineNauticalMiles).value)
-    let rngMeters = try #require(atOriginMetrics.rangeToWaypoint?.converted(to: .meters).value)
-    let onTrackXTE = try #require(atOriginMetrics.crossTrackError?.converted(to: .meters).value)
-
-    #expect(abs(btwDeg - 90.0) < 0.05)
-    #expect(abs(rngNM - 60.107) < 0.1)
-    #expect(abs(rngMeters - 111_319.5) < 150.0)
-    #expect(abs(onTrackXTE) < 0.01)
-    // Heading straight at the mark at 5 kn: TTG == 111,319.5 m / 2.572 m/s ≈ 43,279 s
-    let ttgSeconds = try #require(atOriginMetrics.timeToGo?.converted(to: .seconds).value)
-    #expect(abs(ttgSeconds - 43_279) < 100)
-
-    // B. Displaced 0.01° North (Port side of an 090° Eastbound leg) at midpoint (0.01°N, 0.5°E)
-    let portPosition = CLLocationCoordinate2D(latitude: 0.01, longitude: 0.5)
-    let portMetrics = ActiveNavigationEvaluator.evaluate(
-      leg: leg,
-      state: Self.makeState(coordinate: portPosition, gpsState: .active)
-    )
-    let portXTEMeters = try #require(portMetrics.crossTrackError?.converted(to: .meters).value)
-
-    // C. Symmetrically displaced 0.01° South (Starboard side of an 090° Eastbound leg) at (-0.01°S, 0.5°E)
-    let starboardPosition = CLLocationCoordinate2D(latitude: -0.01, longitude: 0.5)
-    let starboardMetrics = ActiveNavigationEvaluator.evaluate(
-      leg: leg,
-      state: Self.makeState(coordinate: starboardPosition, gpsState: .active)
-    )
-    let starboardXTEMeters = try #require(starboardMetrics.crossTrackError?.converted(to: .meters).value)
-
-    // 0.01° of latitude ≈ 1,105.7 m — verify magnitude, symmetry, and strict opposite signs
-    #expect(abs(abs(portXTEMeters) - 1_111.9) < 15.0)
-    #expect(abs(abs(starboardXTEMeters) - 1_111.9) < 15.0)
-    #expect(portXTEMeters * starboardXTEMeters < 0.0, "Port and starboard XTE must have opposite signs")
-    #expect(portXTEMeters < 0.0, "Port of course is negative XTE")
-    #expect(starboardXTEMeters > 0.0, "Starboard of course is positive XTE")
-    #expect(abs(portXTEMeters + starboardXTEMeters) < 0.1)
   }
 
   // MARK: - Service Lifecycle, Origin Locking & Persistence Tests

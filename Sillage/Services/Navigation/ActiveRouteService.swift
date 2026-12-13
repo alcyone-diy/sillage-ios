@@ -54,7 +54,7 @@ public final class ActiveRouteService {
   public private(set) var activeRoute: ActiveRoute? {
     didSet { updatePositioningHeartbeat() }
   }
-  public private(set) var metrics: ActiveRouteMetrics = .empty
+  public private(set) var metrics: ActiveLegMetrics = .empty
 
   public var activeRouteID: String? { activeRoute?.routeID }
 
@@ -116,7 +116,7 @@ public final class ActiveRouteService {
     activeNavigationService: ActiveNavigationService,
     currentInstrumentState: @escaping @MainActor () -> InstrumentState?,
     observeInstrumentState: @escaping @MainActor () -> AsyncStream<InstrumentState>,
-    arrivalRadius: @escaping @MainActor () -> Measurement<UnitLength> = { ActiveRouteEvaluator.defaultArrivalRadius },
+    arrivalRadius: @escaping @MainActor () -> Measurement<UnitLength> = { ActiveLegEvaluator.defaultArrivalRadius },
     setPositioningHeartbeat: @escaping @MainActor (Bool) -> Void = { _ in },
     dateProvider: @escaping @Sendable () -> Date = { Date() }
   ) {
@@ -136,7 +136,7 @@ public final class ActiveRouteService {
     routeService: RouteService,
     activeNavigationService: ActiveNavigationService,
     instrumentDampingService: InstrumentDampingService<C>,
-    arrivalRadius: @escaping @MainActor () -> Measurement<UnitLength> = { ActiveRouteEvaluator.defaultArrivalRadius },
+    arrivalRadius: @escaping @MainActor () -> Measurement<UnitLength> = { ActiveLegEvaluator.defaultArrivalRadius },
     dateProvider: @escaping @Sendable () -> Date = { Date() }
   ) where C.Duration == Duration {
     self.init(
@@ -372,7 +372,7 @@ public final class ActiveRouteService {
     }
 
     if case .boat(nil) = progress.origin,
-       let origin = ActiveNavigationEvaluator.eligibleOriginCoordinate(from: state) {
+       let origin = ActiveLegEvaluator.eligibleOriginCoordinate(from: state) {
       progress = progress.lockingBoatOrigin(origin)
       setActiveRoute(progress)
     }
@@ -382,7 +382,7 @@ public final class ActiveRouteService {
       return
     }
 
-    let evaluated = ActiveRouteEvaluator.evaluate(
+    let evaluated = ActiveLegEvaluator.evaluate(
       destination: resolved.target.coordinate,
       origin: resolved.originCoordinate,
       state: state
@@ -391,7 +391,7 @@ public final class ActiveRouteService {
       metrics = evaluated
     }
 
-    guard allowAdvance, ActiveRouteEvaluator.hasArrived(
+    guard allowAdvance, ActiveLegEvaluator.hasArrived(
       range: evaluated.rangeToWaypoint,
       state: state,
       arrivalRadius: arrivalRadiusProvider()

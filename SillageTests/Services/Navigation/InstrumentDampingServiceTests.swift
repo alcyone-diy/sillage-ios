@@ -941,7 +941,7 @@ struct InstrumentDampingServiceTests {
     service.stop()
   }
 
-  @Test("A stale GPS never lets the route arrive: silence on an unfiltered stream through ActiveRouteEvaluator")
+  @Test("A stale GPS never lets the route arrive: silence on an unfiltered stream through ActiveLegEvaluator")
   @MainActor
   func testSilenceStaleBlocksArrivalThroughEvaluator() async throws {
     let positioning = MockPositioningService()
@@ -956,17 +956,17 @@ struct InstrumentDampingServiceTests {
     try await waitFor { service.state?.gpsState == .active }
     try await Self.waitForWatchdog(clock)
 
-    let liveMetrics = ActiveRouteEvaluator.evaluate(destination: destination, origin: nil, state: service.state)
+    let liveMetrics = ActiveLegEvaluator.evaluate(destination: destination, origin: nil, state: service.state)
     let liveRange = try #require(liveMetrics.rangeToWaypoint)
     // Control: on the live state this position would be an arrival.
-    #expect(ActiveRouteEvaluator.hasArrived(range: liveRange, state: service.state, arrivalRadius: ActiveRouteEvaluator.defaultArrivalRadius))
+    #expect(ActiveLegEvaluator.hasArrived(range: liveRange, state: service.state, arrivalRadius: ActiveLegEvaluator.defaultArrivalRadius))
 
     clock.advance(by: .seconds(16))
     try await waitFor { service.state?.gpsState == .stale }
 
     // The frozen position is still inside the radius, but it must neither be shown as live nor trigger arrival.
-    #expect(ActiveRouteEvaluator.evaluate(destination: destination, origin: nil, state: service.state) == .empty)
-    #expect(!ActiveRouteEvaluator.hasArrived(range: liveRange, state: service.state, arrivalRadius: ActiveRouteEvaluator.defaultArrivalRadius))
+    #expect(ActiveLegEvaluator.evaluate(destination: destination, origin: nil, state: service.state) == .empty)
+    #expect(!ActiveLegEvaluator.hasArrived(range: liveRange, state: service.state, arrivalRadius: ActiveLegEvaluator.defaultArrivalRadius))
 
     service.stop()
   }
