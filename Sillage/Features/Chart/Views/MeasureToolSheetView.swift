@@ -21,10 +21,10 @@ struct MeasureToolSheetView: View {
   let isPushed: Bool
   let onCenterOnPin: @MainActor (ActiveMeasurePin) -> Void
   let onClose: @MainActor () -> Void
-  let onHeightChange: @MainActor (CGFloat) -> Void
+  let onGeometryChange: @MainActor (CalloutSheetGeometry) -> Void
 
   var body: some View {
-    CalloutMeasuredSheetContainer(onHeightChange: onHeightChange) {
+    CalloutMeasuredSheetContainer(onGeometryChange: onGeometryChange) {
       // 1. Telemetry Section: BRG, RECIPROCAL, RNG
       measureTelemetryBar
 

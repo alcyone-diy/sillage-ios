@@ -34,8 +34,9 @@ struct MapCalloutView: View {
     case measure
   }
 
-  @State private var calloutMeasuredHeight: CGFloat = 220
-  @State private var measureMeasuredHeight: CGFloat = 0
+  @State private var calloutContentHeight: CGFloat = 0
+  @State private var measureContentHeight: CGFloat = 0
+  @State private var sheetTopInset: CGFloat = 0
   @State private var measuredHeight: CGFloat = 220
   @State private var hasMeasuredInitialHeight: Bool = false
   @State private var selectedDetent: PresentationDetent = .height(220)
@@ -90,20 +91,31 @@ struct MapCalloutView: View {
     chartViewModel.measureToolViewModel.ensureVisible(sheetHeight: height)
   }
 
-  private func updateCalloutHeight(_ newHeight: CGFloat) {
-    guard newHeight > 0 else { return }
-    calloutMeasuredHeight = newHeight
-    if !chartViewModel.measureToolViewModel.isActive {
-      updateMeasuredHeight(newHeight)
-    }
+  private func updateCalloutGeometry(_ geometry: CalloutSheetGeometry) {
+    calloutContentHeight = geometry.contentHeight
+    updateTopInset(geometry.topInset)
+    applyActiveContentHeight()
   }
 
-  private func updateMeasureHeight(_ newHeight: CGFloat) {
-    guard newHeight > 0 else { return }
-    measureMeasuredHeight = newHeight
-    if chartViewModel.measureToolViewModel.isActive {
-      updateMeasuredHeight(newHeight)
-    }
+  private func updateMeasureGeometry(_ geometry: CalloutSheetGeometry) {
+    measureContentHeight = geometry.contentHeight
+    updateTopInset(geometry.topInset)
+    applyActiveContentHeight()
+  }
+
+  private func updateTopInset(_ inset: CGFloat) {
+    // The navigation bar inset swings up and down during push/pop. Following it live retargets the
+    // detent animation on every step and the sheet visibly shakes, so keep the largest value seen.
+    // Point information expands the sheet to other detents, whose insets must not be retained.
+    guard !calloutViewModel.isPointInfoPresented else { return }
+    sheetTopInset = max(sheetTopInset, inset)
+  }
+
+  @discardableResult
+  private func applyActiveContentHeight() -> Bool {
+    let contentHeight = chartViewModel.measureToolViewModel.isActive ? measureContentHeight : calloutContentHeight
+    guard contentHeight > 0 else { return false }
+    return updateMeasuredHeight(contentHeight + sheetTopInset)
   }
 
   @discardableResult
@@ -162,14 +174,13 @@ struct MapCalloutView: View {
         }
         .onChange(of: chartViewModel.measureToolViewModel.isActive) { _, isActive in
           if isActive {
-            let didNotify = measureMeasuredHeight > 0 && updateMeasuredHeight(measureMeasuredHeight)
-            if !didNotify {
+            if !applyActiveContentHeight() {
               notifySheetHeightChanged(measuredHeight)
             }
-          } else if calloutViewModel.isCalloutVisible && calloutMeasuredHeight > 0 {
+          } else if calloutViewModel.isCalloutVisible {
             // Restore callout height explicitly: the root CalloutMeasuredSheetContainer stays mounted
-            // beneath the pushed measure screen so its onGeometryChange will not fire again on pop.
-            updateMeasuredHeight(calloutMeasuredHeight)
+            // beneath the pushed measure screen and may report no geometry change on pop.
+            applyActiveContentHeight()
           }
         }
     }
@@ -190,10 +201,10 @@ struct MapCalloutView: View {
           onClose: {
             chartViewModel.dismissTransientTools()
           },
-          onHeightChange: updateMeasureHeight
+          onGeometryChange: updateMeasureGeometry
         )
       } else {
-        CalloutMeasuredSheetContainer(onHeightChange: updateCalloutHeight) {
+        CalloutMeasuredSheetContainer(onGeometryChange: updateCalloutGeometry) {
           standardCalloutSheetContent
         }
         .navigationTitle("")
@@ -238,7 +249,7 @@ struct MapCalloutView: View {
               onClose: {
                 chartViewModel.dismissTransientTools()
               },
-              onHeightChange: updateMeasureHeight
+              onGeometryChange: updateMeasureGeometry
             )
           }
         }
@@ -279,7 +290,8 @@ struct MapCalloutView: View {
     }
     .onDisappear {
       hasMeasuredInitialHeight = false
-      measureMeasuredHeight = 0
+      measureContentHeight = 0
+      sheetTopInset = 0
       selectedDetent = .height(measuredHeight)
     }
   }

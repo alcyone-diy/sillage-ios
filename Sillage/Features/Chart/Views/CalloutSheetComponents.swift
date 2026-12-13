@@ -10,12 +10,19 @@
 
 import SwiftUI
 
-/// Measures intrinsic sheet content height (including top safe area / navigation bar) so the
-/// shared callout/measure sheet sizes its `.height(...)` detent without clipping.
+/// Content height and top safe area (navigation bar) of a callout sheet screen, kept apart because
+/// only the content height is stable during push/pop transitions.
+struct CalloutSheetGeometry: Equatable, Sendable {
+  let contentHeight: CGFloat
+  let topInset: CGFloat
+}
+
+/// Measures the sheet content so the shared callout/measure sheet sizes its `.height(...)` detent
+/// without clipping.
 struct CalloutMeasuredSheetContainer<Content: View>: View {
   @Environment(\.marineTheme) private var marineTheme
 
-  let onHeightChange: @MainActor (CGFloat) -> Void
+  let onGeometryChange: @MainActor (CalloutSheetGeometry) -> Void
   @ViewBuilder let content: () -> Content
 
   var body: some View {
@@ -27,10 +34,10 @@ struct CalloutMeasuredSheetContainer<Content: View>: View {
     .padding(.bottom, MarineTheme.Spacing.medium)
     .frame(maxWidth: .infinity)
     .fixedSize(horizontal: false, vertical: true)
-    .onGeometryChange(for: CGFloat.self) { proxy in
-      proxy.size.height + proxy.safeAreaInsets.top
-    } action: { newHeight in
-      onHeightChange(newHeight)
+    .onGeometryChange(for: CalloutSheetGeometry.self) { proxy in
+      CalloutSheetGeometry(contentHeight: proxy.size.height, topInset: proxy.safeAreaInsets.top)
+    } action: { geometry in
+      onGeometryChange(geometry)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .background(marineTheme.colors.panelBackground)
