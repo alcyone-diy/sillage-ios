@@ -47,23 +47,30 @@ public struct BarometricHistoryChartView: View {
   }
   
   public var body: some View {
+    let xDomain = viewModel.latestTimestamp.addingTimeInterval(-maxHistorySpanSeconds)...viewModel.latestTimestamp
+    let xAxisHourStride = Self.resolvedXAxisHourStride(
+      plotWidth: plotWidth,
+      dynamicTypeSize: dynamicTypeSize
+    )
+    let xAxisTicks = Self.xAxisHourTicks(in: xDomain, hourStride: xAxisHourStride)
+    let yAxis = yAxisScale
     Chart {
       pressureLineMarks
-      inspectionMarks
+      inspectionMarks(topY: yAxis.domain.upperBound)
     }
     .chartScrollableAxes(.horizontal)
     .chartXVisibleDomain(length: visibleDurationSeconds)
     .chartScrollPosition(x: $scrollPosition)
     .chartXSelection(value: $selectedDate)
-    .chartXScale(domain: viewModel.latestTimestamp.addingTimeInterval(-maxHistorySpanSeconds)...viewModel.latestTimestamp)
-    .chartYScale(domain: viewModel.chartDomain)
+    .chartXScale(domain: xDomain)
+    .chartYScale(domain: yAxis.domain)
     .chartYAxis {
-      leadingPressureAxisMarks
+      leadingPressureAxisMarks(values: yAxis.ticks)
     }
     .chartXAxis {
       topMidnightGridMarks
       topDayLabelMarks
-      bottomHourAxisMarks
+      bottomHourAxisMarks(values: xAxisTicks)
     }
     .overlay {
       if viewModel.chartData.isEmpty {
@@ -161,7 +168,7 @@ public struct BarometricHistoryChartView: View {
   /// Selected inspection point callout and vertical cursor line.
   /// Renders in strict Z-order so the floating badge always appears on top of the curve.
   @ChartContentBuilder
-  private var inspectionMarks: some ChartContent {
+  private func inspectionMarks(topY: Double) -> some ChartContent {
     if let selectedDate,
        let point = closestReading(to: selectedDate) {
       let reading = point.reading
@@ -186,7 +193,7 @@ public struct BarometricHistoryChartView: View {
       let clampedDate = clampedCalloutDate(for: reading)
       PointMark(
         x: .value("Time", clampedDate),
-        y: .value("hPa", viewModel.chartDomain.upperBound)
+        y: .value("hPa", topY)
       )
       .opacity(0)
       .annotation(
@@ -227,25 +234,229 @@ public struct BarometricHistoryChartView: View {
     }
   }
   
-  /// Bottom axis standard hour markers
+  /// Selects an even divisor of 24 hours (6, 8, 12, or 24) so bottom X-axis hour labels stay well-spaced
+  /// across the 24-hour visible viewport and always align on midnight (`00:00`).
+  static func resolvedXAxisHourStride(
+    plotWidth: CGFloat,
+    dynamicTypeSize: DynamicTypeSize,
+    sampleLabel: String? = nil,
+    minLabelSpacing: CGFloat = 24.0
+  ) -> Int {
+    let label = sampleLabel ?? sampleHourLabel()
+    let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
+    let baseFont = UIFont.preferredFont(forTextStyle: .caption2, compatibleWith: traits)
+    let font = UIFont.monospacedDigitSystemFont(ofSize: baseFont.pointSize, weight: .regular)
+    let labelWidth = ceil((label as NSString).size(withAttributes: [.font: font]).width)
+    let requiredSlotWidth = labelWidth + minLabelSpacing
+    let effectivePlotWidth = max(plotWidth, 100.0)
+
+    for stride in [6, 8, 12, 24] {
+      let visibleTickCount = 24.0 / Double(stride)
+      if CGFloat(visibleTickCount) * requiredSlotWidth <= effectivePlotWidth {
+        return stride
+      }
+    }
+    return 24
+  }
+
+  /// Builds midnight-anchored hour ticks (`00:00`, `06:00`, `12:00`, `18:00`, ...) within `domain`.
+  /// Anchoring to `startOfDay` prevents ticks from drifting as `latestTimestamp` advances.
+  static func xAxisHourTicks(
+    in domain: ClosedRange<Date>,
+    hourStride: Int,
+    calendar: Calendar = .current
+  ) -> [Date] {
+    guard hourStride > 0, domain.lowerBound <= domain.upperBound else { return [] }
+    var ticks: [Date] = []
+    var dayStart = calendar.startOfDay(for: domain.lowerBound)
+
+    while dayStart <= domain.upperBound {
+      for hour in stride(from: 0, to: 24, by: hourStride) {
+        let tick: Date? = hour == 0
+          ? dayStart
+          : calendar.date(bySettingHour: hour, minute: 0, second: 0, of: dayStart)
+        if let tick, domain.contains(tick) {
+          ticks.append(tick)
+        }
+      }
+      guard let nextDay = calendar.date(byAdding: .day, value: 1, to: dayStart) else { break }
+      let nextDayStart = calendar.startOfDay(for: nextDay)
+      guard nextDayStart > dayStart else { break }
+      dayStart = nextDayStart
+    }
+    return ticks
+  }
+
+  private static func sampleHourLabel(calendar: Calendar = .current) -> String {
+    var components = DateComponents()
+    components.year = 2026
+    components.month = 1
+    components.day = 1
+    components.hour = 23
+    components.minute = 0
+    let date = calendar.date(from: components) ?? Date(timeIntervalSinceReferenceDate: 0)
+    return date.formatted(.dateTime.hour().minute())
+  }
+
+  /// Bottom axis hour markers anchored to midnight at synoptic intervals (6h/8h/12h/24h).
   @AxisContentBuilder
-  private var bottomHourAxisMarks: some AxisContent {
-    AxisMarks(position: .bottom, values: .automatic(desiredCount: 6)) { (_: AxisValue) in
-      AxisGridLine()
-      AxisTick()
-      AxisValueLabel(format: .dateTime.hour().minute())
+  private func bottomHourAxisMarks(values: [Date]) -> some AxisContent {
+    let calendar = Calendar.current
+    AxisMarks(position: .bottom, values: values) { (value: AxisValue) in
+      if let date = value.as(Date.self) {
+        // Start-of-day already has a dedicated dashed separator in `topMidnightGridMarks`.
+        if date != calendar.startOfDay(for: date) {
+          AxisGridLine()
+        }
+        AxisTick(length: 5, stroke: StrokeStyle(lineWidth: 1))
+          .foregroundStyle(marineTheme.colors.textSecondary.opacity(0.6))
+        // Center each timestamp directly beneath its vertical gridline/tick rather than Swift Charts'
+        // default `.topLeading` interval alignment, so exact curve timestamps remain unambiguous.
+        AxisValueLabel(anchor: .top) {
+          Text(date, format: .dateTime.hour().minute())
+            .monospacedDigit()
+            .lineLimit(1)
+        }
+      }
     }
   }
   
-  /// Leading Y-axis pressure markers
+  /// Resolved Y-axis domain and integer hPa ticks for the chart.
+  struct YAxisScale: Equatable, Sendable {
+    let domain: ClosedRange<Double>
+    let ticks: [Double]
+  }
+
+  /// Active Y-axis scale adapted to the current domain and Dynamic Type density.
+  private var yAxisScale: YAxisScale {
+    Self.resolvedYAxisScale(
+      for: viewModel.chartDomain,
+      maxTickCount: dynamicTypeSize.isAccessibilitySize ? 4 : 6
+    )
+  }
+
+  /// Formats a Y-axis pressure tick as an integer hPa string without decimals or grouping separators.
+  static func formatYAxisPressure(_ hpa: Double) -> String {
+    guard let rounded = Int(exactly: hpa.rounded()) else { return "" }
+    return String(rounded)
+  }
+
+  /// Computes an integer-aligned Y-axis tick set (and expands the domain to at least a 1 hPa integer span
+  /// if needed) so labels never display decimals, never repeat the same integer, and at worst span
+  /// two consecutive integers (e.g., 1016 at the bottom and 1017 at the top).
+  static func resolvedYAxisScale(
+    for rawDomain: ClosedRange<Double>,
+    maxTickCount: Int = 6
+  ) -> YAxisScale {
+    let effectiveMaxTicks = max(maxTickCount, 2)
+    let fallbackScale = YAxisScale(
+      domain: 1011.0...1016.0,
+      ticks: [1011.0, 1012.0, 1013.0, 1014.0, 1015.0, 1016.0]
+    )
+    guard let ceilLower = Int(exactly: ceil(rawDomain.lowerBound)),
+          let floorUpper = Int(exactly: floor(rawDomain.upperBound)),
+          let floorLower = Int(exactly: floor(rawDomain.lowerBound)),
+          let ceilUpper = Int(exactly: ceil(rawDomain.upperBound)) else {
+      return fallbackScale
+    }
+
+    let effectiveDomain: ClosedRange<Double>
+    let minInt: Int
+    let maxInt: Int
+
+    let (innerSpan, innerOverflow) = floorUpper.subtractingReportingOverflow(ceilLower)
+    if !innerOverflow && innerSpan >= 1 {
+      effectiveDomain = rawDomain
+      minInt = ceilLower
+      maxInt = floorUpper
+    } else {
+      let (nextInt, addOverflow) = floorLower.addingReportingOverflow(1)
+      guard !addOverflow else { return fallbackScale }
+      minInt = floorLower
+      maxInt = max(ceilUpper, nextInt)
+      effectiveDomain = Double(minInt)...Double(maxInt)
+    }
+
+    let (span, spanOverflow) = maxInt.subtractingReportingOverflow(minInt)
+    guard !spanOverflow, span >= 1 else {
+      return YAxisScale(domain: effectiveDomain, ticks: [Double(minInt), Double(maxInt)])
+    }
+
+    let intRange = minInt...maxInt
+    var magnitude = 1
+    while true {
+      var exceededSmallCount = false
+      for base in [1, 2, 5] {
+        let (step, stepOverflow) = base.multipliedReportingOverflow(by: magnitude)
+        guard !stepOverflow else {
+          exceededSmallCount = true
+          break
+        }
+        let result = integerMultiples(of: step, in: intRange, limit: effectiveMaxTicks)
+        if result.count >= 2 && result.count <= effectiveMaxTicks {
+          return YAxisScale(domain: effectiveDomain, ticks: result.ticks.map(Double.init))
+        }
+        if result.count < 2 {
+          exceededSmallCount = true
+          break
+        }
+      }
+      if exceededSmallCount {
+        break
+      }
+      let (nextMagnitude, magOverflow) = magnitude.multipliedReportingOverflow(by: 10)
+      guard !magOverflow else { break }
+      magnitude = nextMagnitude
+    }
+
+    // Fallback when a 1-2-5 stride jumps from > maxTickCount straight to < 2 ticks (e.g. [1006, 1014] with max 4).
+    let intervals = max(effectiveMaxTicks - 1, 1)
+    let (paddedSpan, paddedOverflow) = span.addingReportingOverflow(intervals - 1)
+    let startStep = paddedOverflow ? max(1, span / intervals) : max(1, paddedSpan / intervals)
+    for step in startStep...max(span, 1) {
+      let result = integerMultiples(of: step, in: intRange, limit: effectiveMaxTicks)
+      if result.count >= 2 && result.count <= effectiveMaxTicks {
+        return YAxisScale(domain: effectiveDomain, ticks: result.ticks.map(Double.init))
+      }
+    }
+
+    return YAxisScale(domain: effectiveDomain, ticks: [Double(minInt), Double(maxInt)])
+  }
+
+  private static func integerMultiples(
+    of step: Int,
+    in range: ClosedRange<Int>,
+    limit: Int
+  ) -> (count: Int, ticks: [Int]) {
+    guard step > 0 else { return (0, []) }
+    let remainder = range.lowerBound % step
+    let first: Int
+    if remainder == 0 {
+      first = range.lowerBound
+    } else if range.lowerBound >= 0 {
+      let (candidate, overflow) = range.lowerBound.addingReportingOverflow(step - remainder)
+      guard !overflow else { return (0, []) }
+      first = candidate
+    } else {
+      first = range.lowerBound - remainder
+    }
+    guard first <= range.upperBound else { return (0, []) }
+    let count = ((range.upperBound - first) / step) + 1
+    guard count <= limit else { return (count, []) }
+    return (count, Array(stride(from: first, through: range.upperBound, by: step)))
+  }
+
+  /// Leading Y-axis pressure markers placed strictly on integer hPa values.
   @AxisContentBuilder
-  private var leadingPressureAxisMarks: some AxisContent {
-    AxisMarks(position: .leading) { (value: AxisValue) in
+  private func leadingPressureAxisMarks(values: [Double]) -> some AxisContent {
+    AxisMarks(position: .leading, values: values) { (value: AxisValue) in
       AxisGridLine()
       AxisTick()
       AxisValueLabel {
         if let hpa = value.as(Double.self) {
-          Text(String(format: "%.1f", hpa))
+          Text(Self.formatYAxisPressure(hpa))
+            .monospacedDigit()
+            .lineLimit(1)
         }
       }
     }
