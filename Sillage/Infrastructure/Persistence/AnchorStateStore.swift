@@ -11,28 +11,6 @@
 import Foundation
 import os
 
-/// State container representing the persistent anchor watch session state.
-nonisolated public struct AnchorSessionData: Codable, Sendable, Equatable {
-  public var activeWatch: AnchorWatch?
-  public var status: AnchorStatus
-  public var triggerReason: AnchorTriggerReason?
-
-  public init(
-    activeWatch: AnchorWatch? = nil,
-    status: AnchorStatus = .inactive,
-    triggerReason: AnchorTriggerReason? = nil
-  ) {
-    self.activeWatch = activeWatch
-    self.status = status
-    self.triggerReason = triggerReason
-  }
-}
-
-nonisolated public protocol AnchorStateStoreProtocol: Sendable {
-  func loadSession() -> AnchorSessionData
-  func saveSession(_ session: AnchorSessionData)
-}
-
 nonisolated public final class AnchorStateStore: AnchorStateStoreProtocol, Sendable {
   private enum PersistenceCommand: Sendable {
     case save(AnchorSessionData)

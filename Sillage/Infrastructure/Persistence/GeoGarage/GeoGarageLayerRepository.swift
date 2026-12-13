@@ -13,14 +13,6 @@ import Observation
 import OSLog
 import GRDB
 
-@MainActor
-protocol GeoGarageLayerRepositoryProtocol: AnyObject, Sendable {
-  var layers: [GeoGarageLayer] { get }
-  func loadCachedLayers() async -> [GeoGarageLayer]
-  func saveLayers(_ layers: [GeoGarageLayer]) async
-  func clearCache() async
-}
-
 @Observable
 @MainActor
 final class GeoGarageLayerRepository: GeoGarageLayerRepositoryProtocol {
