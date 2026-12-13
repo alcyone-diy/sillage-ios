@@ -416,23 +416,24 @@ struct MapLibreView: UIViewRepresentable {
         guard let mapView else { return false }
         let touchPoint = gestureRecognizer.location(in: mapView)
         let hitRadius = parent.marineTheme.metrics.mapHandleHitRadius
-        if parent.chartViewModel.measureToolViewModel.isActive {
+        switch parent.interactionState {
+        case .measuring:
           return measureController.shouldBeginPan(
             at: touchPoint,
             in: mapView,
             measureViewModel: parent.chartViewModel.measureToolViewModel,
             hitRadius: hitRadius
           )
-        }
-        if parent.offlineSelectionViewModel.isSelectionModeActive {
+        case .selectingOfflineRegion:
           return offlineSelectionController.shouldBeginPan(
             at: touchPoint,
             in: mapView,
             offlineViewModel: parent.offlineSelectionViewModel,
             hitRadius: hitRadius
           )
+        case .browsing, .callout, .adjustingAnchor, .preparingDropAnchor, .pickingPosition, .buildingRoute:
+          return false
         }
-        return false
       }
       return true
     }
@@ -454,20 +455,23 @@ struct MapLibreView: UIViewRepresentable {
     }
 
     @objc func handleTap(_ sender: UITapGestureRecognizer) {
-      guard sender.state == .ended,
-            parent.chartViewModel.measureToolViewModel.isActive,
-            let mapView = sender.view as? MLNMapView else {
+      guard sender.state == .ended, let mapView = sender.view as? MLNMapView else {
         return
       }
-      measureController.handleTap(
-        sender,
-        in: mapView,
-        measureViewModel: parent.chartViewModel.measureToolViewModel,
-        hitRadius: parent.marineTheme.metrics.mapHandleHitRadius,
-        onUserInteraction: { [weak self] in
-          self?.parent.chartViewModel.chartInteractedByUser()
-        }
-      )
+      switch parent.interactionState {
+      case .measuring:
+        measureController.handleTap(
+          sender,
+          in: mapView,
+          measureViewModel: parent.chartViewModel.measureToolViewModel,
+          hitRadius: parent.marineTheme.metrics.mapHandleHitRadius,
+          onUserInteraction: { [weak self] in
+            self?.parent.chartViewModel.chartInteractedByUser()
+          }
+        )
+      case .browsing, .callout, .selectingOfflineRegion, .adjustingAnchor, .preparingDropAnchor, .pickingPosition, .buildingRoute:
+        break
+      }
     }
 
     @objc func handlePinPan(_ sender: UIPanGestureRecognizer) {
@@ -484,13 +488,14 @@ struct MapLibreView: UIViewRepresentable {
         return
       }
 
-      // 2. New drag session: route according to active modal tool
-      if parent.chartViewModel.measureToolViewModel.isActive {
+      // 2. New drag session: route exhaustively according to the active interaction state.
+      switch parent.interactionState {
+      case .measuring:
         routePanToMeasure(sender, in: mapView)
-        return
-      }
-      if parent.offlineSelectionViewModel.isSelectionModeActive {
+      case .selectingOfflineRegion:
         routePanToOfflineSelection(sender, in: mapView)
+      case .browsing, .callout, .adjustingAnchor, .preparingDropAnchor, .pickingPosition, .buildingRoute:
+        break
       }
     }
 
@@ -517,21 +522,17 @@ struct MapLibreView: UIViewRepresentable {
         return
       }
 
-      // 2. New long-press session: route according to active tool state
-      if parent.chartViewModel.measureToolViewModel.isActive {
-        guard let mapView = sender.view as? MLNMapView else { return }
+      // 2. New long-press session: route exhaustively according to the active interaction state.
+      guard let mapView = sender.view as? MLNMapView else { return }
+      switch parent.interactionState {
+      case .measuring:
         routeLongPressToMeasure(sender, in: mapView)
-        return
+      case .browsing, .callout:
+        routeLongPressToCallout(sender, in: mapView)
+      case .selectingOfflineRegion, .adjustingAnchor, .preparingDropAnchor, .pickingPosition, .buildingRoute:
+        // Technical Design Choice: Disable contextual long-press callouts during active action confirmation cards.
+        break
       }
-
-      /// Technical Design Choice: Disable contextual gesture during active action confirmation cards
-      /// Prevents long-press waypoint popover creation whenever a MarineActionConfirmationCard is active
-      /// (e.g. anchor repositioning or offline area selection).
-      guard !parent.interactionState.isActionConfirmationCardActive,
-            let mapView = sender.view as? MLNMapView else {
-        return
-      }
-      routeLongPressToCallout(sender, in: mapView)
     }
 
     private func routePanToMeasure(_ sender: UIPanGestureRecognizer, in mapView: MLNMapView) {

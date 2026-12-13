@@ -2096,9 +2096,14 @@ final class OfflineSelectionViewModelTests: XCTestCase {
       var currentVisibleBounds: GeographicBoundingBox?
       var hudBottomEdge: CGFloat?
       var fittedBounds: [(bounds: GeographicBoundingBox, padding: UIEdgeInsets?, animated: Bool)] = []
+      var dismissTransientToolsCallCount = 0
 
       func fitBounds(_ bounds: GeographicBoundingBox, padding: UIEdgeInsets?, animated: Bool) {
         fittedBounds.append((bounds, padding, animated))
+      }
+
+      func dismissTransientTools() {
+        dismissTransientToolsCallCount += 1
       }
     }
 
@@ -2136,6 +2141,10 @@ final class OfflineSelectionViewModelTests: XCTestCase {
     XCTAssertEqual(sut.currentViewportBounds, expectedViewport)
     XCTAssertEqual(sut.hudBottomEdge, 132.0)
 
+    sut.startNewSelection(initialBounds: expectedViewport)
+    XCTAssertEqual(spyCamera.dismissTransientToolsCallCount, 1)
+    sut.resetSelection()
+
     let download = OfflineChartDownload(
       id: UUID(),
       layerID: "shom",
@@ -2149,10 +2158,84 @@ final class OfflineSelectionViewModelTests: XCTestCase {
     let padding = UIEdgeInsets(top: 10, left: 20, bottom: 30, right: 40)
     sut.startModifyingZone(for: download, padding: padding)
 
+    XCTAssertEqual(spyCamera.dismissTransientToolsCallCount, 2)
     XCTAssertEqual(spyCamera.fittedBounds.count, 1)
     XCTAssertEqual(spyCamera.fittedBounds.first?.bounds, download.geographicBounds)
     XCTAssertEqual(spyCamera.fittedBounds.first?.padding, padding)
     XCTAssertEqual(spyCamera.fittedBounds.first?.animated, false)
+  }
+
+  func testOfflineSelectionEntry_preemptsChartCalloutAndMeasureTool() {
+    let positioningService = MockPositioningService()
+    let prefs = MockPreferencesService()
+    prefs.clearAll()
+    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
+    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
+    let anchorService = AnchorService(
+      positioningService: positioningService,
+      preferencesService: prefs,
+      notificationService: LocalNotificationService(),
+      permissionService: permissionService,
+      backgroundMonitoringService: backgroundMonitoringService,
+      stateStore: MockAnchorStateStore()
+    )
+    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
+    let catalogService = ChartCatalogService(
+      preferencesService: prefs,
+      configuration: AppConfiguration(geoGarageClientID: "test_client_id")
+    )
+    let chartViewModel = ChartViewModel(
+      instrumentDampingService: instrumentDampingService,
+      preferencesService: prefs,
+      anchorService: anchorService,
+      chartCatalogService: catalogService
+    )
+    let sessionService = GeoGarageSessionService(
+      authService: MockGeoGarageAuthService(),
+      chartCatalogService: catalogService,
+      messageService: nil,
+      keychainManager: MockKeychainManager(),
+      configuration: AppConfiguration(geoGarageClientID: "test_client_id")
+    )
+    let sut = OfflineSelectionViewModel(
+      downloadService: MockGeoGarageDownloadService(),
+      downloadRepository: MockDownloadRepository(),
+      preferencesService: prefs,
+      chartCamera: chartViewModel,
+      chartCatalogService: catalogService,
+      geoGarageSessionService: sessionService,
+      keychainManager: MockKeychainManager()
+    )
+
+    let coord = CLLocationCoordinate2D(latitude: 47.0, longitude: -3.0)
+    let bounds = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: 46.5, longitude: -3.5),
+      northEast: CLLocationCoordinate2D(latitude: 47.5, longitude: -2.5)
+    )
+
+    // 1. Entering offline selection dismisses an open callout so it does not reappear on exit.
+    chartViewModel.calloutViewModel.beginAiming(at: coord, needsCentering: false)
+    XCTAssertTrue(chartViewModel.calloutViewModel.isCalloutVisible)
+
+    sut.startNewSelection(initialBounds: bounds)
+    XCTAssertFalse(chartViewModel.calloutViewModel.isCalloutVisible)
+    XCTAssertEqual(chartViewModel.interactionState(isOfflineSelectionActive: sut.isSelectionModeActive), .selectingOfflineRegion)
+
+    sut.resetSelection()
+    XCTAssertFalse(chartViewModel.calloutViewModel.isCalloutVisible)
+    XCTAssertEqual(chartViewModel.interactionState(isOfflineSelectionActive: sut.isSelectionModeActive), .browsing)
+
+    // 2. Entering offline selection stops an active measure tool so it does not reappear on exit.
+    chartViewModel.startMeasuring(from: coord)
+    XCTAssertTrue(chartViewModel.measureToolViewModel.isActive)
+
+    sut.startNewSelection(initialBounds: bounds)
+    XCTAssertFalse(chartViewModel.measureToolViewModel.isActive)
+    XCTAssertEqual(chartViewModel.interactionState(isOfflineSelectionActive: sut.isSelectionModeActive), .selectingOfflineRegion)
+
+    sut.resetSelection()
+    XCTAssertFalse(chartViewModel.measureToolViewModel.isActive)
+    XCTAssertEqual(chartViewModel.interactionState(isOfflineSelectionActive: sut.isSelectionModeActive), .browsing)
   }
 }
 

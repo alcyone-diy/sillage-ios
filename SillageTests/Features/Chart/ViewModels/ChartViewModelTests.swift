@@ -1275,6 +1275,176 @@ final class ChartViewModelTests: XCTestCase {
     XCTAssertNotEqual(viewModel.measureToolViewModel.startCoordinate, viewModel.measureToolViewModel.endCoordinate)
   }
 
+  func testStartMeasuring_dismissesOpenCalloutAndDoesNotReappearOnStop() {
+    let viewModel = makeChartViewModel()
+    let targetCoord = CLLocationCoordinate2D(latitude: 47.0, longitude: -3.0)
+    viewModel.calloutViewModel.beginAiming(at: targetCoord, needsCentering: false)
+    XCTAssertEqual(viewModel.interactionState, .callout)
+
+    viewModel.startMeasuring(from: targetCoord)
+
+    XCTAssertTrue(viewModel.measureToolViewModel.isActive)
+    XCTAssertFalse(viewModel.calloutViewModel.isCalloutVisible)
+    XCTAssertEqual(viewModel.interactionState, .measuring)
+
+    viewModel.measureToolViewModel.stop()
+
+    XCTAssertFalse(viewModel.calloutViewModel.isCalloutVisible)
+    XCTAssertEqual(viewModel.interactionState, .browsing)
+  }
+
+  func testStartWaypointPositionAdjustment_preemptsCalloutAndMeasureTool() {
+    let viewModel = makeChartViewModel()
+    let coord = CLLocationCoordinate2D(latitude: 47.2, longitude: -2.8)
+
+    viewModel.calloutViewModel.beginAiming(at: coord, needsCentering: false)
+    XCTAssertTrue(viewModel.calloutViewModel.isCalloutVisible)
+
+    viewModel.startWaypointPositionAdjustment(initialCoordinate: coord, onCancel: {}, onConfirm: { _ in })
+
+    XCTAssertFalse(viewModel.calloutViewModel.isCalloutVisible)
+    XCTAssertEqual(viewModel.interactionState, .pickingPosition(snapsToWaypoints: false))
+
+    viewModel.cancelWaypointPositionAdjustment()
+    XCTAssertFalse(viewModel.calloutViewModel.isCalloutVisible)
+    XCTAssertEqual(viewModel.interactionState, .browsing)
+
+    viewModel.startMeasuring(from: coord)
+    XCTAssertTrue(viewModel.measureToolViewModel.isActive)
+
+    viewModel.startWaypointPositionAdjustment(initialCoordinate: coord, onCancel: {}, onConfirm: { _ in })
+
+    XCTAssertFalse(viewModel.measureToolViewModel.isActive)
+    XCTAssertEqual(viewModel.interactionState, .pickingPosition(snapsToWaypoints: false))
+
+    viewModel.cancelWaypointPositionAdjustment()
+    XCTAssertFalse(viewModel.measureToolViewModel.isActive)
+    XCTAssertEqual(viewModel.interactionState, .browsing)
+  }
+
+  func testStartRoutePointPlacement_preemptsCalloutAndMeasureTool() {
+    let viewModel = makeChartViewModel()
+    let coord = CLLocationCoordinate2D(latitude: 47.2, longitude: -2.8)
+
+    viewModel.calloutViewModel.beginAiming(at: coord, needsCentering: false)
+    viewModel.startRoutePointPlacement(initialCoordinate: coord, title: "Place", onCancel: {}, onConfirm: { _, _ in })
+
+    XCTAssertFalse(viewModel.calloutViewModel.isCalloutVisible)
+    XCTAssertEqual(viewModel.interactionState, .pickingPosition(snapsToWaypoints: true))
+
+    viewModel.cancelWaypointPositionAdjustment()
+    XCTAssertEqual(viewModel.interactionState, .browsing)
+
+    viewModel.startMeasuring(from: coord)
+    viewModel.startRoutePointPlacement(initialCoordinate: coord, title: "Place", onCancel: {}, onConfirm: { _, _ in })
+
+    XCTAssertFalse(viewModel.measureToolViewModel.isActive)
+    XCTAssertEqual(viewModel.interactionState, .pickingPosition(snapsToWaypoints: true))
+
+    viewModel.cancelWaypointPositionAdjustment()
+    XCTAssertFalse(viewModel.measureToolViewModel.isActive)
+    XCTAssertEqual(viewModel.interactionState, .browsing)
+  }
+
+  func testStartRouteBuilding_preemptsCalloutAndMeasureTool() throws {
+    let viewModel = makeChartViewModel()
+    let routeService = RouteService(databaseManager: try DatabaseManager.inMemory())
+    let coord = CLLocationCoordinate2D(latitude: 47.2, longitude: -2.8)
+
+    viewModel.calloutViewModel.beginAiming(at: coord, needsCentering: false)
+    viewModel.startRouteBuilding(routeService: routeService, onCancel: {}, onSaved: { _ in })
+
+    XCTAssertFalse(viewModel.calloutViewModel.isCalloutVisible)
+    XCTAssertEqual(viewModel.interactionState, .buildingRoute)
+
+    viewModel.routeBuilderViewModel.cancel()
+    XCTAssertFalse(viewModel.calloutViewModel.isCalloutVisible)
+    XCTAssertEqual(viewModel.interactionState, .browsing)
+
+    viewModel.startMeasuring(from: coord)
+    viewModel.startRouteBuilding(routeService: routeService, onCancel: {}, onSaved: { _ in })
+
+    XCTAssertFalse(viewModel.measureToolViewModel.isActive)
+    XCTAssertEqual(viewModel.interactionState, .buildingRoute)
+
+    viewModel.routeBuilderViewModel.cancel()
+    XCTAssertFalse(viewModel.measureToolViewModel.isActive)
+    XCTAssertEqual(viewModel.interactionState, .browsing)
+  }
+
+  func testAnchorModes_preemptCalloutAndMeasureTool() async throws {
+    let positioningService = MockPositioningService()
+    let preferencesService = MockPreferencesService()
+    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
+    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
+    let anchorService = AnchorService(
+      positioningService: positioningService,
+      preferencesService: preferencesService,
+      notificationService: LocalNotificationService(),
+      permissionService: permissionService,
+      backgroundMonitoringService: backgroundMonitoringService,
+      stateStore: MockAnchorStateStore()
+    )
+    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
+    let viewModel = ChartViewModel(
+      instrumentDampingService: instrumentDampingService,
+      preferencesService: preferencesService,
+      anchorService: anchorService
+    )
+    viewModel.start()
+    defer { viewModel.stop() }
+
+    let coord = CLLocationCoordinate2D(latitude: 47.2, longitude: -2.8)
+    let radius = Measurement(value: 30.0, unit: UnitLength.meters)
+
+    // 1. Entering anchor adjustment preempts an open callout and it stays dismissed after exit.
+    viewModel.calloutViewModel.beginAiming(at: coord, needsCentering: false)
+    XCTAssertEqual(viewModel.interactionState, .callout)
+
+    anchorService.setSetupPreview(
+      AnchorSetupPreview(radius: radius, isAdjustingAnchor: true, isPreparingDropAnchor: false)
+    )
+    try await waitFor(timeout: .seconds(1)) { !viewModel.calloutViewModel.isCalloutVisible }
+    XCTAssertEqual(viewModel.interactionState, .adjustingAnchor)
+
+    anchorService.setSetupPreview(nil)
+    try await waitFor(timeout: .seconds(1)) { viewModel.interactionState == .browsing }
+    XCTAssertFalse(viewModel.calloutViewModel.isCalloutVisible)
+
+    // 2. Entering drop-anchor preparation preempts an active measure tool and it stays stopped after exit.
+    viewModel.startMeasuring(from: coord)
+    XCTAssertEqual(viewModel.interactionState, .measuring)
+
+    anchorService.setSetupPreview(
+      AnchorSetupPreview(radius: radius, isAdjustingAnchor: false, isPreparingDropAnchor: true)
+    )
+    try await waitFor(timeout: .seconds(1)) { !viewModel.measureToolViewModel.isActive }
+    XCTAssertEqual(viewModel.interactionState, .preparingDropAnchor)
+
+    anchorService.setSetupPreview(nil)
+    try await waitFor(timeout: .seconds(1)) { viewModel.interactionState == .browsing }
+    XCTAssertFalse(viewModel.measureToolViewModel.isActive)
+
+    // 3. Re-entering the SAME anchor phase back-to-back (`.adjusting -> nil -> .adjusting`) without yielding
+    // between `nil` and the second `.adjusting` must still observe the buffered `nil` and preempt a newly opened tool.
+    viewModel.calloutViewModel.beginAiming(at: coord, needsCentering: false)
+    anchorService.setSetupPreview(
+      AnchorSetupPreview(radius: radius, isAdjustingAnchor: true, isPreparingDropAnchor: false)
+    )
+    // Waiting for dismissal deterministically confirms `anchorObservationTask` has settled on `.adjusting`.
+    try await waitFor(timeout: .seconds(1)) { !viewModel.calloutViewModel.isCalloutVisible }
+
+    anchorService.setSetupPreview(nil)
+    viewModel.calloutViewModel.beginAiming(at: coord, needsCentering: false)
+    XCTAssertTrue(viewModel.calloutViewModel.isCalloutVisible)
+    anchorService.setSetupPreview(
+      AnchorSetupPreview(radius: radius, isAdjustingAnchor: true, isPreparingDropAnchor: false)
+    )
+
+    try await waitFor(timeout: .seconds(1)) { !viewModel.calloutViewModel.isCalloutVisible }
+    XCTAssertEqual(viewModel.interactionState, .adjustingAnchor)
+  }
+
   // MARK: - Test Factory Helpers
 
   @MainActor

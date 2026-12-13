@@ -80,8 +80,7 @@ struct ContentView: View {
         .ignoresSafeArea()
         .onChange(of: panelManagerViewModel.activePanel) { _, newPanel in
           if newPanel != .none {
-            chartViewModel.calloutViewModel.dismiss()
-            chartViewModel.measureToolViewModel.stop()
+            chartViewModel.dismissTransientTools()
             spotlightMetric = nil
           }
         }

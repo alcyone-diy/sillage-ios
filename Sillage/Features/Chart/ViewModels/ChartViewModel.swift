@@ -21,8 +21,9 @@ enum CameraMoveEvent {
   case positionAtScreenFraction(coordinate: CLLocationCoordinate2D, yFraction: CGFloat, xFraction: CGFloat)
 }
 
-/// Minimal viewport & framing interface for collaborators (such as `OfflineSelectionViewModel`)
-/// that need visible bounds, HUD top clearance, and framing commands without coupling to the concrete `ChartViewModel`.
+/// Minimal chart coordination interface for collaborators (such as `OfflineSelectionViewModel`)
+/// that need visible bounds, HUD top clearance, camera framing, and transient tool preemption
+/// without coupling to the concrete `ChartViewModel`.
 @MainActor
 protocol ChartCameraControlling: AnyObject {
   var currentVisibleBounds: GeographicBoundingBox? { get }
@@ -32,6 +33,7 @@ protocol ChartCameraControlling: AnyObject {
     padding: UIEdgeInsets?,
     animated: Bool
   )
+  func dismissTransientTools()
 }
 
 /// Owns the interactive chart viewport state, camera commands, 100 ms trailing-edge gesture throttling,
@@ -417,22 +419,27 @@ final class ChartViewModel: ChartCameraControlling {
   }
 
   private func setupAnchorInteractionObservation() {
-    syncAnchorInteractionPhase()
+    syncAnchorInteractionPhase(preview: anchorService.setupPreview)
 
     // Subscribe synchronously so no anchor setup transition is missed between `start()` and the first Task tick.
     let stateUpdates = anchorService.stateUpdates
     anchorObservationTask = TaskCancellable(Task { @MainActor [weak self] in
-      for await _ in stateUpdates {
+      for await state in stateUpdates {
         guard !Task.isCancelled else { break }
-        self?.syncAnchorInteractionPhase()
+        self?.syncAnchorInteractionPhase(preview: state.setupPreview)
       }
     })
   }
 
-  private func syncAnchorInteractionPhase() {
-    let interactionPhase = AnchorInteractionPhase(preview: anchorService.setupPreview)
+  private func syncAnchorInteractionPhase(preview: AnchorSetupPreview?) {
+    // Consume the buffered snapshot rather than re-reading live `anchorService.setupPreview` so rapid
+    // transitions through `.none` (e.g. `.adjusting -> nil -> .adjusting`) never skip preemption.
+    let interactionPhase = AnchorInteractionPhase(preview: preview)
     if observedAnchorInteractionPhase != interactionPhase {
       observedAnchorInteractionPhase = interactionPhase
+      if interactionPhase != .none {
+        dismissTransientTools()
+      }
     }
   }
 
@@ -595,6 +602,17 @@ final class ChartViewModel: ChartCameraControlling {
     }
   }
 
+  // MARK: - Transient Tool Preemption
+
+  /// Dismisses transient inspection tools (callout and measure tool) so entering a higher-priority
+  /// modal chart mode never leaves them active underneath or lets them reappear on exit.
+  func dismissTransientTools() {
+    calloutViewModel.dismissIfNeeded()
+    if measureToolViewModel.isActive {
+      measureToolViewModel.stop()
+    }
+  }
+
   // MARK: - Measure Tool
 
   @ObservationIgnored var isCoordinateVisible: ((CLLocationCoordinate2D) -> Bool)?
@@ -602,6 +620,8 @@ final class ChartViewModel: ChartCameraControlling {
   /// Activates the 2-point measurement tool starting from `coordinate`, computing an initial end point
   /// positioned at a fixed screen distance independent of the map's zoom level.
   func startMeasuring(from coordinate: CLLocationCoordinate2D) {
+    // Dismiss any open callout here so callers do not have to remember to coordinate both tools.
+    calloutViewModel.dismissIfNeeded()
     chartInteractedByUser()
     let initialEnd = MeasureToolGeometry.initialEndCoordinate(
       from: coordinate,
@@ -649,6 +669,7 @@ final class ChartViewModel: ChartCameraControlling {
     onCancel: @MainActor @escaping () -> Void,
     onConfirm: @MainActor @escaping (CLLocationCoordinate2D) -> Void
   ) {
+    dismissTransientTools()
     let targetCoordinate = initialCoordinate ?? centerCoordinate
     centerCamera(on: targetCoordinate)
     magneticAimWaypointID = nil
@@ -668,6 +689,7 @@ final class ChartViewModel: ChartCameraControlling {
     onCancel: @MainActor @escaping () -> Void,
     onConfirm: @MainActor @escaping (CLLocationCoordinate2D, Waypoint?) -> Void
   ) {
+    dismissTransientTools()
     let targetCoordinate = initialCoordinate ?? centerCoordinate
     centerCamera(on: targetCoordinate)
     magneticAimWaypointID = nil
@@ -709,6 +731,7 @@ final class ChartViewModel: ChartCameraControlling {
     onCancel: @MainActor @escaping () -> Void,
     onSaved: @MainActor @escaping (Route) -> Void
   ) {
+    dismissTransientTools()
     trackingMode = .free
     magneticAimWaypointID = nil
     routeBuilderViewModel.start(routeService: routeService, onCancel: onCancel, onSaved: onSaved)

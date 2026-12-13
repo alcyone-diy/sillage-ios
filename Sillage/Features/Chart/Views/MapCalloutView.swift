@@ -50,8 +50,7 @@ struct MapCalloutView: View {
       get: { calloutViewModel.isCalloutVisible || chartViewModel.measureToolViewModel.isActive },
       set: { isPresented in
         if !isPresented {
-          calloutViewModel.dismiss()
-          chartViewModel.measureToolViewModel.stop()
+          chartViewModel.dismissTransientTools()
         }
       }
     )
@@ -279,7 +278,6 @@ struct MapCalloutView: View {
         Button {
           guard let targetCoord = calloutViewModel.targetCoordinate else { return }
           Logger.navigation.info("Activating measure tool from waypoint callout")
-          calloutViewModel.dismiss()
           chartViewModel.startMeasuring(from: targetCoord)
         } label: {
           Label("Measure Distance…", marineIcon: .ruler)
@@ -322,7 +320,6 @@ struct MapCalloutView: View {
         Button {
           guard let targetCoord = calloutViewModel.targetCoordinate else { return }
           Logger.navigation.info("Activating measure tool from map target callout")
-          calloutViewModel.dismiss()
           chartViewModel.startMeasuring(from: targetCoord)
         } label: {
           Label("Measure Distance…", marineIcon: .ruler)

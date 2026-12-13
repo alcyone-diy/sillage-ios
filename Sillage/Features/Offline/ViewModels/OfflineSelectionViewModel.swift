@@ -240,6 +240,7 @@ final class OfflineSelectionViewModel {
   /// If `initialBounds` is provided, sets it as the starting bounding box.
   /// Otherwise, computes a centered box from the visible viewport.
   func startNewSelection(initialBounds: GeographicBoundingBox? = nil) {
+    chartCamera.dismissTransientTools()
     self.chartToModify = nil
     self.pendingCustomName = nil
     self.initialBounds = nil
@@ -264,6 +265,7 @@ final class OfflineSelectionViewModel {
   ///   - customName: Optional updated custom name from the edit session.
   ///   - padding: Viewport edge insets injected by the UI layer to frame the bounding box.
   func startModifyingZone(for download: OfflineChartDownload, customName: String? = nil, padding: UIEdgeInsets) {
+    chartCamera.dismissTransientTools()
     self.chartToModify = download
     self.selectedLayerID = download.layerID
     self.zoomMax = download.zoomMax

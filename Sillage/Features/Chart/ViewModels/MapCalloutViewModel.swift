@@ -179,6 +179,14 @@ final class MapCalloutViewModel {
     self.magneticDeclination = nil
   }
 
+  /// Dismisses the callout only when transient state is active, avoiding redundant `@Observable` writes when idle.
+  func dismissIfNeeded() {
+    guard isCalloutVisible || isPointInfoPresented || aimingCoordinate != nil || pendingGoToWaypointID != nil || activeError != nil else {
+      return
+    }
+    dismiss()
+  }
+
   /// Dismisses the callout overlay and its associated dialogs.
   func dismiss() {
     pointInfoFetchTask?.cancel()
