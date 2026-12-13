@@ -10,6 +10,7 @@
 
 import SwiftUI
 import CoreLocation
+import OSLog
 
 /// Manages the state and telemetry calculation for the map target callout overlay.
 /// Geographic coordinate is fixed or dragged, with native MapLibre GPU pin rendering.
@@ -21,6 +22,7 @@ final class MapCalloutViewModel {
   var isCalloutVisible: Bool = false
   var isPointInfoPresented: Bool = false
   var activeError: Error? = nil
+  var pendingGoToWaypointID: String? = nil
   var targetCoordinate: CLLocationCoordinate2D? = nil
   var targetWaypointID: String? = nil
   var isCentering: Bool = false
@@ -89,6 +91,7 @@ final class MapCalloutViewModel {
     self.isPointInfoPresented = false
     self.isCalloutVisible = false
     self.activeError = nil
+    self.pendingGoToWaypointID = nil
     self.targetCoordinate = nil
     self.targetWaypointID = nil
     self.sunEphemeris = nil
@@ -183,6 +186,7 @@ final class MapCalloutViewModel {
     self.isCalloutVisible = false
     self.isPointInfoPresented = false
     self.activeError = nil
+    self.pendingGoToWaypointID = nil
     self.targetWaypointID = nil
     self.aimingCoordinate = nil
     self.isCentering = false
@@ -316,5 +320,91 @@ final class MapCalloutViewModel {
   func distance(from vesselCoordinate: CLLocationCoordinate2D?) -> Measurement<UnitLength>? {
     guard let vessel = vesselCoordinate, let target = targetCoordinate else { return nil }
     return vessel.geodesicDistance(to: target)
+  }
+
+  // MARK: - Navigation & Draft Actions
+
+  /// Requests toggling Go To navigation for `waypointID`.
+  /// When starting a new Go To while another Go To or route is active, stages `pendingGoToWaypointID`
+  /// for user confirmation instead of silently replacing the navigation in progress.
+  func requestDestinationToggle(
+    waypointID: String,
+    isCurrentTarget: Bool,
+    activeNavigationService: ActiveNavigationService,
+    activeRouteService: ActiveRouteService
+  ) async {
+    let replacesCurrentNavigation =
+      activeRouteService.activeRoute != nil || activeNavigationService.activeLeg != nil
+    if !isCurrentTarget && replacesCurrentNavigation {
+      pendingGoToWaypointID = waypointID
+      return
+    }
+    await performDestinationToggle(
+      waypointID: waypointID,
+      isCurrentTarget: isCurrentTarget,
+      activeNavigationService: activeNavigationService
+    )
+  }
+
+  /// Confirms replacing the active route or Go To leg with the pending (or explicitly captured) waypoint.
+  /// Stops any active route first so `ActiveNavigationService` accepts the new Go To destination.
+  ///
+  /// Why `waypointID` is accepted explicitly: SwiftUI's `.alert(isPresented:presenting:)` invokes the
+  /// binding setter (clearing `pendingGoToWaypointID` to `nil`) before the confirmation button's `Task`
+  /// runs, so callers pass the `presenting:` value captured by the alert.
+  func confirmReplaceDestination(
+    waypointID: String? = nil,
+    activeNavigationService: ActiveNavigationService,
+    activeRouteService: ActiveRouteService
+  ) async {
+    guard let resolvedWaypointID = waypointID ?? pendingGoToWaypointID else { return }
+    pendingGoToWaypointID = nil
+    activeRouteService.stopRoute()
+    await performDestinationToggle(
+      waypointID: resolvedWaypointID,
+      isCurrentTarget: false,
+      activeNavigationService: activeNavigationService
+    )
+  }
+
+  /// Stops the currently active Go To leg and dismisses the callout on success.
+  func clearActiveDestination(activeNavigationService: ActiveNavigationService) async {
+    do {
+      Logger.navigation.info("Stopping Go To from map callout")
+      try await activeNavigationService.setDestination(waypointID: nil)
+      dismiss()
+    } catch {
+      Logger.navigation.error("Failed to clear active GoTo destination: \(error.localizedDescription, privacy: .public)")
+      activeError = error
+    }
+  }
+
+  /// Builds a waypoint creation draft payload for the current target coordinate using the next default name.
+  /// Returns `nil` when no valid target coordinate is active.
+  func makeWaypointDraft(using waypointService: WaypointService) async -> CoordinateWrapper? {
+    guard let targetCoord = targetCoordinate, CLLocationCoordinate2DIsValid(targetCoord) else { return nil }
+    let defaultName = await waypointService.generateDefaultName()
+    Logger.navigation.info("Initiating waypoint creation draft from map target")
+    return CoordinateWrapper(coordinate: targetCoord, defaultName: defaultName)
+  }
+
+  private func performDestinationToggle(
+    waypointID: String,
+    isCurrentTarget: Bool,
+    activeNavigationService: ActiveNavigationService
+  ) async {
+    do {
+      if isCurrentTarget {
+        Logger.navigation.info("Stopping Go To waypoint ID: \(waypointID, privacy: .public)")
+        try await activeNavigationService.setDestination(waypointID: nil)
+      } else {
+        Logger.navigation.info("Setting destination waypoint ID: \(waypointID, privacy: .public)")
+        try await activeNavigationService.setDestination(waypointID: waypointID)
+      }
+      dismiss()
+    } catch {
+      Logger.navigation.error("Failed to update GoTo destination for waypoint \(waypointID, privacy: .public): \(error.localizedDescription, privacy: .public)")
+      activeError = error
+    }
   }
 }

@@ -648,4 +648,381 @@ final class MapCalloutViewModelTests: XCTestCase {
     viewModel.dismiss()
     XCTAssertEqual(viewModel.reticleVisualOffset, .zero)
   }
+
+  // MARK: - Go To & Waypoint Draft Actions
+
+  @MainActor
+  private struct NavigationHarness {
+    let db: DatabaseManager
+    let waypointService: WaypointService
+    let routeService: RouteService
+    let activeNavigationService: ActiveNavigationService
+    let activeRouteService: ActiveRouteService
+
+    static func make() async throws -> NavigationHarness {
+      let db = try DatabaseManager.inMemory()
+      let waypointService = WaypointService(databaseManager: db)
+      let routeService = RouteService(databaseManager: db)
+      await routeService.start()
+      let activeNavigationService = ActiveNavigationService(
+        databaseManager: db,
+        currentInstrumentState: { nil },
+        observeInstrumentState: { AsyncStream { $0.finish() } }
+      )
+      let activeRouteService = ActiveRouteService(
+        databaseManager: db,
+        routeService: routeService,
+        activeNavigationService: activeNavigationService,
+        currentInstrumentState: { nil },
+        observeInstrumentState: { AsyncStream { $0.finish() } }
+      )
+      await activeRouteService.start()
+      return NavigationHarness(
+        db: db,
+        waypointService: waypointService,
+        routeService: routeService,
+        activeNavigationService: activeNavigationService,
+        activeRouteService: activeRouteService
+      )
+    }
+
+    func tearDown() async {
+      await activeRouteService.flushPersistence()
+      activeRouteService.stop()
+      activeNavigationService.stop()
+      routeService.stop()
+    }
+  }
+
+  func testRequestDestinationToggleStartsGoToDirectlyWhenIdle() async throws {
+    let harness = try await NavigationHarness.make()
+    let waypoint = Waypoint(
+      id: "wp-direct",
+      name: "Belle-Ile",
+      coordinate: CLLocationCoordinate2D(latitude: 47.33, longitude: -3.17)
+    )
+    try await harness.waypointService.saveWaypoint(waypoint)
+
+    let viewModel = MapCalloutViewModel()
+    viewModel.beginAiming(at: waypoint.coordinate, waypointID: waypoint.id, needsCentering: false)
+
+    await viewModel.requestDestinationToggle(
+      waypointID: waypoint.id,
+      isCurrentTarget: false,
+      activeNavigationService: harness.activeNavigationService,
+      activeRouteService: harness.activeRouteService
+    )
+
+    XCTAssertEqual(harness.activeNavigationService.goToWaypointID, waypoint.id)
+    XCTAssertNil(viewModel.pendingGoToWaypointID)
+    XCTAssertNil(viewModel.activeError)
+    XCTAssertFalse(viewModel.isCalloutVisible)
+
+    await harness.tearDown()
+  }
+
+  func testRequestDestinationToggleStagesConfirmationWhenAnotherGoToIsActive() async throws {
+    let harness = try await NavigationHarness.make()
+    let wp1 = Waypoint(
+      id: "wp-1",
+      name: "Quiberon",
+      coordinate: CLLocationCoordinate2D(latitude: 47.48, longitude: -3.12)
+    )
+    let wp2 = Waypoint(
+      id: "wp-2",
+      name: "Houat",
+      coordinate: CLLocationCoordinate2D(latitude: 47.39, longitude: -2.96)
+    )
+    try await harness.waypointService.saveWaypoint(wp1)
+    try await harness.waypointService.saveWaypoint(wp2)
+    try await harness.activeNavigationService.setDestination(waypointID: wp1.id)
+
+    let viewModel = MapCalloutViewModel()
+    viewModel.beginAiming(at: wp2.coordinate, waypointID: wp2.id, needsCentering: false)
+
+    await viewModel.requestDestinationToggle(
+      waypointID: wp2.id,
+      isCurrentTarget: false,
+      activeNavigationService: harness.activeNavigationService,
+      activeRouteService: harness.activeRouteService
+    )
+
+    XCTAssertEqual(viewModel.pendingGoToWaypointID, wp2.id)
+    XCTAssertEqual(harness.activeNavigationService.goToWaypointID, wp1.id)
+    XCTAssertTrue(viewModel.isCalloutVisible)
+
+    await viewModel.confirmReplaceDestination(
+      activeNavigationService: harness.activeNavigationService,
+      activeRouteService: harness.activeRouteService
+    )
+
+    XCTAssertEqual(harness.activeNavigationService.goToWaypointID, wp2.id)
+    XCTAssertNil(viewModel.pendingGoToWaypointID)
+    XCTAssertNil(viewModel.activeError)
+    XCTAssertFalse(viewModel.isCalloutVisible)
+
+    await harness.tearDown()
+  }
+
+  func testRequestDestinationToggleStagesConfirmationWhenRouteIsActiveAndConfirmReplacesIt() async throws {
+    let harness = try await NavigationHarness.make()
+    let route = try await harness.routeService.createRoute(
+      name: "Coastal",
+      points: [
+        RoutePoint(coordinate: CLLocationCoordinate2D(latitude: 47.0, longitude: -3.0)),
+        RoutePoint(coordinate: CLLocationCoordinate2D(latitude: 47.2, longitude: -3.2))
+      ]
+    )
+    try await harness.activeRouteService.start(routeID: route.id, direction: .forward, startIndex: 0)
+
+    let waypoint = Waypoint(
+      id: "wp-override",
+      name: "Groix",
+      coordinate: CLLocationCoordinate2D(latitude: 47.64, longitude: -3.45)
+    )
+    try await harness.waypointService.saveWaypoint(waypoint)
+
+    let viewModel = MapCalloutViewModel()
+    viewModel.beginAiming(at: waypoint.coordinate, waypointID: waypoint.id, needsCentering: false)
+
+    await viewModel.requestDestinationToggle(
+      waypointID: waypoint.id,
+      isCurrentTarget: false,
+      activeNavigationService: harness.activeNavigationService,
+      activeRouteService: harness.activeRouteService
+    )
+
+    XCTAssertEqual(viewModel.pendingGoToWaypointID, waypoint.id)
+    XCTAssertNotNil(harness.activeRouteService.activeRoute)
+    XCTAssertNil(harness.activeNavigationService.goToWaypointID)
+    XCTAssertTrue(viewModel.isCalloutVisible)
+
+    await viewModel.confirmReplaceDestination(
+      activeNavigationService: harness.activeNavigationService,
+      activeRouteService: harness.activeRouteService
+    )
+
+    XCTAssertNil(harness.activeRouteService.activeRoute)
+    XCTAssertEqual(harness.activeNavigationService.goToWaypointID, waypoint.id)
+    XCTAssertNil(viewModel.pendingGoToWaypointID)
+    XCTAssertNil(viewModel.activeError)
+    XCTAssertFalse(viewModel.isCalloutVisible)
+
+    await harness.tearDown()
+  }
+
+  func testRequestDestinationToggleStopsCurrentTargetWithoutConfirmation() async throws {
+    let harness = try await NavigationHarness.make()
+    let waypoint = Waypoint(
+      id: "wp-stop",
+      name: "Hoedic",
+      coordinate: CLLocationCoordinate2D(latitude: 47.34, longitude: -2.88)
+    )
+    try await harness.waypointService.saveWaypoint(waypoint)
+    try await harness.activeNavigationService.setDestination(waypointID: waypoint.id)
+
+    let viewModel = MapCalloutViewModel()
+    viewModel.beginAiming(at: waypoint.coordinate, waypointID: waypoint.id, needsCentering: false)
+
+    await viewModel.requestDestinationToggle(
+      waypointID: waypoint.id,
+      isCurrentTarget: true,
+      activeNavigationService: harness.activeNavigationService,
+      activeRouteService: harness.activeRouteService
+    )
+
+    XCTAssertNil(harness.activeNavigationService.goToWaypointID)
+    XCTAssertNil(viewModel.pendingGoToWaypointID)
+    XCTAssertNil(viewModel.activeError)
+    XCTAssertFalse(viewModel.isCalloutVisible)
+
+    await harness.tearDown()
+  }
+
+  func testClearActiveDestinationStopsGoToAndDismissesCallout() async throws {
+    let harness = try await NavigationHarness.make()
+    let waypoint = Waypoint(
+      id: "wp-clear",
+      name: "Glenan",
+      coordinate: CLLocationCoordinate2D(latitude: 47.72, longitude: -4.00)
+    )
+    try await harness.waypointService.saveWaypoint(waypoint)
+    try await harness.activeNavigationService.setDestination(waypointID: waypoint.id)
+
+    let viewModel = MapCalloutViewModel()
+    viewModel.beginAiming(at: CLLocationCoordinate2D(latitude: 47.6, longitude: -3.9), needsCentering: false)
+
+    await viewModel.clearActiveDestination(activeNavigationService: harness.activeNavigationService)
+
+    XCTAssertNil(harness.activeNavigationService.goToWaypointID)
+    XCTAssertNil(viewModel.activeError)
+    XCTAssertFalse(viewModel.isCalloutVisible)
+
+    await harness.tearDown()
+  }
+
+  func testDestinationToggleErrorSetsActiveErrorWithoutDismissingCallout() async throws {
+    let harness = try await NavigationHarness.make()
+    let viewModel = MapCalloutViewModel()
+    viewModel.beginAiming(
+      at: CLLocationCoordinate2D(latitude: 47.2, longitude: -3.1),
+      waypointID: "wp-missing",
+      needsCentering: false
+    )
+
+    await viewModel.requestDestinationToggle(
+      waypointID: "wp-missing",
+      isCurrentTarget: false,
+      activeNavigationService: harness.activeNavigationService,
+      activeRouteService: harness.activeRouteService
+    )
+
+    XCTAssertTrue(viewModel.isCalloutVisible)
+    XCTAssertNil(viewModel.pendingGoToWaypointID)
+    XCTAssertNil(harness.activeNavigationService.goToWaypointID)
+    if let error = viewModel.activeError as? WaypointError {
+      XCTAssertEqual(error, .notFound)
+    } else {
+      XCTFail("Expected WaypointError.notFound, got \(String(describing: viewModel.activeError))")
+    }
+
+    await harness.tearDown()
+  }
+
+  func testConfirmReplaceDestinationErrorPreservesCalloutAndClearsPendingID() async throws {
+    let harness = try await NavigationHarness.make()
+    let existing = Waypoint(
+      id: "wp-existing",
+      name: "Port-Haliguen",
+      coordinate: CLLocationCoordinate2D(latitude: 47.49, longitude: -3.10)
+    )
+    try await harness.waypointService.saveWaypoint(existing)
+    try await harness.activeNavigationService.setDestination(waypointID: existing.id)
+
+    let viewModel = MapCalloutViewModel()
+    viewModel.beginAiming(
+      at: CLLocationCoordinate2D(latitude: 47.50, longitude: -3.11),
+      waypointID: "wp-deleted",
+      needsCentering: false
+    )
+
+    await viewModel.requestDestinationToggle(
+      waypointID: "wp-deleted",
+      isCurrentTarget: false,
+      activeNavigationService: harness.activeNavigationService,
+      activeRouteService: harness.activeRouteService
+    )
+    XCTAssertEqual(viewModel.pendingGoToWaypointID, "wp-deleted")
+
+    await viewModel.confirmReplaceDestination(
+      activeNavigationService: harness.activeNavigationService,
+      activeRouteService: harness.activeRouteService
+    )
+
+    XCTAssertTrue(viewModel.isCalloutVisible)
+    XCTAssertNil(viewModel.pendingGoToWaypointID)
+    XCTAssertEqual(harness.activeNavigationService.goToWaypointID, existing.id)
+    if let error = viewModel.activeError as? WaypointError {
+      XCTAssertEqual(error, .notFound)
+    } else {
+      XCTFail("Expected WaypointError.notFound, got \(String(describing: viewModel.activeError))")
+    }
+
+    await harness.tearDown()
+  }
+
+  func testConfirmReplaceDestinationWithExplicitWaypointIDAfterAlertClearsPendingState() async throws {
+    let harness = try await NavigationHarness.make()
+    let route = try await harness.routeService.createRoute(
+      name: "Passage",
+      points: [
+        RoutePoint(coordinate: CLLocationCoordinate2D(latitude: 47.0, longitude: -3.0)),
+        RoutePoint(coordinate: CLLocationCoordinate2D(latitude: 47.2, longitude: -3.2))
+      ]
+    )
+    try await harness.activeRouteService.start(routeID: route.id, direction: .forward, startIndex: 0)
+
+    let waypoint = Waypoint(
+      id: "wp-alert-captured",
+      name: "Yeu",
+      coordinate: CLLocationCoordinate2D(latitude: 46.71, longitude: -2.35)
+    )
+    try await harness.waypointService.saveWaypoint(waypoint)
+
+    let viewModel = MapCalloutViewModel()
+    viewModel.beginAiming(at: waypoint.coordinate, waypointID: waypoint.id, needsCentering: false)
+
+    // When both explicit waypointID and pendingGoToWaypointID are nil, confirm is a no-op and keeps the active route.
+    await viewModel.confirmReplaceDestination(
+      activeNavigationService: harness.activeNavigationService,
+      activeRouteService: harness.activeRouteService
+    )
+    XCTAssertNotNil(harness.activeRouteService.activeRoute)
+    XCTAssertNil(harness.activeNavigationService.goToWaypointID)
+    XCTAssertTrue(viewModel.isCalloutVisible)
+
+    // Mirrors SwiftUI `.alert(isPresented:presenting:)` clearing `pendingGoToWaypointID` before the button Task runs.
+    viewModel.pendingGoToWaypointID = nil
+    await viewModel.confirmReplaceDestination(
+      waypointID: waypoint.id,
+      activeNavigationService: harness.activeNavigationService,
+      activeRouteService: harness.activeRouteService
+    )
+
+    XCTAssertNil(harness.activeRouteService.activeRoute)
+    XCTAssertEqual(harness.activeNavigationService.goToWaypointID, waypoint.id)
+    XCTAssertNil(viewModel.pendingGoToWaypointID)
+    XCTAssertNil(viewModel.activeError)
+    XCTAssertFalse(viewModel.isCalloutVisible)
+
+    await harness.tearDown()
+  }
+
+  func testDismissAndCancelAimingPreviewClearPendingGoToWaypointID() {
+    let viewModel = MapCalloutViewModel()
+    viewModel.beginAiming(
+      at: CLLocationCoordinate2D(latitude: 47.1, longitude: -3.0),
+      waypointID: "wp-pending",
+      needsCentering: false
+    )
+    viewModel.pendingGoToWaypointID = "wp-pending"
+
+    viewModel.dismiss()
+
+    XCTAssertFalse(viewModel.isCalloutVisible)
+    XCTAssertNil(viewModel.pendingGoToWaypointID)
+
+    viewModel.startAimingPreview(
+      at: CLLocationCoordinate2D(latitude: 47.1, longitude: -3.0),
+      waypointID: "wp-pending-preview"
+    )
+    viewModel.pendingGoToWaypointID = "wp-pending-preview"
+
+    viewModel.cancelAimingPreview()
+
+    XCTAssertFalse(viewModel.isCalloutVisible)
+    XCTAssertNil(viewModel.pendingGoToWaypointID)
+  }
+
+  func testMakeWaypointDraftReturnsNilWithoutValidTargetAndGeneratesDefaultNameWithTarget() async throws {
+    let db = try DatabaseManager.inMemory()
+    let waypointService = WaypointService(databaseManager: db)
+    let viewModel = MapCalloutViewModel()
+
+    let emptyDraft = await viewModel.makeWaypointDraft(using: waypointService)
+    XCTAssertNil(emptyDraft)
+
+    viewModel.beginAiming(at: kCLLocationCoordinate2DInvalid, needsCentering: false)
+    let invalidDraft = await viewModel.makeWaypointDraft(using: waypointService)
+    XCTAssertNil(invalidDraft)
+
+    let coord = CLLocationCoordinate2D(latitude: 47.25, longitude: -3.15)
+    viewModel.beginAiming(at: coord, needsCentering: false)
+
+    let draft = await viewModel.makeWaypointDraft(using: waypointService)
+    XCTAssertNotNil(draft)
+    XCTAssertEqual(draft?.coordinate.latitude, coord.latitude)
+    XCTAssertEqual(draft?.coordinate.longitude, coord.longitude)
+    XCTAssertEqual(draft?.defaultName, "\(String(localized: "Waypoint")) 1")
+  }
 }

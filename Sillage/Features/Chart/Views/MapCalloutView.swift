@@ -32,11 +32,6 @@ struct MapCalloutView: View {
   @State private var measuredHeight: CGFloat = 220
   @State private var hasMeasuredInitialHeight: Bool = false
   @State private var selectedDetent: PresentationDetent = .height(220)
-  @State private var pendingGoToWaypointID: String?
-
-  private var replacesCurrentNavigation: Bool {
-    activeRouteService.activeRoute != nil || activeNavigationService.activeLeg != nil
-  }
 
   private var activeDetents: Set<PresentationDetent> {
     if calloutViewModel.isPointInfoPresented {
@@ -175,17 +170,16 @@ struct MapCalloutView: View {
     .alert(
       "Replace Current Navigation?",
       isPresented: Binding(
-        get: { pendingGoToWaypointID != nil },
-        set: { if !$0 { pendingGoToWaypointID = nil } }
+        get: { calloutViewModel.pendingGoToWaypointID != nil },
+        set: { if !$0 { calloutViewModel.pendingGoToWaypointID = nil } }
       ),
-      presenting: pendingGoToWaypointID
+      presenting: calloutViewModel.pendingGoToWaypointID
     ) { waypointID in
       Button("Replace", role: .destructive) {
-        activeRouteService.stopRoute()
-        performDestinationToggle(waypointID: waypointID, isCurrentTarget: false)
+        confirmReplaceDestination(waypointID: waypointID)
       }
       Button("Cancel", role: .cancel) {
-        pendingGoToWaypointID = nil
+        calloutViewModel.pendingGoToWaypointID = nil
       }
     } message: { _ in
       Text("Starting Go To stops the navigation in progress.")
@@ -303,19 +297,7 @@ struct MapCalloutView: View {
     VStack(spacing: MarineTheme.Spacing.small) {
       // 1. Primary Action Button (Prominent)
       Button {
-        guard let targetCoord = calloutViewModel.targetCoordinate else { return }
-        let waypointService = self.waypointService
-        let appViewModel = self.appViewModel
-        let calloutViewModel = self.calloutViewModel
-        Task { @MainActor [weak waypointService, weak appViewModel, weak calloutViewModel] in
-          guard let waypointService, let appViewModel, let calloutViewModel else { return }
-          let defaultName = await waypointService.generateDefaultName()
-          Logger.navigation.info("Initiating waypoint creation draft from map target")
-          let draftCoord = CoordinateWrapper(coordinate: targetCoord, defaultName: defaultName)
-          appViewModel.prepareWaypointDraftViewModel(for: draftCoord, waypointService: waypointService)
-          calloutViewModel.dismiss()
-          appViewModel.waypointDraft = draftCoord
-        }
+        createWaypointDraft()
       } label: {
         Label("Create Waypoint…", marineIcon: .waypoint)
           .padding(.horizontal, MarineTheme.Spacing.small)
@@ -366,47 +348,53 @@ struct MapCalloutView: View {
   }
 
   private func toggleDestination(waypointID: String, isCurrentTarget: Bool) {
-    if !isCurrentTarget && replacesCurrentNavigation {
-      pendingGoToWaypointID = waypointID
-      return
+    let calloutViewModel = self.calloutViewModel
+    let activeNavigationService = self.activeNavigationService
+    let activeRouteService = self.activeRouteService
+    Task { @MainActor [weak calloutViewModel, weak activeNavigationService, weak activeRouteService] in
+      guard let calloutViewModel, let activeNavigationService, let activeRouteService else { return }
+      await calloutViewModel.requestDestinationToggle(
+        waypointID: waypointID,
+        isCurrentTarget: isCurrentTarget,
+        activeNavigationService: activeNavigationService,
+        activeRouteService: activeRouteService
+      )
     }
-    performDestinationToggle(waypointID: waypointID, isCurrentTarget: isCurrentTarget)
   }
 
-  private func performDestinationToggle(waypointID: String, isCurrentTarget: Bool) {
-    let activeNavigationService = self.activeNavigationService
+  private func confirmReplaceDestination(waypointID: String) {
     let calloutViewModel = self.calloutViewModel
-    Task { @MainActor [weak activeNavigationService, weak calloutViewModel] in
-      guard let activeNavigationService, let calloutViewModel else { return }
-      do {
-        if isCurrentTarget {
-          Logger.navigation.info("Stopping Go To waypoint ID: \(waypointID, privacy: .public)")
-          try await activeNavigationService.setDestination(waypointID: nil)
-        } else {
-          Logger.navigation.info("Setting destination waypoint ID: \(waypointID, privacy: .public)")
-          try await activeNavigationService.setDestination(waypointID: waypointID)
-        }
-        calloutViewModel.dismiss()
-      } catch {
-        Logger.navigation.error("Failed to update GoTo destination for waypoint \(waypointID, privacy: .public): \(error.localizedDescription, privacy: .public)")
-        calloutViewModel.activeError = error
-      }
+    let activeNavigationService = self.activeNavigationService
+    let activeRouteService = self.activeRouteService
+    Task { @MainActor [weak calloutViewModel, weak activeNavigationService, weak activeRouteService] in
+      guard let calloutViewModel, let activeNavigationService, let activeRouteService else { return }
+      await calloutViewModel.confirmReplaceDestination(
+        waypointID: waypointID,
+        activeNavigationService: activeNavigationService,
+        activeRouteService: activeRouteService
+      )
     }
   }
 
   private func clearActiveDestination() {
-    let activeNavigationService = self.activeNavigationService
     let calloutViewModel = self.calloutViewModel
-    Task { @MainActor [weak activeNavigationService, weak calloutViewModel] in
-      guard let activeNavigationService, let calloutViewModel else { return }
-      do {
-        Logger.navigation.info("Stopping Go To from map callout")
-        try await activeNavigationService.setDestination(waypointID: nil)
-        calloutViewModel.dismiss()
-      } catch {
-        Logger.navigation.error("Failed to clear active GoTo destination: \(error.localizedDescription, privacy: .public)")
-        calloutViewModel.activeError = error
-      }
+    let activeNavigationService = self.activeNavigationService
+    Task { @MainActor [weak calloutViewModel, weak activeNavigationService] in
+      guard let calloutViewModel, let activeNavigationService else { return }
+      await calloutViewModel.clearActiveDestination(activeNavigationService: activeNavigationService)
+    }
+  }
+
+  private func createWaypointDraft() {
+    let waypointService = self.waypointService
+    let appViewModel = self.appViewModel
+    let calloutViewModel = self.calloutViewModel
+    Task { @MainActor [weak waypointService, weak appViewModel, weak calloutViewModel] in
+      guard let waypointService, let appViewModel, let calloutViewModel,
+            let draftCoord = await calloutViewModel.makeWaypointDraft(using: waypointService) else { return }
+      appViewModel.prepareWaypointDraftViewModel(for: draftCoord, waypointService: waypointService)
+      calloutViewModel.dismiss()
+      appViewModel.waypointDraft = draftCoord
     }
   }
 }
