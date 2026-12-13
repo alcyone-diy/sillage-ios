@@ -117,10 +117,10 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     let handleSize: CGFloat
     /// Visual size for contextual callout header icon badges, dynamically scaled for Glove Mode.
     let calloutHeaderBadgeSize: CGFloat
-    /// Visual size for circular close buttons, dynamically scaled for Glove Mode.
-    let closeButtonCircleSize: CGFloat
     
     static let cornerRadius: CGFloat = 12.0
+    /// Width of a system navigation bar button, used to balance a centered title against it.
+    static let systemBarButtonWidth: CGFloat = 44.0
     static let borderWidth: CGFloat = 1.0
     static let heroIconSize: CGFloat = 56.0
     static let paginationDotSize: CGFloat = 6.0
@@ -171,8 +171,7 @@ struct MarineTheme: Equatable, Hashable, Sendable {
       touchTarget: minTouchTarget,
       mapHandleHitRadius: isGloveMode ? 48.0 : 36.0,
       handleSize: isGloveMode ? 36.0 : 24.0,
-      calloutHeaderBadgeSize: isGloveMode ? 44.0 : 36.0,
-      closeButtonCircleSize: isGloveMode ? 36.0 : 28.0
+      calloutHeaderBadgeSize: isGloveMode ? 44.0 : 36.0
     )
   }
 

@@ -98,7 +98,6 @@ public struct ChecklistTemplateDetailView: View {
           role: .cancel,
           title: "Cancel",
           icon: .close,
-          tint: marineTheme.colors.textSecondary,
           isDisabled: viewModel.isSaving
         ) {
           if viewModel.isNew || startEditable {

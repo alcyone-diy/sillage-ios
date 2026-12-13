@@ -142,7 +142,7 @@ struct MapCalloutView: View {
               subtitle: Text("Drag pins or long press chart to reposition")
             )
           }
-          ToolbarItem(placement: .topBarTrailing) {
+          ToolbarItem(placement: .cancellationAction) {
             MarineCloseButton {
               chartViewModel.measureToolViewModel.stop()
             }
@@ -158,16 +158,22 @@ struct MapCalloutView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.visible, for: .navigationBar)
         .toolbar {
-          // Symmetric invisible leading spacer matching the close button's visual width so
-          // UINavigationBar keeps wide GPS coordinates centered without shrinking them in Glove Mode.
+          ToolbarItem(placement: .cancellationAction) {
+            MarineCloseButton {
+              calloutViewModel.dismiss()
+            }
+          }
+
+          // Symmetric invisible trailing spacer matching the close button's visual width so
+          // UINavigationBar keeps wide GPS coordinates centered without shrinking them.
           if #available(iOS 26.0, *) {
-            ToolbarItem(placement: .topBarLeading) {
-              leadingBalanceSpacer
+            ToolbarItem(placement: .topBarTrailing) {
+              balanceSpacer
             }
             .sharedBackgroundVisibility(.hidden)
           } else {
-            ToolbarItem(placement: .topBarLeading) {
-              leadingBalanceSpacer
+            ToolbarItem(placement: .topBarTrailing) {
+              balanceSpacer
             }
           }
 
@@ -184,11 +190,6 @@ struct MapCalloutView: View {
               navigationPrincipalView(
                 title: Text(verbatim: calloutViewModel.formattedCoordinate ?? "---")
               )
-            }
-          }
-          ToolbarItem(placement: .topBarTrailing) {
-            MarineCloseButton {
-              calloutViewModel.dismiss()
             }
           }
         }
@@ -273,9 +274,9 @@ struct MapCalloutView: View {
   
   // MARK: - Navigation Bar Items
 
-  private var leadingBalanceSpacer: some View {
+  private var balanceSpacer: some View {
     Color.clear
-      .frame(width: marineTheme.metrics.closeButtonCircleSize, height: 1)
+      .frame(width: MarineTheme.Metrics.systemBarButtonWidth, height: 1)
       .accessibilityHidden(true)
   }
 

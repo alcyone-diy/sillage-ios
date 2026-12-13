@@ -10,7 +10,7 @@
 
 import SwiftUI
 
-/// An action a screen offers in its navigation bar (or, in Glove Mode, in its bottom bar).
+/// An action a screen offers in its navigation bar.
 struct MarineScreenAction {
   enum Role {
     case close
@@ -20,7 +20,7 @@ struct MarineScreenAction {
   }
 
   let role: Role
-  /// Text of the bottom bar button, and VoiceOver name of an icon-only toolbar button.
+  /// Text of a spelled-out button, and VoiceOver name of an icon-only one.
   let title: LocalizedStringKey
   let icon: MarineIcon
   var accessibilityTitle: LocalizedStringKey? = nil
@@ -31,84 +31,53 @@ struct MarineScreenAction {
   let perform: @MainActor () -> Void
 }
 
-/// Places the screen's own actions where they can be hit.
+/// Places the screen's own actions in the navigation bar, as system buttons.
 ///
-/// Why: iOS caps navigation bar buttons at about 48 pt high, whatever frame their label asks for, which is below
-/// the 66 pt Glove Mode target. In Glove Mode the actions therefore move to the bottom bar; otherwise they stay
-/// in the navigation bar. The system back button is left alone, so swipe back keeps working, and so is "Close"
-/// (see its toolbar item below).
+/// Navigation bar buttons keep the system size in Glove Mode, below the 66 pt target (iOS caps them at about 48 pt
+/// high). Why: the larger substitutes tried (a full width bottom bar, a floating round button) were too heavy for a
+/// half-height sheet and hid content. Accepted trade-off: do not move these actions to the bottom bar.
+/// Why system buttons: the bar draws its own glass shape, and iOS moves them into the iPhone Duo side column,
+/// which it never does with a custom view.
 /// A screen declares at most one action per role.
 struct MarineScreenActionsModifier<Bar: View>: ViewModifier {
-  @Environment(\.marineTheme) private var marineTheme
-
   let actions: [MarineScreenAction]
   let isBarPresented: Bool
   let bar: () -> Bar
 
-  private var barActions: [MarineScreenAction] {
-    actions.filter { $0.role != .close }
-  }
-
-  private var movesToBar: Bool {
-    marineTheme.isGloveMode && !barActions.isEmpty
-  }
-
   func body(content: Content) -> some View {
     content
       .toolbar {
-        // "Close" keeps the system size even in Glove Mode, below the 66 pt target. Why: the larger substitutes tried
-        // (a full width bottom bar, a floating round button) were too heavy for a half-height sheet and hid content.
-        // Accepted trade-off: do not move it back to the bottom bar.
-        // Why the system button: the bar draws its own glass shape, so a custom disc shows as a button inside a
-        // button, and iOS never moves a custom view into the iPhone Duo side column.
         if let action = action(.close) {
           ToolbarItem(placement: .cancellationAction) {
-            if #available(iOS 26.0, *) {
-              Button(role: .close, action: action.perform)
-            } else {
-              toolbarButton(for: action)
-            }
+            MarineCloseButton(action: action.perform)
           }
         }
-        if !marineTheme.isGloveMode {
-          if let action = action(.cancel) {
-            ToolbarItem(placement: .cancellationAction) {
+        if let action = action(.cancel) {
+          ToolbarItem(placement: .cancellationAction) {
+            toolbarButton(for: action)
+          }
+        }
+        if let action = action(.confirm) {
+          ToolbarItem(placement: .confirmationAction) {
+            toolbarButton(for: action)
+          }
+        }
+        if let action = action(.primary) {
+          // A spelled-out button stays horizontal unless told otherwise.
+          if #available(iOS 27.1, *) {
+            ToolbarItem(placement: .primaryAction) {
               toolbarButton(for: action)
             }
-          }
-          if let action = action(.confirm) {
-            ToolbarItem(placement: .confirmationAction) {
-              toolbarButton(for: action)
-            }
-          }
-          if let action = action(.primary) {
+            .axisBehavior(.verticalPreferred)
+          } else {
             ToolbarItem(placement: .primaryAction) {
               toolbarButton(for: action)
             }
           }
         }
       }
-      .marineBottomActionBar(isPresented: isBarPresented || movesToBar) {
-        if !movesToBar {
-          bar()
-        } else if isBarPresented {
-          // One row, so that the screen's own buttons plus "Edit" do not eat a second 66 pt of a half-height sheet.
-          HStack(alignment: .bottom, spacing: MarineTheme.Spacing.small) {
-            VStack(spacing: MarineTheme.Spacing.small) {
-              bar()
-            }
-            ForEach(barActions, id: \.role) { action in
-              barButton(for: action)
-                .fixedSize(horizontal: true, vertical: false)
-            }
-          }
-        } else {
-          HStack(spacing: MarineTheme.Spacing.small) {
-            ForEach(barActions, id: \.role) { action in
-              barButton(for: action)
-            }
-          }
-        }
+      .marineBottomActionBar(isPresented: isBarPresented) {
+        bar()
       }
   }
 
@@ -116,33 +85,32 @@ struct MarineScreenActionsModifier<Bar: View>: ViewModifier {
     actions.first { $0.role == role }
   }
 
-  @ViewBuilder
   private func toolbarButton(for action: MarineScreenAction) -> some View {
-    Button(action: action.perform) {
-      if action.showsTitleInToolbar {
-        Text(action.title)
-          .foregroundStyle(action.tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.foreground))
-      } else {
-        Image(marineIcon: action.icon)
-          .foregroundStyle(action.tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.foreground))
-          .padding(MarineTheme.Spacing.small)
-          .contentShape(Rectangle())
-      }
-    }
-    .disabled(action.isDisabled)
-    .accessibilityLabel(Text(action.accessibilityTitle ?? action.title))
+    systemButton(for: action)
+      .tint(action.tint)
+      .disabled(action.isDisabled)
+      .accessibilityLabel(Text(action.accessibilityTitle ?? action.title))
   }
 
-  private func barButton(for action: MarineScreenAction) -> some View {
-    Button(action: action.perform) {
-      HStack(spacing: MarineTheme.Spacing.small) {
-        Image(marineIcon: action.icon)
-        Text(action.title)
-      }
+  @ViewBuilder
+  private func systemButton(for action: MarineScreenAction) -> some View {
+    if #available(iOS 26.0, *), action.role == .cancel {
+      Button(role: .cancel, action: action.perform)
+    } else if #available(iOS 26.0, *), action.role == .confirm {
+      Button(role: .confirm, action: action.perform)
+    } else if action.showsTitleInToolbar {
+      // The icon is not shown here, but iOS needs one to move the button into the iPhone Duo side column.
+      labelButton(for: action)
+        .labelStyle(.titleOnly)
+    } else {
+      labelButton(for: action)
     }
-    .buttonStyle(MarineButtonStyle(action.role == .confirm ? .primary : .secondary))
-    .disabled(action.isDisabled)
-    .accessibilityLabel(Text(action.accessibilityTitle ?? action.title))
+  }
+
+  private func labelButton(for action: MarineScreenAction) -> some View {
+    Button(action: action.perform) {
+      Label(action.title, systemImage: action.icon.rawValue)
+    }
   }
 }
 

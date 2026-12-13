@@ -101,9 +101,7 @@ public struct ChecklistSessionView: View {
     .environment(\.defaultMinListRowHeight, marineTheme.minTouchTarget)
     .navigationTitle(viewModel.title.isEmpty ? String(localized: "Checklist") : viewModel.title)
     .navigationBarTitleDisplayMode(.inline)
-    // Glove Mode: "Edit" goes to the end of the list (see `actionsFooter`), not to a pinned bottom bar, where a wet
-    // thumb would open the editor in the middle of a checklist.
-    .marineScreenActions(marineTheme.isGloveMode ? [] : screenActions)
+    .marineScreenActions(screenActions)
     .task {
       await viewModel.load()
     }
@@ -303,17 +301,6 @@ public struct ChecklistSessionView: View {
           .buttonStyle(MarineButtonStyle(.destructive))
           .disabled(viewModel.isPerformingAction)
         }
-      }
-
-      if marineTheme.isGloveMode, let edit = screenActions.first {
-        Button(action: edit.perform) {
-          HStack(spacing: MarineTheme.Spacing.small) {
-            Image(marineIcon: edit.icon)
-            Text(edit.title)
-          }
-        }
-        .buttonStyle(MarineButtonStyle(.secondary))
-        .accessibilityLabel(Text(edit.accessibilityTitle ?? edit.title))
       }
     }
     .textCase(nil)

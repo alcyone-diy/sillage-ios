@@ -10,29 +10,20 @@
 
 import SwiftUI
 
-/// Standard marine close button respecting Glove Mode scaling,
-/// Fitts's Law touch target boundaries, and high-glare marine contrast tokens.
+/// The close button of a navigation bar: the system one, so that it does not draw a shape inside the bar's own
+/// glass shape, and so that iOS can move it into the iPhone Duo side column.
+/// It keeps the system size in Glove Mode (see `MarineScreenActionsModifier`).
 @MainActor
 struct MarineCloseButton: View {
-  @Environment(\.marineTheme) private var marineTheme
-
   let action: @MainActor () -> Void
 
   var body: some View {
-    Button(action: action) {
-      Image(marineIcon: .close)
-        .marineFont(.caption)
-        .bold()
-        .foregroundStyle(marineTheme.colors.textSecondary)
-        .frame(
-          width: marineTheme.metrics.closeButtonCircleSize,
-          height: marineTheme.metrics.closeButtonCircleSize
-        )
-        .background(marineTheme.colors.surfaceBackground, in: Circle())
+    if #available(iOS 26.0, *) {
+      Button(role: .close, action: action)
+    } else {
+      Button(action: action) {
+        Label("Close", systemImage: MarineIcon.close.rawValue)
+      }
     }
-    .buttonStyle(.plain)
-    .frame(minWidth: marineTheme.minTouchTarget, minHeight: marineTheme.minTouchTarget)
-    .contentShape(Rectangle())
-    .accessibilityLabel(Text("Close"))
   }
 }
