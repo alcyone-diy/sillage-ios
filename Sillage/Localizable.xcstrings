@@ -5019,6 +5019,16 @@
         }
       }
     },
+    "Privacy Policy" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Politique de confidentialité"
+          }
+        }
+      }
+    },
     "Propeller Safety & Engine" : {
       "localizations" : {
         "fr" : {
@@ -6179,6 +6189,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Coucher du soleil"
+          }
+        }
+      }
+    },
+    "Support" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assistance"
           }
         }
       }

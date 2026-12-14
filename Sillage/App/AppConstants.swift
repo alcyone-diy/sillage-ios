@@ -14,6 +14,8 @@ import CoreLocation
 public enum AppConstants {
   nonisolated public static let appName = "Sillage"
   nonisolated public static let appURLString = "https://alcyone-sillage.com"
+  nonisolated public static let supportURLString = "\(appURLString)/app"
+  nonisolated public static let privacyPolicyURLString = "\(supportURLString)#privacy"
   nonisolated public static let defaultMapCenter = CLLocationCoordinate2D(latitude: 46.1378, longitude: -1.1792)
   
   public struct Cartography {
@@ -100,6 +102,8 @@ public enum AppConstants {
   ///   `webcredentials` service dictionary, or authentication will fail to intercept the callback.
   public struct GeoGarage {
     nonisolated public static let accountsBaseURLString = "https://accounts.geogarage.com"
+    /// Kept intentionally decoupled from `AppConstants.appURLString` because this host is a fixed
+    /// external contract registered verbatim on GeoGarage, AASA, and `webcredentials` entitlements.
     nonisolated public static let oauthCallbackHost = "alcyone-sillage.com"
     nonisolated public static let oauthCallbackPath = "/oauth2/callback"
     nonisolated public static let oauthRedirectURI = "https://\(oauthCallbackHost)\(oauthCallbackPath)"

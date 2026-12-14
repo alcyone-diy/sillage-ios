@@ -60,6 +60,12 @@ struct SettingsView: View {
             .marineFont(.body)
         }
         .marineListCell()
+
+        externalLinkRow(
+          "Privacy Policy",
+          systemImage: "lock.shield",
+          urlString: AppConstants.privacyPolicyURLString
+        )
       } header: {
         Text("Legal").marineSectionHeader()
       }
@@ -83,20 +89,17 @@ struct SettingsView: View {
         }
         .marineListCell()
         
-        if let appURL = URL(string: AppConstants.appURLString) {
-          Link(destination: appURL) {
-            HStack {
-              Label("Website", systemImage: "globe")
-                .marineFont(.body)
-              Spacer()
-              Image(systemName: "arrow.up.right")
-                .marineFont(.body)
-                .foregroundStyle(.secondary)
-            }
-          }
-          .tint(.primary)
-          .marineListCell()
-        }
+        externalLinkRow(
+          "Support",
+          systemImage: "questionmark.circle",
+          urlString: AppConstants.supportURLString
+        )
+
+        externalLinkRow(
+          "Website",
+          systemImage: "globe",
+          urlString: AppConstants.appURLString
+        )
       } header: {
         Text("About").marineSectionHeader()
       }
@@ -117,6 +120,29 @@ struct SettingsView: View {
     .marineListBackground()
     .navigationTitle("Settings")
     .navigationBarTitleDisplayMode(.inline)
+  }
+
+  @ViewBuilder
+  private func externalLinkRow(
+    _ title: LocalizedStringKey,
+    systemImage: String,
+    urlString: String
+  ) -> some View {
+    if let url = URL(string: urlString) {
+      Link(destination: url) {
+        HStack {
+          Label(title, systemImage: systemImage)
+            .marineFont(.body)
+          Spacer()
+          Image(systemName: "arrow.up.right")
+            .marineFont(.body)
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
+        }
+      }
+      .tint(.primary)
+      .marineListCell()
+    }
   }
 }
 
