@@ -81,6 +81,12 @@ struct ContentView: View {
         .onChange(of: panelManagerViewModel.activePanel) { _, newPanel in
           if newPanel != .none {
             chartViewModel.dismissTransientTools()
+            // Cancel any active position picker when an external flow reopens the panel so it never stays stuck
+            // underneath or blocks re-entry. Normal `resumePanel()` is unaffected because confirm/cancel clear the
+            // session before invoking their callbacks.
+            if chartViewModel.waypointAdjustmentSession != nil {
+              chartViewModel.cancelWaypointPositionAdjustment()
+            }
             spotlightMetric = nil
           }
         }
@@ -443,11 +449,20 @@ struct ContentView: View {
     item: CoordinateWrapper
   ) {
     let appVM = appViewModel
+    let panelManager = panelManagerViewModel
     appVM.waypointDraft = nil
     chartViewModel.startWaypointPositionAdjustment(
       initialCoordinate: draftViewModel.currentCoordinate,
-      onCancel: { [weak draftViewModel, weak appVM] in
+      onCancel: { [weak draftViewModel, weak appVM, weak panelManager] in
         guard let draftViewModel, let appVM else { return }
+        // Do not re-present the draft sheet on top of a panel that just took over the screen.
+        guard panelManager?.activePanel == .none else {
+          draftViewModel.cancelDraft()
+          if appVM.activeWaypointDetailViewModel === draftViewModel {
+            appVM.activeWaypointDetailViewModel = nil
+          }
+          return
+        }
         let restoreCoord = draftViewModel.currentCoordinate ?? item.coordinate
         appVM.waypointDraft = CoordinateWrapper(
           coordinate: restoreCoord,

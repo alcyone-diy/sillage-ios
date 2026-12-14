@@ -277,17 +277,7 @@ struct WaypointDetailContainer: View {
             requestCancelNavigation(viewModel: viewModel)
           },
           onModifyPositionRequested: {
-            chartViewModel.startWaypointPositionAdjustment(
-              initialCoordinate: viewModel.currentCoordinate,
-              onCancel: {
-                panelManager.resumePanel()
-              },
-              onConfirm: { newCoord in
-                viewModel.updateCoordinate(newCoord)
-                panelManager.resumePanel()
-              }
-            )
-            panelManager.suspendPanel()
+            startPositionAdjustment(for: viewModel)
           }
         )
       case .error(let error):
@@ -367,6 +357,56 @@ struct WaypointDetailContainer: View {
       state = .loaded(vm)
     } catch {
       state = .error(error)
+    }
+  }
+
+  private func startPositionAdjustment(for viewModel: WaypointDetailViewModel) {
+    // A wet-finger double tap before the panel finishes suspending must not start a second session.
+    guard chartViewModel.waypointAdjustmentSession == nil else { return }
+    let panelManager = self.panelManager
+    let appViewModel = self.appViewModel
+    let waypointID = self.waypointID
+    chartViewModel.startWaypointPositionAdjustment(
+      initialCoordinate: viewModel.currentCoordinate,
+      onCancel: { [weak viewModel, weak appViewModel, weak panelManager] in
+        guard Self.isSuspendedOnWaypointDetail(panelManager, waypointID: waypointID) else {
+          Self.clearOrphanedEditSession(viewModel: viewModel, appViewModel: appViewModel)
+          return
+        }
+        panelManager?.resumePanel()
+      },
+      onConfirm: { [weak viewModel, weak appViewModel, weak panelManager] newCoord in
+        guard let viewModel, Self.isSuspendedOnWaypointDetail(panelManager, waypointID: waypointID) else {
+          Self.clearOrphanedEditSession(viewModel: viewModel, appViewModel: appViewModel)
+          return
+        }
+        viewModel.updateCoordinate(newCoord)
+        panelManager?.resumePanel()
+      }
+    )
+    panelManager.suspendPanel()
+  }
+
+  private static func isSuspendedOnWaypointDetail(
+    _ panelManager: PanelManagerViewModel?,
+    waypointID: String
+  ) -> Bool {
+    guard let panelManager, panelManager.isSuspended,
+          case .waypointDetail(let topID, _) = panelManager.commandPath.last else {
+      return false
+    }
+    return topID == waypointID
+  }
+
+  private static func clearOrphanedEditSession(
+    viewModel: WaypointDetailViewModel?,
+    appViewModel: AppViewModel?
+  ) {
+    // `WaypointDetailView.onDisappear` skipped cleanup while the adjustment session was active.
+    // If the suspension was interrupted externally, tear down the preview and cached editor here.
+    viewModel?.endEditPreview()
+    if let viewModel, appViewModel?.activeWaypointDetailViewModel === viewModel {
+      appViewModel?.activeWaypointDetailViewModel = nil
     }
   }
 
