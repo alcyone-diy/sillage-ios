@@ -27,6 +27,9 @@ struct CalloutMeasuredSheetContainer<Content: View>: View {
   let onGeometryChange: @MainActor (CalloutSheetGeometry) -> Void
   @ViewBuilder let content: () -> Content
 
+  @State private var measuredContentHeight: CGFloat = 0
+  @State private var measuredTopInset: CGFloat = 0
+
   var body: some View {
     VStack(spacing: MarineTheme.Spacing.medium) {
       content()
@@ -36,19 +39,47 @@ struct CalloutMeasuredSheetContainer<Content: View>: View {
     .padding(.bottom, MarineTheme.Spacing.medium)
     .frame(maxWidth: .infinity)
     .fixedSize(horizontal: false, vertical: true)
-    .onGeometryChange(for: CalloutSheetGeometry.self) { proxy in
-      CalloutSheetGeometry(contentHeight: proxy.size.height, topInset: proxy.safeAreaInsets.top)
-    } action: { geometry in
-      onGeometryChange(geometry)
-    }
-    // While a pop is in flight this container hugs its content below a still provisional bar, so
-    // the content would arrive too high and then drop. Shift it to its settled place meanwhile.
-    // `visualEffect` applies in the same layout pass and leaves the measurement above untouched.
-    .visualEffect { [settledTopInset] effect, proxy in
-      effect.offset(y: max(0, settledTopInset - proxy.safeAreaInsets.top))
+    .onGeometryChange(for: CGFloat.self) { proxy in
+      proxy.size.height
+    } action: { newHeight in
+      measuredContentHeight = newHeight
+      reportGeometry()
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    // Read `safeAreaInsets.top` on the full-height container (not the `.fixedSize` inner stack)
+    // and apply the provisional-bar visual compensation at the same level so both inspect the
+    // exact same proxy while `.background` stays anchored outside the offset.
+    .onGeometryChange(for: CGFloat.self) { proxy in
+      proxy.safeAreaInsets.top
+    } action: { newTopInset in
+      measuredTopInset = newTopInset
+      reportGeometry()
+    }
+    .modifier(CalloutTopInsetCompensationModifier(settledTopInset: settledTopInset))
     .background(marineTheme.colors.panelBackground)
+  }
+
+  private func reportGeometry() {
+    guard measuredContentHeight > 0, measuredTopInset > 0 else { return }
+    onGeometryChange(CalloutSheetGeometry(contentHeight: measuredContentHeight, topInset: measuredTopInset))
+  }
+}
+
+/// Shifts sheet content down in the same layout pass whenever the navigation bar's live top inset
+/// is temporarily below `settledTopInset` (e.g. during a pop), and interpolates smoothly when
+/// `settledTopInset` itself is animated on settlement.
+private struct CalloutTopInsetCompensationModifier: ViewModifier, Animatable {
+  var settledTopInset: CGFloat
+
+  var animatableData: CGFloat {
+    get { settledTopInset }
+    set { settledTopInset = newValue }
+  }
+
+  func body(content: Content) -> some View {
+    content.visualEffect { [settledTopInset] effect, proxy in
+      effect.offset(y: max(0, settledTopInset - proxy.safeAreaInsets.top))
+    }
   }
 }
 

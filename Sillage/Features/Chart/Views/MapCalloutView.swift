@@ -28,17 +28,28 @@ struct MapCalloutView: View {
   @Bindable var calloutViewModel: MapCalloutViewModel
   var chartViewModel: ChartViewModel
 
+  // Kept below the shortest callout or standalone measure sheet height so the sheet grows to fit
+  // rather than opening oversized (which causes UIKit to report an inflated initial `safeAreaInsets.top`).
+  private static let defaultSheetHeight: CGFloat = 180
+
   private enum CalloutSheetDestination: Hashable {
     case pointInfo
     case measure
   }
 
+  private struct TopInsetSettleKey: Equatable {
+    let latestTopInset: CGFloat
+    let sheetTopInset: CGFloat
+    let isPointInfoPresented: Bool
+  }
+
   @State private var calloutContentHeight: CGFloat = 0
   @State private var measureContentHeight: CGFloat = 0
   @State private var sheetTopInset: CGFloat = 0
-  @State private var measuredHeight: CGFloat = 220
+  @State private var latestTopInset: CGFloat = 0
+  @State private var measuredHeight: CGFloat = defaultSheetHeight
   @State private var hasMeasuredInitialHeight: Bool = false
-  @State private var selectedDetent: PresentationDetent = .height(220)
+  @State private var selectedDetent: PresentationDetent = .height(defaultSheetHeight)
 
   private var activeDetents: Set<PresentationDetent> {
     if calloutViewModel.isPointInfoPresented {
@@ -91,23 +102,44 @@ struct MapCalloutView: View {
   }
 
   private func updateCalloutGeometry(_ geometry: CalloutSheetGeometry) {
+    guard isSheetPresented.wrappedValue, geometry.topInset > 0 else { return }
     calloutContentHeight = geometry.contentHeight
+    // Only the active screen owns the shared navigation-bar inset; ignore callbacks emitted by
+    // the underlying callout screen while Measure Tool is pushed on top of it.
+    guard !chartViewModel.measureToolViewModel.isActive else { return }
     updateTopInset(geometry.topInset)
     applyActiveContentHeight()
   }
 
   private func updateMeasureGeometry(_ geometry: CalloutSheetGeometry) {
+    guard isSheetPresented.wrappedValue, geometry.topInset > 0 else { return }
     measureContentHeight = geometry.contentHeight
+    // Ignore trailing callbacks emitted by MeasureToolSheetView during its pop animation after
+    // `isActive` has already returned to `false`, so it cannot overwrite the callout's top inset.
+    guard chartViewModel.measureToolViewModel.isActive else { return }
     updateTopInset(geometry.topInset)
     applyActiveContentHeight()
   }
 
   private func updateTopInset(_ inset: CGFloat) {
-    // The navigation bar inset swings up and down during push/pop. Following it live retargets the
-    // detent animation on every step and the sheet visibly shakes, so keep the largest value seen.
+    // The navigation bar inset swings up and down during push/pop. Following dips live retargets
+    // the detent animation on every step and the sheet visibly shakes, so keep the largest value
+    // immediately and let the settlement task lower `sheetTopInset` if a smaller inset persists
+    // after presentation or transition overshoots settle.
     // Point information expands the sheet to other detents, whose insets must not be retained.
     guard !calloutViewModel.isPointInfoPresented else { return }
+    latestTopInset = inset
     sheetTopInset = max(sheetTopInset, inset)
+  }
+
+  private func resetSheetGeometry() {
+    hasMeasuredInitialHeight = false
+    calloutContentHeight = 0
+    measureContentHeight = 0
+    sheetTopInset = 0
+    latestTopInset = 0
+    measuredHeight = Self.defaultSheetHeight
+    selectedDetent = .height(Self.defaultSheetHeight)
   }
 
   @discardableResult
@@ -155,7 +187,7 @@ struct MapCalloutView: View {
         )
       }
     }
-    .sheet(isPresented: isSheetPresented) {
+    .sheet(isPresented: isSheetPresented, onDismiss: resetSheetGeometry) {
       calloutSheetContent
         .presentationDetents(activeDetents, selection: $selectedDetent)
         .presentationDragIndicator(.visible)
@@ -286,14 +318,31 @@ struct MapCalloutView: View {
     } message: { error in
       Text(error.localizedDescription)
     }
+    .task(
+      id: TopInsetSettleKey(
+        latestTopInset: latestTopInset,
+        sheetTopInset: sheetTopInset,
+        isPointInfoPresented: calloutViewModel.isPointInfoPresented
+      )
+    ) {
+      guard !calloutViewModel.isPointInfoPresented,
+            latestTopInset > 0,
+            latestTopInset < sheetTopInset - 0.5 else { return }
+      // Wait for push/pop bar transitions to settle before adopting a lower top inset so transient
+      // dips during pop do not shake the sheet, while presentation overshoots never stick.
+      try? await Task.sleep(for: .milliseconds(350))
+      guard !Task.isCancelled,
+            isSheetPresented.wrappedValue,
+            !calloutViewModel.isPointInfoPresented,
+            latestTopInset > 0,
+            latestTopInset < sheetTopInset - 0.5 else { return }
+      withAnimation(.snappy(duration: 0.25)) {
+        sheetTopInset = latestTopInset
+      }
+      applyActiveContentHeight()
+    }
     .onAppear {
       notifySheetHeightChanged(measuredHeight)
-    }
-    .onDisappear {
-      hasMeasuredInitialHeight = false
-      measureContentHeight = 0
-      sheetTopInset = 0
-      selectedDetent = .height(measuredHeight)
     }
   }
 
