@@ -306,7 +306,12 @@ struct ContentView: View {
       } // End of Main ZStack
     .fullScreenCover(
       isPresented: Binding(
-        get: { anchorViewModel.status == .dragging && !anchorViewModel.isAlertSilenced },
+        get: {
+          Self.isAnchorAlertPresented(
+            status: anchorViewModel.status,
+            isAlertSilenced: anchorViewModel.isAlertSilenced
+          )
+        },
         set: { _ in }
       )
     ) {
@@ -326,6 +331,11 @@ struct ContentView: View {
     .onChange(of: anchorViewModel.status) { _, status in
       if status == .dragging {
         panelManagerViewModel.closePanel()
+        // Clear any active position picker after closing the panel so it does not remain as a zombie HUD
+        // once the sailor silences the dragging alert to inspect the chart.
+        if chartViewModel.waypointAdjustmentSession != nil {
+          chartViewModel.cancelWaypointPositionAdjustment()
+        }
       }
     }
 
@@ -448,19 +458,23 @@ struct ContentView: View {
     for draftViewModel: WaypointDetailViewModel,
     item: CoordinateWrapper
   ) {
+    // A wet-finger double tap before the sheet finishes dismissing must not start a second session.
+    guard chartViewModel.waypointAdjustmentSession == nil else { return }
     let appVM = appViewModel
     let panelManager = panelManagerViewModel
-    appVM.waypointDraft = nil
+    let anchorVM = anchorViewModel
     chartViewModel.startWaypointPositionAdjustment(
       initialCoordinate: draftViewModel.currentCoordinate,
-      onCancel: { [weak draftViewModel, weak appVM, weak panelManager] in
+      onCancel: { [weak draftViewModel, weak appVM, weak panelManager, weak anchorVM] in
         guard let draftViewModel, let appVM else { return }
-        // Do not re-present the draft sheet on top of a panel that just took over the screen.
-        guard panelManager?.activePanel == .none else {
-          draftViewModel.cancelDraft()
-          if appVM.activeWaypointDetailViewModel === draftViewModel {
-            appVM.activeWaypointDetailViewModel = nil
-          }
+        // Do not re-present the draft sheet on top of a panel or an active dragging-anchor alert.
+        guard let panelManager, let anchorVM,
+              Self.canPresentDraftSheet(
+                activePanel: panelManager.activePanel,
+                anchorStatus: anchorVM.status,
+                isAnchorAlertSilenced: anchorVM.isAlertSilenced
+              ) else {
+          Self.clearOrphanedDraftSheet(draftViewModel: draftViewModel, appVM: appVM)
           return
         }
         let restoreCoord = draftViewModel.currentCoordinate ?? item.coordinate
@@ -469,8 +483,17 @@ struct ContentView: View {
           defaultName: draftViewModel.name
         )
       },
-      onConfirm: { [weak draftViewModel, weak appVM] newCoord in
+      onConfirm: { [weak draftViewModel, weak appVM, weak panelManager, weak anchorVM] newCoord in
         guard let draftViewModel, let appVM else { return }
+        guard let panelManager, let anchorVM,
+              Self.canPresentDraftSheet(
+                activePanel: panelManager.activePanel,
+                anchorStatus: anchorVM.status,
+                isAnchorAlertSilenced: anchorVM.isAlertSilenced
+              ) else {
+          Self.clearOrphanedDraftSheet(draftViewModel: draftViewModel, appVM: appVM)
+          return
+        }
         draftViewModel.updateCoordinate(newCoord)
         appVM.waypointDraft = CoordinateWrapper(
           coordinate: newCoord,
@@ -478,6 +501,29 @@ struct ContentView: View {
         )
       }
     )
+    appVM.waypointDraft = nil
+  }
+
+  static func isAnchorAlertPresented(status: AnchorStatus, isAlertSilenced: Bool) -> Bool {
+    status == .dragging && !isAlertSilenced
+  }
+
+  static func canPresentDraftSheet(
+    activePanel: PanelManagerViewModel.ActivePanel,
+    anchorStatus: AnchorStatus,
+    isAnchorAlertSilenced: Bool
+  ) -> Bool {
+    activePanel == .none && !isAnchorAlertPresented(status: anchorStatus, isAlertSilenced: isAnchorAlertSilenced)
+  }
+
+  static func clearOrphanedDraftSheet(
+    draftViewModel: WaypointDetailViewModel,
+    appVM: AppViewModel
+  ) {
+    draftViewModel.cancelDraft()
+    if appVM.activeWaypointDetailViewModel === draftViewModel {
+      appVM.activeWaypointDetailViewModel = nil
+    }
   }
 
   @ViewBuilder

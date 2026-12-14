@@ -160,6 +160,8 @@ struct RouteListView: View {
   /// Hands the screen over to the chart: the panel is suspended (path preserved) while the user places points,
   /// then resumed on the new route's detail, or on this list if the creation is cancelled.
   private func startRouteBuilding() {
+    // A wet-finger double tap before the panel finishes suspending must not force camera mode or re-suspend.
+    guard !chartViewModel.routeBuilderViewModel.isActive else { return }
     let panelManager = self.panelManager
     chartViewModel.startRouteBuilding(
       routeService: routeService,
@@ -167,8 +169,10 @@ struct RouteListView: View {
         panelManager?.resumePanel()
       },
       onSaved: { [weak panelManager] route in
-        panelManager?.commandPath.append(.routeDetail(route.id))
-        panelManager?.resumePanel()
+        // Keep the saved route in DB, but only reopen and push onto the panel if it is still suspended on this list.
+        guard let panelManager, panelManager.isSuspended, panelManager.commandPath.last == .routes else { return }
+        panelManager.commandPath.append(.routeDetail(route.id))
+        panelManager.resumePanel()
       }
     )
     panelManager.suspendPanel()

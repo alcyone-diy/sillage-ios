@@ -278,12 +278,12 @@ struct CommandPanelView: View {
         waypointID: id,
         waypoint: waypoint
       )
-    case .waypointDraft:
+    case .waypointDraft(let item):
       if let draftViewModel = appViewModel.activeWaypointDetailViewModel {
         WaypointDetailView(
           viewModel: draftViewModel,
           onModifyPositionRequested: {
-            startDraftPositionAdjustment(for: draftViewModel)
+            startDraftPositionAdjustment(for: draftViewModel, itemID: item.id)
           }
         )
       } else {
@@ -378,20 +378,77 @@ struct CommandPanelView: View {
     }
   }
 
-  private func startDraftPositionAdjustment(for draftViewModel: WaypointDetailViewModel) {
+  private func startDraftPositionAdjustment(
+    for draftViewModel: WaypointDetailViewModel,
+    itemID: UUID
+  ) {
+    // A wet-finger double tap before the panel finishes suspending must not start a second session.
+    guard chartViewModel.waypointAdjustmentSession == nil else { return }
     let panelViewModel = viewModel
+    let appViewModel = self.appViewModel
     chartViewModel.startWaypointPositionAdjustment(
       initialCoordinate: draftViewModel.currentCoordinate,
-      onCancel: { [weak panelViewModel] in
-        panelViewModel?.resumePanel()
+      onCancel: { [weak draftViewModel, weak appViewModel, weak panelViewModel] in
+        guard let draftViewModel, let panelViewModel,
+              appViewModel?.activeWaypointDetailViewModel === draftViewModel,
+              Self.isSuspendedOnWaypointDraft(panelViewModel, draftItemID: itemID) else {
+          Self.clearOrphanedDraftSession(
+            draftViewModel: draftViewModel,
+            appViewModel: appViewModel,
+            panelViewModel: panelViewModel,
+            draftItemID: itemID
+          )
+          return
+        }
+        panelViewModel.resumePanel()
       },
-      onConfirm: { [weak draftViewModel, weak panelViewModel] newCoord in
-        draftViewModel?.updateCoordinate(newCoord)
-        panelViewModel?.updateActiveWaypointDraftCoordinate(newCoord)
-        panelViewModel?.resumePanel()
+      onConfirm: { [weak draftViewModel, weak appViewModel, weak panelViewModel] newCoord in
+        guard let draftViewModel, let panelViewModel,
+              appViewModel?.activeWaypointDetailViewModel === draftViewModel,
+              Self.isSuspendedOnWaypointDraft(panelViewModel, draftItemID: itemID) else {
+          Self.clearOrphanedDraftSession(
+            draftViewModel: draftViewModel,
+            appViewModel: appViewModel,
+            panelViewModel: panelViewModel,
+            draftItemID: itemID
+          )
+          return
+        }
+        draftViewModel.updateCoordinate(newCoord)
+        panelViewModel.updateActiveWaypointDraftCoordinate(newCoord)
+        panelViewModel.resumePanel()
       }
     )
     panelViewModel.suspendPanel()
+  }
+
+  static func isSuspendedOnWaypointDraft(
+    _ panelViewModel: PanelManagerViewModel?,
+    draftItemID: UUID
+  ) -> Bool {
+    guard let panelViewModel, panelViewModel.isSuspended,
+          case .waypointDraft(let item) = panelViewModel.commandPath.last else {
+      return false
+    }
+    return item.id == draftItemID
+  }
+
+  static func clearOrphanedDraftSession(
+    draftViewModel: WaypointDetailViewModel?,
+    appViewModel: AppViewModel?,
+    panelViewModel: PanelManagerViewModel?,
+    draftItemID: UUID
+  ) {
+    // `WaypointDetailView.onDisappear` skipped cleanup while the adjustment session was active.
+    // Drop only this `.waypointDraft` entry too so pressing Back never lands on a draftless screen.
+    draftViewModel?.cancelDraft()
+    if let draftViewModel, appViewModel?.activeWaypointDetailViewModel === draftViewModel {
+      appViewModel?.activeWaypointDetailViewModel = nil
+    }
+    panelViewModel?.commandPath.removeAll { destination in
+      if case .waypointDraft(let item) = destination { return item.id == draftItemID }
+      return false
+    }
   }
 }
 

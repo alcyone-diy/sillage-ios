@@ -305,6 +305,8 @@ struct RouteDetailView: View {
   /// ViewModel: on iPhone the panel is a sheet, which is torn down while the user aims, so the ViewModel is gone
   /// by the time the point is confirmed.
   private func startInsertion(at index: Int, in route: Route) {
+    // A wet-finger double tap before the panel finishes suspending must not start a second session.
+    guard chartViewModel.waypointAdjustmentSession == nil else { return }
     let panelManager = self.panelManager
     let routeService = self.routeService
     let routeID = route.id
@@ -318,10 +320,14 @@ struct RouteDetailView: View {
       onCancel: { [weak panelManager] in
         panelManager?.resumePanel()
       },
-      onConfirm: { [weak panelManager] coordinate, waypoint in
+      onConfirm: { [weak routeService, weak panelManager] coordinate, waypoint in
+        guard let routeService, let panelManager,
+              panelManager.isSuspended,
+              panelManager.commandPath.last == .routeDetail(routeID) else { return }
         // A point placed on a waypoint is linked to it (it then follows the waypoint), like in route creation.
         let point = waypoint.map { RoutePoint(linkedTo: $0) } ?? RoutePoint(coordinate: coordinate)
-        Task {
+        Task { [weak routeService] in
+          guard let routeService else { return }
           do {
             try await routeService.insertPoint(point, index: index, inRoute: routeID)
           } catch {
@@ -329,7 +335,7 @@ struct RouteDetailView: View {
             routeService.publishEditError(error)
           }
         }
-        panelManager?.resumePanel()
+        panelManager.resumePanel()
       }
     )
     panelManager.suspendPanel()

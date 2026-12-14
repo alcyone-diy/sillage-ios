@@ -387,7 +387,7 @@ struct WaypointDetailContainer: View {
     panelManager.suspendPanel()
   }
 
-  private static func isSuspendedOnWaypointDetail(
+  static func isSuspendedOnWaypointDetail(
     _ panelManager: PanelManagerViewModel?,
     waypointID: String
   ) -> Bool {
@@ -398,7 +398,7 @@ struct WaypointDetailContainer: View {
     return topID == waypointID
   }
 
-  private static func clearOrphanedEditSession(
+  static func clearOrphanedEditSession(
     viewModel: WaypointDetailViewModel?,
     appViewModel: AppViewModel?
   ) {
