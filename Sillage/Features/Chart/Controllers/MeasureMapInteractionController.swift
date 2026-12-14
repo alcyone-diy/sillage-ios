@@ -30,7 +30,7 @@ final class MeasureMapInteractionController {
 
   private(set) var activeDraggedPin: ActiveMeasurePin?
   private(set) var isLongPressingPin: Bool = false
-  private var snappedWaypointID: String?
+  private var snappedTarget: MagneticSnapTarget?
   private var dragOffset: CGPoint = .zero
   private var lastPanUpdateTime: CFTimeInterval = 0
   private let snapFeedbackGenerator = UISelectionFeedbackGenerator()
@@ -50,7 +50,7 @@ final class MeasureMapInteractionController {
   func cancelActiveInteraction(measureViewModel: MeasureToolViewModel) {
     activeDraggedPin = nil
     isLongPressingPin = false
-    snappedWaypointID = nil
+    snappedTarget = nil
     dragOffset = .zero
     if measureViewModel.isDraggingPin {
       measureViewModel.isDraggingPin = false
@@ -228,18 +228,18 @@ final class MeasureMapInteractionController {
           x: touchPoint.x - tipPoint.x,
           y: touchPoint.y - tipPoint.y
         )
-        // Seed hysteresis only if the pin is actually resting on a waypoint (<= 1pt),
+        // Seed hysteresis only if the pin is actually resting on a snap target (<= 1pt),
         // so zooming out near an open-water pin never causes a false lock on grab.
-        snappedWaypointID = WaypointMagneticSnap.evaluate(
+        snappedTarget = WaypointMagneticSnap.evaluate(
           reticlePoint: tipPoint,
           candidates: snapCandidatesProvider(mapView),
-          currentlySnappedID: nil,
+          currentlySnappedTarget: nil,
           attachRadius: 1.0,
           detachHysteresis: 0
-        )?.waypointID
+        )?.target
       } else {
         dragOffset = .zero
-        snappedWaypointID = nil
+        snappedTarget = nil
       }
       lastPanUpdateTime = CACurrentMediaTime()
 
@@ -283,7 +283,7 @@ final class MeasureMapInteractionController {
         updatePin(pin, to: coord, in: measureViewModel)
       }
       activeDraggedPin = nil
-      snappedWaypointID = nil
+      snappedTarget = nil
       dragOffset = .zero
       measureViewModel.isDraggingPin = false
       requestEnsureVisibleIfNeeded(
@@ -295,7 +295,7 @@ final class MeasureMapInteractionController {
 
     case .cancelled, .failed:
       activeDraggedPin = nil
-      snappedWaypointID = nil
+      snappedTarget = nil
       dragOffset = .zero
       measureViewModel.isDraggingPin = false
       requestEnsureVisibleIfNeeded(
@@ -337,7 +337,7 @@ final class MeasureMapInteractionController {
     case .began:
       measureViewModel.isDraggingPin = true
       isLongPressingPin = true
-      snappedWaypointID = nil
+      snappedTarget = nil
       snapFeedbackGenerator.prepare()
       onUserInteraction()
       let coord = resolvePinCoordinate(
@@ -372,7 +372,7 @@ final class MeasureMapInteractionController {
         snapCandidatesProvider: snapCandidatesProvider
       )
       measureViewModel.handleMapLongPress(at: coord)
-      snappedWaypointID = nil
+      snappedTarget = nil
       measureViewModel.isDraggingPin = false
       isLongPressingPin = false
       requestEnsureVisibleIfNeeded(
@@ -383,7 +383,7 @@ final class MeasureMapInteractionController {
       )
 
     case .cancelled, .failed:
-      snappedWaypointID = nil
+      snappedTarget = nil
       measureViewModel.isDraggingPin = false
       isLongPressingPin = false
       requestEnsureVisibleIfNeeded(
@@ -444,17 +444,17 @@ final class MeasureMapInteractionController {
     if let snap = WaypointMagneticSnap.evaluate(
       reticlePoint: tipPoint,
       candidates: snapCandidatesProvider(mapView),
-      currentlySnappedID: snappedWaypointID,
+      currentlySnappedTarget: snappedTarget,
       attachRadius: attachRadius,
       detachHysteresis: AppConstants.Map.waypointMagneticDetachHysteresis
     ) {
-      if snap.waypointID != snappedWaypointID {
+      if snap.target != snappedTarget {
         snapFeedbackGenerator.selectionChanged()
       }
-      snappedWaypointID = snap.waypointID
+      snappedTarget = snap.target
       return snap.coordinate
     } else {
-      snappedWaypointID = nil
+      snappedTarget = nil
       return mapView.convert(tipPoint, toCoordinateFrom: mapView)
     }
   }

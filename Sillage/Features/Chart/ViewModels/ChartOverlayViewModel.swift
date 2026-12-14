@@ -32,6 +32,10 @@ final class ChartOverlayViewModel {
   private(set) var headingVectorData: HeadingVectorData?
   private(set) var gpsAccuracyVisualState: GpsAccuracyVisualState?
   private(set) var goToWaypointVisualState: WaypointVisualState?
+  /// `true` when `goToWaypointVisualState` represents the target point of an active route rather than a saved Go To
+  /// waypoint. Updated atomically alongside `goToWaypointVisualState` so snap-candidate building never observes a
+  /// stale route target as a saved waypoint during route teardown.
+  private(set) var isGoToTargetRoutePoint: Bool = false
   private(set) var visibleWaypointVisualStates: [WaypointVisualState] = []
   private(set) var draftWaypointID: String?
   private(set) var bearingLineVisualState: BearingLineVisualState?
@@ -147,16 +151,23 @@ final class ChartOverlayViewModel {
   private func syncActiveGoToVisualState() {
     // Both Go To and active route targets share the same visual path (marker + bearing line from the boat).
     let nextGoTo: WaypointVisualState?
+    let nextIsRouteTarget: Bool
     switch activeNavigationService.activeNavigation {
     case .route:
       nextGoTo = activeNavigationService.resolvedRoute.map { routeTargetVisualState(for: $0) }
+      nextIsRouteTarget = nextGoTo != nil
     case .goTo(let leg):
       nextGoTo = resolvedVisualState(for: leg.waypoint)
+      nextIsRouteTarget = false
     case nil:
       nextGoTo = nil
+      nextIsRouteTarget = false
     }
     if goToWaypointVisualState != nextGoTo {
       goToWaypointVisualState = nextGoTo
+    }
+    if isGoToTargetRoutePoint != nextIsRouteTarget {
+      isGoToTargetRoutePoint = nextIsRouteTarget
     }
     updateBearingLine(state: instrumentDampingService.state)
   }

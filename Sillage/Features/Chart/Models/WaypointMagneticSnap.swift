@@ -11,20 +11,68 @@
 import CoreGraphics
 import CoreLocation
 
-/// Projected waypoint candidate evaluated for magnetic reticle snapping.
-struct WaypointSnapCandidate: Equatable, Sendable {
-  let id: String
-  let coordinate: CLLocationCoordinate2D
-  let screenPoint: CGPoint
+/// Identifies a magnetically snapped chart target without string-prefixing or dual-ID drift.
+/// Both cases attract the aiming reticle and measure pins identically, while only `.waypoint`
+/// exposes saved-waypoint actions (Go To, Show Details) in the chart callout.
+enum MagneticSnapTarget: Equatable, Hashable, Sendable {
+  case waypoint(String)
+  case routePoint(String)
+
+  /// Saved waypoint identifier when targeting a saved waypoint, or `nil` for a route point.
+  var waypointID: String? {
+    if case .waypoint(let id) = self { return id }
+    return nil
+  }
 }
 
-/// Magnetic snap outcome describing the locked waypoint and visual pull offset from the nominal reticle position.
+/// Projected chart target candidate (saved waypoint or displayed route point) evaluated for magnetic snapping.
+struct WaypointSnapCandidate: Equatable, Sendable {
+  let target: MagneticSnapTarget
+  let coordinate: CLLocationCoordinate2D
+  let screenPoint: CGPoint
+
+  init(
+    target: MagneticSnapTarget,
+    coordinate: CLLocationCoordinate2D,
+    screenPoint: CGPoint
+  ) {
+    self.target = target
+    self.coordinate = coordinate
+    self.screenPoint = screenPoint
+  }
+
+  /// Convenience initializer for a saved waypoint candidate.
+  init(
+    id: String,
+    coordinate: CLLocationCoordinate2D,
+    screenPoint: CGPoint
+  ) {
+    self.init(target: .waypoint(id), coordinate: coordinate, screenPoint: screenPoint)
+  }
+}
+
+/// Magnetic snap outcome describing the locked target and visual pull offset from the nominal reticle position.
 struct WaypointSnapResult: Equatable, Sendable {
-  let waypointID: String
+  let target: MagneticSnapTarget
   let coordinate: CLLocationCoordinate2D
   let visualOffset: CGSize
 
-  /// Below this distance (in points) the waypoint is considered to be under the reticle already.
+  init(
+    target: MagneticSnapTarget,
+    coordinate: CLLocationCoordinate2D,
+    visualOffset: CGSize
+  ) {
+    self.target = target
+    self.coordinate = coordinate
+    self.visualOffset = visualOffset
+  }
+
+  /// Saved waypoint identifier when snapped to a waypoint, or `nil` when snapped to a route point.
+  var resolvedWaypointID: String? {
+    target.waypointID
+  }
+
+  /// Below this distance (in points) the target is considered to be under the reticle already.
   static let alignmentTolerance: CGFloat = 1.0
 
   var isAligned: Bool {
@@ -32,7 +80,8 @@ struct WaypointSnapResult: Equatable, Sendable {
   }
 }
 
-/// Pure screen-space evaluator and candidate builder for light magnetic reticle snapping to visible waypoints.
+/// Pure screen-space evaluator and candidate builder for light magnetic reticle snapping to visible waypoints
+/// and displayed route points.
 enum WaypointMagneticSnap {
 
   /// Returns whether `coordinate` lies within the visible geographic bounds expanded by a 10% safety margin,
@@ -61,55 +110,95 @@ enum WaypointMagneticSnap {
     }
   }
 
-  /// Builds projected snap candidates from visible and GoTo waypoints, excluding active drafts and deduplicating IDs.
+  /// Builds projected snap candidates from visible waypoints, optional GoTo waypoint, and optional displayed routes,
+  /// excluding active drafts and deduplicating targets.
+  ///
+  /// Waypoints are inserted before route points so that when a route point is linked to (or coincident with) a visible
+  /// saved waypoint, the saved waypoint wins and preserves its waypoint actions in the chart callout.
+  /// When `isGoToTargetRoutePoint` is `true`, `goToWaypoint` represents the active route's target point rather than a
+  /// saved Go To waypoint and is skipped so it is never misclassified as `.waypoint` (the active route's points are
+  /// emitted from `routes` instead).
   static func makeCandidates(
     visibleWaypoints: [WaypointVisualState],
     goToWaypoint: WaypointVisualState?,
+    isGoToTargetRoutePoint: Bool = false,
+    routes: [Route] = [],
+    activeRouteID: String? = nil,
     draftWaypointID: String?,
     southWest: CLLocationCoordinate2D,
     northEast: CLLocationCoordinate2D,
     project: (CLLocationCoordinate2D) -> CGPoint
   ) -> [WaypointSnapCandidate] {
     var candidates: [WaypointSnapCandidate] = []
+    var seenTargets: Set<MagneticSnapTarget> = []
 
     for wp in visibleWaypoints where !wp.isDraft && wp.id != draftWaypointID {
       guard isCoordinateNearVisibleBounds(wp.coordinate, southWest: southWest, northEast: northEast) else {
         continue
       }
+      let target = MagneticSnapTarget.waypoint(wp.id)
+      guard seenTargets.insert(target).inserted else { continue }
       candidates.append(
         WaypointSnapCandidate(
-          id: wp.id,
+          target: target,
           coordinate: wp.coordinate,
           screenPoint: project(wp.coordinate)
         )
       )
     }
 
-    if let goTo = goToWaypoint,
+    if !isGoToTargetRoutePoint,
+       let goTo = goToWaypoint,
        !goTo.isDraft,
        goTo.id != draftWaypointID,
-       isCoordinateNearVisibleBounds(goTo.coordinate, southWest: southWest, northEast: northEast),
-       !candidates.contains(where: { $0.id == goTo.id }) {
-      candidates.append(
-        WaypointSnapCandidate(
-          id: goTo.id,
-          coordinate: goTo.coordinate,
-          screenPoint: project(goTo.coordinate)
+       isCoordinateNearVisibleBounds(goTo.coordinate, southWest: southWest, northEast: northEast) {
+      let target = MagneticSnapTarget.waypoint(goTo.id)
+      if seenTargets.insert(target).inserted {
+        candidates.append(
+          WaypointSnapCandidate(
+            target: target,
+            coordinate: goTo.coordinate,
+            screenPoint: project(goTo.coordinate)
+          )
         )
-      )
+      }
+    }
+
+    // Match `RouteVisualState.makeStates`: a saved route is displayed on the chart when visible or actively being sailed.
+    for route in routes where route.isVisible || route.id == activeRouteID {
+      for point in route.points {
+        // When a route point is linked to a waypoint already present in `seenTargets` (visible or active Go To),
+        // the saved waypoint candidate at the exact same coordinate already covers it.
+        if let linkedWaypointID = point.waypointID, seenTargets.contains(.waypoint(linkedWaypointID)) {
+          continue
+        }
+        guard CLLocationCoordinate2DIsValid(point.coordinate),
+              isCoordinateNearVisibleBounds(point.coordinate, southWest: southWest, northEast: northEast) else {
+          continue
+        }
+        let target = MagneticSnapTarget.routePoint(point.id)
+        guard seenTargets.insert(target).inserted else { continue }
+        candidates.append(
+          WaypointSnapCandidate(
+            target: target,
+            coordinate: point.coordinate,
+            screenPoint: project(point.coordinate)
+          )
+        )
+      }
     }
 
     return candidates
   }
 
-  /// Screen radius (in points) within which a waypoint attaches: the single source for every aiming reticle.
+  /// Screen radius (in points) within which a target attaches: the single source for every aiming reticle.
   static func attachRadius(isGloveMode: Bool) -> CGFloat {
     isGloveMode
       ? AppConstants.Map.waypointMagneticSnapGloveRadius
       : AppConstants.Map.waypointMagneticSnapRadius
   }
 
-  /// Radius beyond which an attached waypoint is released.
+  /// Radius beyond which an attached target is released.
   static func detachRadius(isGloveMode: Bool) -> CGFloat {
     attachRadius(isGloveMode: isGloveMode) + AppConstants.Map.waypointMagneticDetachHysteresis
   }
@@ -118,37 +207,41 @@ enum WaypointMagneticSnap {
   static func evaluate(
     reticlePoint: CGPoint,
     candidates: [WaypointSnapCandidate],
-    currentlySnappedID: String?,
+    currentlySnappedTarget: MagneticSnapTarget?,
     isGloveMode: Bool
   ) -> WaypointSnapResult? {
     evaluate(
       reticlePoint: reticlePoint,
       candidates: candidates,
-      currentlySnappedID: currentlySnappedID,
+      currentlySnappedTarget: currentlySnappedTarget,
       attachRadius: attachRadius(isGloveMode: isGloveMode),
       detachHysteresis: AppConstants.Map.waypointMagneticDetachHysteresis
     )
   }
 
-  /// Whether an already attached waypoint stays attached while it remains within `detachRadius`, without ever acquiring a
+  /// Whether an already attached target stays attached while it remains within `detachRadius`, without ever acquiring a
   /// neighboring one. Used while the map moves in a way that must not change what is attached (a zoom).
   nonisolated static func evaluateRetention(
     reticlePoint: CGPoint,
-    waypointScreenPoint: CGPoint,
-    waypointID: String,
+    targetScreenPoint: CGPoint,
+    target: MagneticSnapTarget,
     coordinate: CLLocationCoordinate2D,
     detachRadius: CGFloat
   ) -> WaypointSnapResult? {
     let offset = CGSize(
-      width: waypointScreenPoint.x - reticlePoint.x,
-      height: waypointScreenPoint.y - reticlePoint.y
+      width: targetScreenPoint.x - reticlePoint.x,
+      height: targetScreenPoint.y - reticlePoint.y
     )
     guard hypot(offset.width, offset.height) <= detachRadius else { return nil }
-    return WaypointSnapResult(waypointID: waypointID, coordinate: coordinate, visualOffset: offset)
+    return WaypointSnapResult(
+      target: target,
+      coordinate: coordinate,
+      visualOffset: offset
+    )
   }
 
   /// What a crosshair may report when the map moves by itself or by a zoom, or when a session starts: it must never
-  /// *pull* the map nor attach something new from a distance. It keeps the waypoint it is already attached to (within
+  /// *pull* the map nor attach something new from a distance. It keeps the target it is already attached to (within
   /// the detach radius), and attaches one only if it is already exactly on it.
   ///
   /// Why: a session that opens on a computed position (the middle of a short leg) must not be snapped onto a nearby
@@ -156,15 +249,15 @@ enum WaypointMagneticSnap {
   static func evaluateHolding(
     reticlePoint: CGPoint,
     candidates: [WaypointSnapCandidate],
-    attachedID: String?,
+    attachedTarget: MagneticSnapTarget?,
     isGloveMode: Bool
   ) -> WaypointSnapResult? {
-    if let attachedID,
-       let attached = candidates.first(where: { $0.id == attachedID }),
+    if let attachedTarget,
+       let attached = candidates.first(where: { $0.target == attachedTarget }),
        let held = evaluateRetention(
         reticlePoint: reticlePoint,
-        waypointScreenPoint: attached.screenPoint,
-        waypointID: attached.id,
+        targetScreenPoint: attached.screenPoint,
+        target: attached.target,
         coordinate: attached.coordinate,
         detachRadius: detachRadius(isGloveMode: isGloveMode)
        ) {
@@ -173,18 +266,18 @@ enum WaypointMagneticSnap {
     return evaluate(
       reticlePoint: reticlePoint,
       candidates: candidates,
-      currentlySnappedID: nil,
+      currentlySnappedTarget: nil,
       attachRadius: WaypointSnapResult.alignmentTolerance,
       detachHysteresis: 0
     )
   }
 
-  /// Evaluates whether the reticle at `reticlePoint` should magnetically attach to or stay locked on a waypoint.
+  /// Evaluates whether the reticle at `reticlePoint` should magnetically attach to or stay locked on a target.
   /// Hysteresis prevents rapid attach/detach oscillation at the boundary in rough marine conditions.
   static func evaluate(
     reticlePoint: CGPoint,
     candidates: [WaypointSnapCandidate],
-    currentlySnappedID: String?,
+    currentlySnappedTarget: MagneticSnapTarget?,
     attachRadius: CGFloat,
     detachHysteresis: CGFloat
   ) -> WaypointSnapResult? {
@@ -199,7 +292,7 @@ enum WaypointMagneticSnap {
     for candidate in candidates {
       let dist = hypot(candidate.screenPoint.x - reticlePoint.x, candidate.screenPoint.y - reticlePoint.y)
 
-      if candidate.id == currentlySnappedID {
+      if candidate.target == currentlySnappedTarget {
         currentCandidate = (candidate, dist)
       }
 
@@ -214,11 +307,11 @@ enum WaypointMagneticSnap {
       }
     }
 
-    // While locked within the detach hysteresis margin, only transfer lock to a different waypoint
+    // While locked within the detach hysteresis margin, only transfer lock to a different target
     // if it is decisively closer by at least `hysteresis`, preventing ping-pong oscillation in dense harbors.
     if let current = currentCandidate, current.distance <= detachRadius {
       if let best = closestWithinAttach,
-         best.candidate.id != current.candidate.id,
+         best.candidate.target != current.candidate.target,
          best.distance + hysteresis < current.distance {
         return makeResult(for: best.candidate, from: reticlePoint)
       }
@@ -237,7 +330,7 @@ enum WaypointMagneticSnap {
     from reticlePoint: CGPoint
   ) -> WaypointSnapResult {
     WaypointSnapResult(
-      waypointID: candidate.id,
+      target: candidate.target,
       coordinate: candidate.coordinate,
       visualOffset: CGSize(
         width: candidate.screenPoint.x - reticlePoint.x,

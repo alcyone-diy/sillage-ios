@@ -13,46 +13,46 @@ import Foundation
 import MapLibre
 import UIKit
 
-/// The part of the waypoint magnetism that is about *motion*, shared by every aiming crosshair (the chart callout and the
-/// route point placement): letting the map's pan inertia carry the crosshair past a waypoint is not allowed — once the
-/// finger is off the screen, a waypoint the crosshair comes within reach of captures it, and the map is centered on it.
+/// The part of target magnetism that is about *motion*, shared by every aiming crosshair (the chart callout and the
+/// route point placement): letting the map's pan inertia carry the crosshair past a target is not allowed — once the
+/// finger is off the screen, a target the crosshair comes within reach of captures it, and the map is centered on it.
 ///
-/// The decision of *which* waypoint attracts is `WaypointMagneticSnap`'s; this type only owns the pan/recenter state
+/// The decision of *which* target attracts is `WaypointMagneticSnap`'s; this type only owns the pan/recenter state
 /// machine around it, so both crosshairs behave identically by construction.
 @MainActor
 final class MagneticPanCapture {
 
   /// A user pan (finger down, then its deceleration) is in progress.
   private(set) var isUserPanMoveActive = false
-  /// Waypoint the crosshair was attached to when that pan began: a flick that starts on a waypoint may leave it.
-  private(set) var panStartWaypointID: String?
-  /// The map is being centered on a captured waypoint (animation in flight).
+  /// Target the crosshair was attached to when that pan began: a flick that starts on a target may leave it.
+  private(set) var panStartTarget: MagneticSnapTarget?
+  /// The map is being centered on a captured target (animation in flight).
   private(set) var isMagneticRecentering = false
   /// `true` only inside `performRecenter`: MapLibre synchronously calls back (`regionDidChange`) when a recenter cancels the
   /// running inertia, and that re-entrant callback must be ignored while the final arrival callback is processed.
   private(set) var isStartingMagneticRecenter = false
 
   /// Call from `regionWillChange`.
-  func regionWillChange(reason: MLNCameraChangeReason, isZoom: Bool, attachedWaypointID: String?) {
+  func regionWillChange(reason: MLNCameraChangeReason, isZoom: Bool, attachedTarget: MagneticSnapTarget?) {
     if !reason.contains(.programmatic) {
       isMagneticRecentering = false
       isUserPanMoveActive = reason.contains(.gesturePan) && !isZoom
-      panStartWaypointID = isUserPanMoveActive ? attachedWaypointID : nil
+      panStartTarget = isUserPanMoveActive ? attachedTarget : nil
     } else {
       isUserPanMoveActive = false
-      panStartWaypointID = nil
+      panStartTarget = nil
     }
   }
 
   /// Call from `regionDidChange`, once the move is over.
   func regionDidChange() {
     isUserPanMoveActive = false
-    panStartWaypointID = nil
+    panStartTarget = nil
   }
 
-  /// The crosshair left the waypoint it was on when the pan began: the next waypoint on the way may capture it.
-  func forgetPanStartWaypoint() {
-    panStartWaypointID = nil
+  /// The crosshair left the target it was on when the pan began: the next target on the way may capture it.
+  func forgetPanStartTarget() {
+    panStartTarget = nil
   }
 
   /// A new gesture (e.g. a long press) starts from scratch.
@@ -61,7 +61,7 @@ final class MagneticPanCapture {
   }
 
   /// Whether the pan's deceleration must be stopped on `snap` right now: the finger is off the screen, the crosshair has
-  /// reached a waypoint it was not already on when the pan began, and it is not on it exactly yet.
+  /// reached a target it was not already on when the pan began, and it is not on it exactly yet.
   func shouldCaptureInertia(
     on snap: WaypointSnapResult,
     in mapView: MLNMapView,
@@ -69,13 +69,13 @@ final class MagneticPanCapture {
   ) -> Bool {
     isUserPanMoveActive
       && !Self.hasActiveMapTouchGesture(in: mapView, excluding: excluded)
-      && snap.waypointID != panStartWaypointID
+      && snap.target != panStartTarget
       && !snap.isAligned
   }
 
   /// At rest: whether the map must now be centered on `snap`. Latches `isMagneticRecentering` so the arrival callback of
   /// that very recenter does not trigger another one. With `allowsRecenter == false` (a crosshair that only recenters on a
-  /// waypoint acquired by a pan) nothing is recentered, and the latch is released like on any other refusal.
+  /// target acquired by a pan) nothing is recentered, and the latch is released like on any other refusal.
   func shouldRecenterAtRest(on snap: WaypointSnapResult?, allowsRecenter: Bool = true) -> Bool {
     guard allowsRecenter, let snap, !snap.isAligned, !isMagneticRecentering else {
       isMagneticRecentering = false
@@ -85,11 +85,11 @@ final class MagneticPanCapture {
     return true
   }
 
-  /// Runs a synchronous recenter onto a captured waypoint, holding the re-entrancy guard across the stack frame.
+  /// Runs a synchronous recenter onto a captured target, holding the re-entrancy guard across the stack frame.
   func performRecenter(_ synchronousCenterAction: () -> Void) {
     isMagneticRecentering = true
     isUserPanMoveActive = false
-    panStartWaypointID = nil
+    panStartTarget = nil
     isStartingMagneticRecenter = true
     defer { isStartingMagneticRecenter = false }
     synchronousCenterAction()

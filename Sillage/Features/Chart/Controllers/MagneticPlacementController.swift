@@ -70,7 +70,7 @@ final class MagneticPlacementController {
     capture.regionWillChange(
       reason: reason,
       isZoom: MapCameraController.isZoomReason(reason),
-      attachedWaypointID: chartViewModel.magneticAimWaypointID
+      attachedTarget: chartViewModel.magneticAimWaypointID.map { .waypoint($0) }
     )
     if !reason.contains(.programmatic) {
       snapFeedbackGenerator.prepare()
@@ -91,7 +91,7 @@ final class MagneticPlacementController {
       acquires: capture.isUserPanMoveActive,
       snapCandidatesProvider: snapCandidatesProvider
     ) else {
-      capture.forgetPanStartWaypoint()
+      capture.forgetPanStartTarget()
       return
     }
     if capture.shouldCaptureInertia(on: snap, in: mapView) {
@@ -155,28 +155,33 @@ final class MagneticPlacementController {
     // The placement crosshair is drawn at the center of the viewport.
     let reticlePoint = CGPoint(x: mapView.bounds.midX, y: mapView.bounds.midY)
     let candidates = snapCandidatesProvider(mapView)
-    let snap: WaypointSnapResult?
+    let attachedTarget = chartViewModel.magneticAimWaypointID.map { MagneticSnapTarget.waypoint($0) }
+    let rawSnap: WaypointSnapResult?
     if acquires {
-      snap = WaypointMagneticSnap.evaluate(
+      rawSnap = WaypointMagneticSnap.evaluate(
         reticlePoint: reticlePoint,
         candidates: candidates,
-        currentlySnappedID: chartViewModel.magneticAimWaypointID,
+        currentlySnappedTarget: attachedTarget,
         isGloveMode: theme.isGloveMode
       )
     } else {
-      snap = WaypointMagneticSnap.evaluateHolding(
+      rawSnap = WaypointMagneticSnap.evaluateHolding(
         reticlePoint: reticlePoint,
         candidates: candidates,
-        attachedID: chartViewModel.magneticAimWaypointID,
+        attachedTarget: attachedTarget,
         isGloveMode: theme.isGloveMode
       )
     }
 
-    if snap?.waypointID != chartViewModel.magneticAimWaypointID {
+    // Route point placement links exclusively to saved waypoints; ignore any non-waypoint candidate
+    // so inertia capture and recentering stay consistent with `magneticAimWaypointID`.
+    let snap = rawSnap.flatMap { $0.resolvedWaypointID != nil ? $0 : nil }
+
+    if snap?.resolvedWaypointID != chartViewModel.magneticAimWaypointID {
       if snap != nil {
         snapFeedbackGenerator.selectionChanged()
       }
-      chartViewModel.magneticAimWaypointID = snap?.waypointID
+      chartViewModel.magneticAimWaypointID = snap?.resolvedWaypointID
     }
     return snap.map { ($0, reticlePoint) }
   }

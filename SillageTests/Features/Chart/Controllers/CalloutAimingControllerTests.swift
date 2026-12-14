@@ -155,28 +155,62 @@ struct CalloutAimingControllerTests {
 
   // MARK: - Zoom Retention & Candidate Filtering
 
-  @Test("evaluateRetention retains locked waypoint within detach radius and drops beyond")
+  @Test("evaluateRetention retains locked target within detach radius and drops beyond")
   func lockedWaypointRetentionDuringZoom() {
     let reticle = CGPoint(x: 200, y: 320)
 
     let retained = WaypointMagneticSnap.evaluateRetention(
       reticlePoint: reticle,
-      waypointScreenPoint: CGPoint(x: 215, y: 320), // 15pt <= 22pt detach radius
-      waypointID: "wp-1",
+      targetScreenPoint: CGPoint(x: 215, y: 320), // 15pt <= 22pt detach radius
+      target: .waypoint("wp-1"),
       coordinate: Self.laRochelle,
       detachRadius: 22.0
     )
-    #expect(retained?.waypointID == "wp-1")
+    #expect(retained?.target == .waypoint("wp-1"))
+    #expect(retained?.resolvedWaypointID == "wp-1")
     #expect(retained?.visualOffset == CGSize(width: 15, height: 0))
+
+    let retainedRoutePoint = WaypointMagneticSnap.evaluateRetention(
+      reticlePoint: reticle,
+      targetScreenPoint: CGPoint(x: 210, y: 320),
+      target: .routePoint("rp-1"),
+      coordinate: Self.ileDeRe,
+      detachRadius: 22.0
+    )
+    #expect(retainedRoutePoint?.target == .routePoint("rp-1"))
+    #expect(retainedRoutePoint?.resolvedWaypointID == nil)
 
     let detached = WaypointMagneticSnap.evaluateRetention(
       reticlePoint: reticle,
-      waypointScreenPoint: CGPoint(x: 225, y: 320), // 25pt > 22pt detach radius
-      waypointID: "wp-1",
+      targetScreenPoint: CGPoint(x: 225, y: 320), // 25pt > 22pt detach radius
+      target: .waypoint("wp-1"),
       coordinate: Self.laRochelle,
       detachRadius: 22.0
     )
     #expect(detached == nil)
+  }
+
+  @Test("shouldSuppressCalloutForDraft suppresses callout when draft sits on a route point and allows closer separate targets")
+  func draftWaypointSuppressionAgainstRoutePoint() {
+    let routeHitSameSpot = WaypointSnapResult(
+      target: .routePoint("rp-1"),
+      coordinate: Self.laRochelle,
+      visualOffset: CGSize(width: 4, height: 3) // dist 5
+    )
+    let closerWaypoint = WaypointSnapResult(
+      target: .waypoint("wp-near"),
+      coordinate: Self.ileDeRe,
+      visualOffset: CGSize(width: 2, height: 0) // dist 2
+    )
+
+    // No draft touched -> never suppress
+    #expect(CalloutAimingController.shouldSuppressCalloutForDraft(draftDistance: nil, hit: routeHitSameSpot) == false)
+    // Draft touched on open water -> suppress
+    #expect(CalloutAimingController.shouldSuppressCalloutForDraft(draftDistance: 5, hit: nil) == true)
+    // Draft placed directly on top of a route point (same distance) -> suppress
+    #expect(CalloutAimingController.shouldSuppressCalloutForDraft(draftDistance: 5, hit: routeHitSameSpot) == true)
+    // Another target strictly closer to the user's finger than the draft -> do not suppress
+    #expect(CalloutAimingController.shouldSuppressCalloutForDraft(draftDistance: 5, hit: closerWaypoint) == false)
   }
 
   @Test("WaypointMagneticSnap.makeCandidates excludes drafts, deduplicates GoTo, and supports antimeridian bounds")
@@ -211,6 +245,121 @@ struct CalloutAimingControllerTests {
       project: { coord in CGPoint(x: coord.longitude, y: coord.latitude) }
     )
 
-    #expect(candidates.map(\.id) == ["wp-east", "wp-west"])
+    #expect(candidates.map(\.target) == [.waypoint("wp-east"), .waypoint("wp-west")])
+  }
+
+  @Test("WaypointMagneticSnap.makeCandidates includes visible and active route points, excludes hidden inactive routes, and deduplicates linked visible waypoints")
+  func routePointCandidateFilteringAndDeduplication() {
+    let visibleWP = WaypointVisualState(
+      id: "wp-visible",
+      name: "Visible WP",
+      coordinate: CLLocationCoordinate2D(latitude: 46.16, longitude: -1.15),
+      colorHex: "#00AAFF"
+    )
+    let goToWP = WaypointVisualState(
+      id: "wp-goto",
+      name: "Hidden GoTo WP",
+      coordinate: CLLocationCoordinate2D(latitude: 46.17, longitude: -1.16),
+      colorHex: "#FF00FF"
+    )
+
+    let visibleRoute = Route(
+      id: "route-visible",
+      name: "Visible Route",
+      isVisible: true,
+      points: [
+        // Linked to visible waypoint -> covered by `wp-visible`
+        RoutePoint(id: "rp-linked-visible", name: "Visible WP", coordinate: visibleWP.coordinate, waypointID: visibleWP.id),
+        // Linked to GoTo waypoint -> covered by `wp-goto`
+        RoutePoint(id: "rp-linked-goto", name: "Hidden GoTo WP", coordinate: goToWP.coordinate, waypointID: goToWP.id),
+        // Linked to a hidden non-GoTo waypoint -> included as a route point
+        RoutePoint(id: "rp-linked-hidden", name: "Hidden WP", coordinate: CLLocationCoordinate2D(latitude: 46.18, longitude: -1.17), waypointID: "wp-hidden"),
+        // Free route point -> included as a route point
+        RoutePoint(id: "rp-free", coordinate: CLLocationCoordinate2D(latitude: 46.19, longitude: -1.18)),
+        // Out of visible bounds -> excluded
+        RoutePoint(id: "rp-offscreen", coordinate: CLLocationCoordinate2D(latitude: 48.0, longitude: -4.0))
+      ]
+    )
+
+    let hiddenActiveRoute = Route(
+      id: "route-active-hidden",
+      name: "Active Hidden Route",
+      isVisible: false,
+      points: [
+        RoutePoint(id: "rp-active-1", coordinate: CLLocationCoordinate2D(latitude: 46.20, longitude: -1.19)),
+        RoutePoint(id: "rp-active-2", coordinate: CLLocationCoordinate2D(latitude: 46.21, longitude: -1.20))
+      ]
+    )
+
+    let hiddenInactiveRoute = Route(
+      id: "route-hidden",
+      name: "Hidden Route",
+      isVisible: false,
+      points: [
+        RoutePoint(id: "rp-hidden-1", coordinate: CLLocationCoordinate2D(latitude: 46.22, longitude: -1.21)),
+        RoutePoint(id: "rp-hidden-2", coordinate: CLLocationCoordinate2D(latitude: 46.23, longitude: -1.22))
+      ]
+    )
+
+    let candidates = WaypointMagneticSnap.makeCandidates(
+      visibleWaypoints: [visibleWP],
+      goToWaypoint: goToWP,
+      routes: [visibleRoute, hiddenActiveRoute, hiddenInactiveRoute],
+      activeRouteID: hiddenActiveRoute.id,
+      draftWaypointID: nil,
+      southWest: CLLocationCoordinate2D(latitude: 46.10, longitude: -1.30),
+      northEast: CLLocationCoordinate2D(latitude: 46.30, longitude: -1.10),
+      project: { coord in CGPoint(x: coord.longitude, y: coord.latitude) }
+    )
+
+    #expect(candidates.map(\.target) == [
+      .waypoint("wp-visible"),
+      .waypoint("wp-goto"),
+      .routePoint("rp-linked-hidden"),
+      .routePoint("rp-free"),
+      .routePoint("rp-active-1"),
+      .routePoint("rp-active-2")
+    ])
+  }
+
+  @Test("WaypointMagneticSnap.makeCandidates excludes goToWaypoint when it represents an active route target")
+  func activeRouteTargetIsNotEmittedAsSavedWaypoint() {
+    let activeRouteTargetPoint = RoutePoint(
+      id: "rp-target",
+      coordinate: CLLocationCoordinate2D(latitude: 46.20, longitude: -1.19)
+    )
+    let activeRoute = Route(
+      id: "route-active",
+      name: "Active Route",
+      isVisible: false,
+      points: [
+        activeRouteTargetPoint,
+        RoutePoint(id: "rp-next", coordinate: CLLocationCoordinate2D(latitude: 46.21, longitude: -1.20))
+      ]
+    )
+    let staleGoToRouteTarget = WaypointVisualState(
+      id: activeRouteTargetPoint.id,
+      name: "Point 1",
+      coordinate: activeRouteTargetPoint.coordinate,
+      colorHex: "#AF52DE"
+    )
+
+    let candidates = WaypointMagneticSnap.makeCandidates(
+      visibleWaypoints: [],
+      goToWaypoint: staleGoToRouteTarget,
+      isGoToTargetRoutePoint: true,
+      routes: [activeRoute],
+      activeRouteID: activeRoute.id,
+      draftWaypointID: nil,
+      southWest: CLLocationCoordinate2D(latitude: 46.10, longitude: -1.30),
+      northEast: CLLocationCoordinate2D(latitude: 46.30, longitude: -1.10),
+      project: { coord in CGPoint(x: coord.longitude, y: coord.latitude) }
+    )
+
+    // Must appear strictly as `.routePoint`, never as `.waypoint`
+    #expect(candidates.map(\.target) == [
+      .routePoint("rp-target"),
+      .routePoint("rp-next")
+    ])
   }
 }

@@ -18,9 +18,9 @@ import MapLibre
 @Suite("MagneticPanCapture")
 struct MagneticPanCaptureTests {
 
-  private static func snap(offset: CGSize, id: String = "wp") -> WaypointSnapResult {
+  private static func snap(offset: CGSize, target: MagneticSnapTarget = .waypoint("wp")) -> WaypointSnapResult {
     WaypointSnapResult(
-      waypointID: id,
+      target: target,
       coordinate: CLLocationCoordinate2D(latitude: 46, longitude: -1),
       visualOffset: offset
     )
@@ -28,34 +28,35 @@ struct MagneticPanCaptureTests {
 
   // MARK: - Pan tracking
 
-  @Test("A user pan remembers the waypoint it started on; a zoom or a programmatic move does not")
+  @Test("A user pan remembers the target it started on; a zoom or a programmatic move does not")
   func panTracking() {
     let sut = MagneticPanCapture()
+    let start = MagneticSnapTarget.waypoint("start")
 
-    sut.regionWillChange(reason: .gesturePan, isZoom: false, attachedWaypointID: "start")
+    sut.regionWillChange(reason: .gesturePan, isZoom: false, attachedTarget: start)
     #expect(sut.isUserPanMoveActive)
-    #expect(sut.panStartWaypointID == "start")
+    #expect(sut.panStartTarget == start)
 
     sut.regionDidChange()
     #expect(!sut.isUserPanMoveActive)
-    #expect(sut.panStartWaypointID == nil)
+    #expect(sut.panStartTarget == nil)
 
-    sut.regionWillChange(reason: .gesturePinch, isZoom: true, attachedWaypointID: "start")
+    sut.regionWillChange(reason: .gesturePinch, isZoom: true, attachedTarget: start)
     #expect(!sut.isUserPanMoveActive)
-    #expect(sut.panStartWaypointID == nil)
+    #expect(sut.panStartTarget == nil)
 
-    sut.regionWillChange(reason: .gesturePan, isZoom: false, attachedWaypointID: "start")
-    sut.regionWillChange(reason: .programmatic, isZoom: false, attachedWaypointID: "start")
+    sut.regionWillChange(reason: .gesturePan, isZoom: false, attachedTarget: start)
+    sut.regionWillChange(reason: .programmatic, isZoom: false, attachedTarget: start)
     #expect(!sut.isUserPanMoveActive)
-    #expect(sut.panStartWaypointID == nil)
+    #expect(sut.panStartTarget == nil)
   }
 
-  @Test("Leaving the waypoint a pan started on lets the next waypoint capture")
+  @Test("Leaving the target a pan started on lets the next target capture")
   func forgettingThePanStart() {
     let sut = MagneticPanCapture()
-    sut.regionWillChange(reason: .gesturePan, isZoom: false, attachedWaypointID: "start")
-    sut.forgetPanStartWaypoint()
-    #expect(sut.panStartWaypointID == nil)
+    sut.regionWillChange(reason: .gesturePan, isZoom: false, attachedTarget: .routePoint("start"))
+    sut.forgetPanStartTarget()
+    #expect(sut.panStartTarget == nil)
     #expect(sut.isUserPanMoveActive)
   }
 
@@ -124,7 +125,7 @@ struct MagneticPanCaptureTests {
   @Test("performRecenter holds the re-entrancy guard only for its own stack frame")
   func performRecenterGuard() {
     let sut = MagneticPanCapture()
-    sut.regionWillChange(reason: .gesturePan, isZoom: false, attachedWaypointID: "x")
+    sut.regionWillChange(reason: .gesturePan, isZoom: false, attachedTarget: .waypoint("x"))
 
     var guardInsideAction = false
     sut.performRecenter { guardInsideAction = sut.isStartingMagneticRecenter }
@@ -134,7 +135,7 @@ struct MagneticPanCaptureTests {
     #expect(sut.isMagneticRecentering)
     // The recenter ends the pan: there is nothing left to capture until the next gesture.
     #expect(!sut.isUserPanMoveActive)
-    #expect(sut.panStartWaypointID == nil)
+    #expect(sut.panStartTarget == nil)
   }
 
   @Test("A new gesture releases the recentering latch")
@@ -142,7 +143,7 @@ struct MagneticPanCaptureTests {
     let sut = MagneticPanCapture()
     sut.performRecenter { }
     #expect(sut.isMagneticRecentering)
-    sut.regionWillChange(reason: .gesturePan, isZoom: false, attachedWaypointID: nil)
+    sut.regionWillChange(reason: .gesturePan, isZoom: false, attachedTarget: nil)
     #expect(!sut.isMagneticRecentering)
   }
 }

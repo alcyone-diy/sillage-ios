@@ -24,11 +24,19 @@ final class MapCalloutViewModel {
   var activeError: Error? = nil
   var pendingGoToWaypointID: String? = nil
   var targetCoordinate: CLLocationCoordinate2D? = nil
-  var targetWaypointID: String? = nil
+  /// Magnetically snapped chart target (saved waypoint or displayed route point).
+  /// Single source of truth for both magnetic lock state (pull offset, hysteresis, inertia capture, zoom retention)
+  /// and saved-waypoint identity (`targetWaypointID`).
+  var snappedTarget: MagneticSnapTarget? = nil
+  /// Saved waypoint identifier when `snappedTarget` is a saved waypoint, or `nil` for a route point or open water.
+  var targetWaypointID: String? {
+    get { snappedTarget?.waypointID }
+    set { snappedTarget = newValue.map { .waypoint($0) } }
+  }
   var isCentering: Bool = false
   var aimingCoordinate: CLLocationCoordinate2D? = nil
-  /// Screen-space magnetic pull offset applied to the SwiftUI reticle while panning near a waypoint.
-  /// Always `.zero` when no waypoint is targeted.
+  /// Screen-space magnetic pull offset applied to the SwiftUI reticle while panning near a snapped target.
+  /// Always `.zero` when no target is magnetically snapped.
   private(set) var reticleVisualOffset: CGSize = .zero
   
   // MARK: - Point Information (Ephemeris & Magnetism)
@@ -61,9 +69,12 @@ final class MapCalloutViewModel {
   
   /// Starts crosshair aiming under the user's finger during a long press gesture
   /// and immediately presents the callout dialog.
-  func startAimingPreview(at coordinate: CLLocationCoordinate2D, waypointID: String? = nil) {
+  func startAimingPreview(
+    at coordinate: CLLocationCoordinate2D,
+    snappedTarget: MagneticSnapTarget? = nil
+  ) {
     self.targetCoordinate = coordinate
-    self.targetWaypointID = waypointID
+    self.snappedTarget = snappedTarget
     self.aimingCoordinate = coordinate
     self.isCentering = false
     self.reticleVisualOffset = .zero
@@ -71,14 +82,27 @@ final class MapCalloutViewModel {
     syncPointInformationForNewTarget(immediate: true)
   }
 
+  /// Convenience overload when starting preview aiming on a saved waypoint.
+  func startAimingPreview(at coordinate: CLLocationCoordinate2D, waypointID: String?) {
+    startAimingPreview(at: coordinate, snappedTarget: waypointID.map { .waypoint($0) })
+  }
+
   /// Updates preview aiming location as the user drags their finger before release.
   /// Preserves existing point info to prevent skeleton flashing while aiming settles.
-  func updateAimingPreview(at coordinate: CLLocationCoordinate2D, waypointID: String? = nil) {
+  func updateAimingPreview(
+    at coordinate: CLLocationCoordinate2D,
+    snappedTarget: MagneticSnapTarget? = nil
+  ) {
     self.targetCoordinate = coordinate
-    self.targetWaypointID = waypointID
+    self.snappedTarget = snappedTarget
     self.aimingCoordinate = coordinate
     self.reticleVisualOffset = .zero
     syncPointInformationForNewTarget(immediate: false)
+  }
+
+  /// Convenience overload when updating preview aiming on a saved waypoint.
+  func updateAimingPreview(at coordinate: CLLocationCoordinate2D, waypointID: String?) {
+    updateAimingPreview(at: coordinate, snappedTarget: waypointID.map { .waypoint($0) })
   }
 
   /// Cancels preview aiming and resets aiming state.
@@ -93,24 +117,24 @@ final class MapCalloutViewModel {
     self.activeError = nil
     self.pendingGoToWaypointID = nil
     self.targetCoordinate = nil
-    self.targetWaypointID = nil
+    self.snappedTarget = nil
     self.sunEphemeris = nil
     self.magneticDeclination = nil
     self.isPointInfoLoading = false
   }
 
-  /// Begins targeting a map location (or snapped waypoint) with crosshair aiming.
+  /// Begins targeting a map location (or snapped waypoint/route point) with crosshair aiming.
   /// - Parameters:
-  ///   - coordinate: Geographic coordinate touch point (or exact waypoint coordinate if snapped).
-  ///   - waypointID: Optional snapped waypoint identifier.
+  ///   - coordinate: Geographic coordinate touch point (or exact snapped coordinate).
+  ///   - snappedTarget: Optional magnetically snapped target (saved waypoint or displayed route point).
   ///   - needsCentering: True if MapLibre must fly the camera to center this point.
   func beginAiming(
     at coordinate: CLLocationCoordinate2D,
-    waypointID: String? = nil,
+    snappedTarget: MagneticSnapTarget? = nil,
     needsCentering: Bool
   ) {
     self.targetCoordinate = coordinate
-    self.targetWaypointID = waypointID
+    self.snappedTarget = snappedTarget
     self.aimingCoordinate = needsCentering ? coordinate : nil
     self.isCentering = needsCentering
     self.reticleVisualOffset = .zero
@@ -118,46 +142,93 @@ final class MapCalloutViewModel {
     syncPointInformationForNewTarget(immediate: !needsCentering)
   }
 
+  /// Convenience overload when beginning aiming on a saved waypoint.
+  func beginAiming(
+    at coordinate: CLLocationCoordinate2D,
+    waypointID: String?,
+    needsCentering: Bool
+  ) {
+    beginAiming(
+      at: coordinate,
+      snappedTarget: waypointID.map { .waypoint($0) },
+      needsCentering: needsCentering
+    )
+  }
+
   /// Finalizes the centering flight once the camera has arrived at the screen center.
-  func completeCentering(at mapCenter: CLLocationCoordinate2D, waypointID: String? = nil) {
+  func completeCentering(
+    at mapCenter: CLLocationCoordinate2D,
+    snappedTarget: MagneticSnapTarget? = nil
+  ) {
     self.aimingCoordinate = nil
     self.isCentering = false
     self.reticleVisualOffset = .zero
     self.targetCoordinate = mapCenter
-    self.targetWaypointID = waypointID
+    self.snappedTarget = snappedTarget
     syncPointInformationForNewTarget(immediate: true)
+  }
+
+  /// Convenience overload when completing centering on a saved waypoint.
+  func completeCentering(at mapCenter: CLLocationCoordinate2D, waypointID: String?) {
+    completeCentering(at: mapCenter, snappedTarget: waypointID.map { .waypoint($0) })
   }
 
   /// Interrupts the centering flight (e.g. user dragged the map mid-flight or window resized).
   func interruptCentering(
     at mapCenter: CLLocationCoordinate2D,
-    waypointID: String? = nil,
+    snappedTarget: MagneticSnapTarget? = nil,
     visualOffset: CGSize = .zero
   ) {
     self.aimingCoordinate = nil
     self.isCentering = false
-    self.reticleVisualOffset = waypointID != nil ? visualOffset : .zero
+    self.reticleVisualOffset = snappedTarget != nil ? visualOffset : .zero
     self.targetCoordinate = mapCenter
-    self.targetWaypointID = waypointID
+    self.snappedTarget = snappedTarget
     syncPointInformationForNewTarget(immediate: false)
   }
 
-  /// Updates target coordinate, optional magnetically snapped waypoint, and reticle visual offset during chart panning.
-  /// Enforces that `reticleVisualOffset` resets to `.zero` whenever `waypointID == nil`.
+  /// Convenience overload when interrupting centering on a saved waypoint.
+  func interruptCentering(
+    at mapCenter: CLLocationCoordinate2D,
+    waypointID: String?,
+    visualOffset: CGSize = .zero
+  ) {
+    interruptCentering(
+      at: mapCenter,
+      snappedTarget: waypointID.map { .waypoint($0) },
+      visualOffset: visualOffset
+    )
+  }
+
+  /// Updates target coordinate, optional magnetically snapped target, and reticle visual offset during chart panning.
+  /// Enforces that `reticleVisualOffset` resets to `.zero` whenever no target is snapped.
   func updateTarget(
     coordinate: CLLocationCoordinate2D,
-    waypointID: String? = nil,
+    snappedTarget: MagneticSnapTarget? = nil,
     visualOffset: CGSize = .zero
   ) {
     self.targetCoordinate = coordinate
-    self.targetWaypointID = waypointID
-    self.reticleVisualOffset = waypointID != nil ? visualOffset : .zero
+    self.snappedTarget = snappedTarget
+    self.reticleVisualOffset = snappedTarget != nil ? visualOffset : .zero
     syncPointInformationForNewTarget(immediate: false)
+  }
+
+  /// Convenience overload when updating target on a saved waypoint.
+  func updateTarget(
+    coordinate: CLLocationCoordinate2D,
+    waypointID: String?,
+    visualOffset: CGSize = .zero
+  ) {
+    updateTarget(
+      coordinate: coordinate,
+      snappedTarget: waypointID.map { .waypoint($0) },
+      visualOffset: visualOffset
+    )
   }
 
   /// Updates only the screen-space magnetic visual offset at display refresh rate without retriggering point info fetches.
   func updateReticleVisualOffset(_ offset: CGSize) {
-    let resolvedOffset = targetWaypointID != nil ? offset : .zero
+    let resolvedOffset = snappedTarget != nil ? offset : .zero
     if self.reticleVisualOffset != resolvedOffset {
       self.reticleVisualOffset = resolvedOffset
     }
@@ -180,8 +251,8 @@ final class MapCalloutViewModel {
   }
 
   /// Suspends active aiming/centering and transient alerts when pushing Measure Distance on top
-  /// of the callout sheet, preserving `isCalloutVisible`, `targetCoordinate`, and `targetWaypointID`
-  /// so tapping Back restores the exact callout the user came from.
+  /// of the callout sheet, preserving `isCalloutVisible`, `targetCoordinate`, and `snappedTarget`
+  /// (including `targetWaypointID`) so tapping Back restores the exact callout the user came from.
   func suspendForMeasure() {
     guard isCalloutVisible else { return }
     dismissPointInfo()
@@ -208,7 +279,7 @@ final class MapCalloutViewModel {
     self.isPointInfoPresented = false
     self.activeError = nil
     self.pendingGoToWaypointID = nil
-    self.targetWaypointID = nil
+    self.snappedTarget = nil
     self.aimingCoordinate = nil
     self.isCentering = false
     self.reticleVisualOffset = .zero

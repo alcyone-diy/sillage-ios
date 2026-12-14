@@ -1021,11 +1021,61 @@ final class MapCalloutViewModelTests: XCTestCase {
     XCTAssertEqual(viewModel.targetCoordinate?.latitude, coord.latitude)
     XCTAssertEqual(viewModel.targetCoordinate?.longitude, coord.longitude)
     XCTAssertEqual(viewModel.targetWaypointID, "wp-measure")
+    XCTAssertEqual(viewModel.snappedTarget, .waypoint("wp-measure"))
     XCTAssertNil(viewModel.aimingCoordinate)
     XCTAssertFalse(viewModel.isCentering)
     XCTAssertEqual(viewModel.reticleVisualOffset, .zero)
     XCTAssertNil(viewModel.pendingGoToWaypointID)
     XCTAssertNil(viewModel.activeError)
     XCTAssertFalse(viewModel.isPointInfoPresented)
+  }
+
+  func testRoutePointSnapPreservesReticlePullOffsetWhileKeepingTargetWaypointIDNil() {
+    let viewModel = MapCalloutViewModel()
+    let routePointCoord = CLLocationCoordinate2D(latitude: 47.30, longitude: -3.20)
+    let openWaterCoord = CLLocationCoordinate2D(latitude: 47.35, longitude: -3.25)
+    let routeTarget = MagneticSnapTarget.routePoint("rp-42")
+
+    // 1. Snapping to a displayed route point sets `snappedTarget` without setting `targetWaypointID`
+    viewModel.updateTarget(
+      coordinate: routePointCoord,
+      snappedTarget: routeTarget,
+      visualOffset: CGSize(width: 9, height: -5)
+    )
+    XCTAssertNil(viewModel.targetWaypointID)
+    XCTAssertEqual(viewModel.snappedTarget, routeTarget)
+    XCTAssertEqual(viewModel.reticleVisualOffset, CGSize(width: 9, height: -5))
+
+    // 2. 120Hz visual offset updates continue while snapped to the route point
+    viewModel.updateReticleVisualOffset(CGSize(width: 4, height: -2))
+    XCTAssertEqual(viewModel.reticleVisualOffset, CGSize(width: 4, height: -2))
+
+    // 3. Suspending for Measure Distance preserves `snappedTarget` while clearing transient offset
+    viewModel.beginAiming(
+      at: routePointCoord,
+      snappedTarget: routeTarget,
+      needsCentering: false
+    )
+    viewModel.suspendForMeasure()
+    XCTAssertNil(viewModel.targetWaypointID)
+    XCTAssertEqual(viewModel.snappedTarget, routeTarget)
+    XCTAssertEqual(viewModel.reticleVisualOffset, .zero)
+
+    // 4. Detaching onto open water clears `snappedTarget` and resets visual offset
+    viewModel.updateTarget(
+      coordinate: openWaterCoord,
+      snappedTarget: nil,
+      visualOffset: CGSize(width: 6, height: 6)
+    )
+    XCTAssertNil(viewModel.targetWaypointID)
+    XCTAssertNil(viewModel.snappedTarget)
+    XCTAssertEqual(viewModel.reticleVisualOffset, .zero)
+
+    // 5. Dismiss clears `snappedTarget`
+    viewModel.startAimingPreview(at: routePointCoord, snappedTarget: routeTarget)
+    XCTAssertEqual(viewModel.snappedTarget, routeTarget)
+    viewModel.dismiss()
+    XCTAssertNil(viewModel.snappedTarget)
+    XCTAssertNil(viewModel.targetWaypointID)
   }
 }

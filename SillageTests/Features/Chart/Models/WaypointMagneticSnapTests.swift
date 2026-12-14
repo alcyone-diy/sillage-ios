@@ -27,12 +27,13 @@ final class WaypointMagneticSnapTests: XCTestCase {
     let result = WaypointMagneticSnap.evaluate(
       reticlePoint: reticle,
       candidates: [candidate],
-      currentlySnappedID: nil,
+      currentlySnappedTarget: nil,
       attachRadius: 16,
       detachHysteresis: 6
     )
 
-    XCTAssertEqual(result?.waypointID, "wp-1")
+    XCTAssertEqual(result?.target, .waypoint("wp-1"))
+    XCTAssertEqual(result?.resolvedWaypointID, "wp-1")
     XCTAssertEqual(result?.coordinate.latitude, wpCoord.latitude)
     XCTAssertEqual(result?.coordinate.longitude, wpCoord.longitude)
     XCTAssertEqual(result?.visualOffset.width ?? 0, 10, accuracy: 0.001)
@@ -49,7 +50,7 @@ final class WaypointMagneticSnapTests: XCTestCase {
     let result = WaypointMagneticSnap.evaluate(
       reticlePoint: reticle,
       candidates: [candidate],
-      currentlySnappedID: nil,
+      currentlySnappedTarget: nil,
       attachRadius: 16,
       detachHysteresis: 6
     )
@@ -68,12 +69,12 @@ final class WaypointMagneticSnapTests: XCTestCase {
     let kept = WaypointMagneticSnap.evaluate(
       reticlePoint: reticle,
       candidates: [withinHysteresis],
-      currentlySnappedID: "wp-1",
+      currentlySnappedTarget: .waypoint("wp-1"),
       attachRadius: 16,
       detachHysteresis: 6
     )
 
-    XCTAssertEqual(kept?.waypointID, "wp-1")
+    XCTAssertEqual(kept?.target, .waypoint("wp-1"))
     XCTAssertEqual(kept?.visualOffset.width ?? 0, 20, accuracy: 0.001)
 
     let beyondHysteresis = WaypointSnapCandidate(
@@ -85,7 +86,7 @@ final class WaypointMagneticSnapTests: XCTestCase {
     let detached = WaypointMagneticSnap.evaluate(
       reticlePoint: reticle,
       candidates: [beyondHysteresis],
-      currentlySnappedID: "wp-1",
+      currentlySnappedTarget: .waypoint("wp-1"),
       attachRadius: 16,
       detachHysteresis: 6
     )
@@ -108,12 +109,12 @@ final class WaypointMagneticSnapTests: XCTestCase {
     let result = WaypointMagneticSnap.evaluate(
       reticlePoint: reticle,
       candidates: [farCandidate, nearCandidate],
-      currentlySnappedID: nil,
+      currentlySnappedTarget: nil,
       attachRadius: 16,
       detachHysteresis: 6
     )
 
-    XCTAssertEqual(result?.waypointID, "wp-near")
+    XCTAssertEqual(result?.target, .waypoint("wp-near"))
   }
 
   func testDoesNotTransferLockWhenOtherWaypointIsWithinHysteresisMargin() {
@@ -131,12 +132,12 @@ final class WaypointMagneticSnapTests: XCTestCase {
     let result = WaypointMagneticSnap.evaluate(
       reticlePoint: reticle,
       candidates: [currentCandidate, slightlyCloserCandidate],
-      currentlySnappedID: "wp-current",
+      currentlySnappedTarget: .waypoint("wp-current"),
       attachRadius: 16,
       detachHysteresis: 6
     )
 
-    XCTAssertEqual(result?.waypointID, "wp-current")
+    XCTAssertEqual(result?.target, .waypoint("wp-current"))
   }
 
   func testTransfersLockToCloserWaypointInsideAttachRadius() {
@@ -154,12 +155,12 @@ final class WaypointMagneticSnapTests: XCTestCase {
     let result = WaypointMagneticSnap.evaluate(
       reticlePoint: reticle,
       candidates: [currentCandidate, closerCandidate],
-      currentlySnappedID: "wp-current",
+      currentlySnappedTarget: .waypoint("wp-current"),
       attachRadius: 16,
       detachHysteresis: 6
     )
 
-    XCTAssertEqual(result?.waypointID, "wp-closer")
+    XCTAssertEqual(result?.target, .waypoint("wp-closer"))
   }
 
   func testSnapResultIsAlignedOnlyWhenTheReticleIsOnTheWaypoint() {
@@ -168,7 +169,7 @@ final class WaypointMagneticSnapTests: XCTestCase {
       WaypointMagneticSnap.evaluate(
         reticlePoint: reticle,
         candidates: [WaypointSnapCandidate(id: "wp", coordinate: coordinate, screenPoint: point)],
-        currentlySnappedID: nil,
+        currentlySnappedTarget: nil,
         attachRadius: 16,
         detachHysteresis: 6
       )
@@ -184,13 +185,13 @@ final class WaypointMagneticSnapTests: XCTestCase {
   // MARK: - Holding (zoom, programmatic move, session start): keep, never pull
 
   private func holding(
-    attachedID: String?,
+    attachedTarget: MagneticSnapTarget?,
     candidates: [WaypointSnapCandidate]
   ) -> WaypointSnapResult? {
     WaypointMagneticSnap.evaluateHolding(
       reticlePoint: reticle,
       candidates: candidates,
-      attachedID: attachedID,
+      attachedTarget: attachedTarget,
       isGloveMode: false
     )
   }
@@ -205,25 +206,130 @@ final class WaypointMagneticSnapTests: XCTestCase {
 
   func testHoldingKeepsTheAttachedWaypointWithinTheDetachRadius() {
     // 20 pt: beyond the 16 pt attach radius, inside 16 + 6 = 22 pt.
-    XCTAssertEqual(holding(attachedID: "held", candidates: [candidate("held", dx: 20)])?.waypointID, "held")
+    XCTAssertEqual(holding(attachedTarget: .waypoint("held"), candidates: [candidate("held", dx: 20)])?.target, .waypoint("held"))
     // 25 pt: released.
-    XCTAssertNil(holding(attachedID: "held", candidates: [candidate("held", dx: 25)]))
+    XCTAssertNil(holding(attachedTarget: .waypoint("held"), candidates: [candidate("held", dx: 25)]))
   }
 
   func testHoldingNeverAcquiresAWaypointFromADistance() {
     // 10 pt away, well inside the attach radius: a user pan would attach it, a zoom or a programmatic move must not.
-    XCTAssertNil(holding(attachedID: nil, candidates: [candidate("near", dx: 10)]))
+    XCTAssertNil(holding(attachedTarget: nil, candidates: [candidate("near", dx: 10)]))
     // Not even when another waypoint is attached but gone: no hand-over to the neighbor.
-    XCTAssertNil(holding(attachedID: "gone", candidates: [candidate("near", dx: 10)]))
+    XCTAssertNil(holding(attachedTarget: .waypoint("gone"), candidates: [candidate("near", dx: 10)]))
   }
 
   func testHoldingAttachesAWaypointTheCrosshairIsAlreadyExactlyOn() {
-    XCTAssertEqual(holding(attachedID: nil, candidates: [candidate("on-top", dx: 0.3)])?.waypointID, "on-top")
-    XCTAssertNil(holding(attachedID: nil, candidates: [candidate("almost", dx: 1.5)]))
+    XCTAssertEqual(holding(attachedTarget: nil, candidates: [candidate("on-top", dx: 0.3)])?.target, .waypoint("on-top"))
+    XCTAssertNil(holding(attachedTarget: nil, candidates: [candidate("almost", dx: 1.5)]))
   }
 
   func testHoldingPrefersTheAttachedWaypointOverACloserNeighbor() {
-    let result = holding(attachedID: "held", candidates: [candidate("held", dx: 12), candidate("closer", dx: 5)])
-    XCTAssertEqual(result?.waypointID, "held")
+    let result = holding(attachedTarget: .waypoint("held"), candidates: [candidate("held", dx: 12), candidate("closer", dx: 5)])
+    XCTAssertEqual(result?.target, .waypoint("held"))
+  }
+
+  func testRoutePointCandidateSnapsWithRoutePointTargetAndNilResolvedWaypointID() {
+    let routePointCoord = CLLocationCoordinate2D(latitude: 47.05, longitude: -3.05)
+    let candidate = WaypointSnapCandidate(
+      target: .routePoint("rp-1"),
+      coordinate: routePointCoord,
+      screenPoint: CGPoint(x: 208, y: 300)
+    )
+
+    let result = WaypointMagneticSnap.evaluate(
+      reticlePoint: reticle,
+      candidates: [candidate],
+      currentlySnappedTarget: nil,
+      attachRadius: 16,
+      detachHysteresis: 6
+    )
+
+    XCTAssertEqual(result?.target, .routePoint("rp-1"))
+    XCTAssertNil(result?.resolvedWaypointID)
+    XCTAssertEqual(result?.coordinate.latitude, routePointCoord.latitude)
+    XCTAssertEqual(result?.coordinate.longitude, routePointCoord.longitude)
+  }
+
+  func testHysteresisBetweenLockedRoutePointAndNeighboringWaypoint() {
+    let lockedRoutePoint = WaypointSnapCandidate(
+      target: .routePoint("rp-1"),
+      coordinate: CLLocationCoordinate2D(latitude: 47.01, longitude: -3.01),
+      screenPoint: CGPoint(x: 215, y: 300) // dist 15
+    )
+    let slightlyCloserWaypoint = WaypointSnapCandidate(
+      target: .waypoint("wp-1"),
+      coordinate: CLLocationCoordinate2D(latitude: 47.02, longitude: -3.02),
+      screenPoint: CGPoint(x: 211, y: 300) // dist 11: 11 + 6 = 17 >= 15 -> keeps route point lock
+    )
+
+    let kept = WaypointMagneticSnap.evaluate(
+      reticlePoint: reticle,
+      candidates: [slightlyCloserWaypoint, lockedRoutePoint],
+      currentlySnappedTarget: .routePoint("rp-1"),
+      attachRadius: 16,
+      detachHysteresis: 6
+    )
+    XCTAssertEqual(kept?.target, .routePoint("rp-1"))
+    XCTAssertNil(kept?.resolvedWaypointID)
+
+    let decisivelyCloserWaypoint = WaypointSnapCandidate(
+      target: .waypoint("wp-1"),
+      coordinate: CLLocationCoordinate2D(latitude: 47.02, longitude: -3.02),
+      screenPoint: CGPoint(x: 204, y: 300) // dist 4: 4 + 6 = 10 < 15 -> transfers lock to waypoint
+    )
+
+    let transferred = WaypointMagneticSnap.evaluate(
+      reticlePoint: reticle,
+      candidates: [decisivelyCloserWaypoint, lockedRoutePoint],
+      currentlySnappedTarget: .routePoint("rp-1"),
+      attachRadius: 16,
+      detachHysteresis: 6
+    )
+    XCTAssertEqual(transferred?.target, .waypoint("wp-1"))
+    XCTAssertEqual(transferred?.resolvedWaypointID, "wp-1")
+  }
+
+  func testVisibleWaypointWinsTieOverCoincidentRoutePoint() {
+    let sharedCoord = CLLocationCoordinate2D(latitude: 47.0, longitude: -3.0)
+    let visibleWP = WaypointVisualState(
+      id: "wp-shared",
+      name: "Buoy",
+      coordinate: sharedCoord,
+      colorHex: "#00AAFF"
+    )
+    let freeRoutePointAtSameSpot = RoutePoint(id: "rp-coincident", coordinate: sharedCoord)
+    let route = Route(
+      id: "route-1",
+      name: "Passage",
+      isVisible: true,
+      points: [freeRoutePointAtSameSpot, RoutePoint(id: "rp-2", coordinate: CLLocationCoordinate2D(latitude: 47.2, longitude: -3.2))]
+    )
+
+    let candidates = WaypointMagneticSnap.makeCandidates(
+      visibleWaypoints: [visibleWP],
+      goToWaypoint: nil,
+      routes: [route],
+      activeRouteID: nil,
+      draftWaypointID: nil,
+      southWest: CLLocationCoordinate2D(latitude: 46.5, longitude: -3.5),
+      northEast: CLLocationCoordinate2D(latitude: 47.5, longitude: -2.5),
+      project: { coord in
+        CGPoint(
+          x: reticle.x + (coord.longitude - sharedCoord.longitude) * 1000,
+          y: reticle.y + (coord.latitude - sharedCoord.latitude) * 1000
+        )
+      }
+    )
+
+    let result = WaypointMagneticSnap.evaluate(
+      reticlePoint: reticle,
+      candidates: candidates,
+      currentlySnappedTarget: nil,
+      attachRadius: 16,
+      detachHysteresis: 6
+    )
+
+    XCTAssertEqual(result?.target, .waypoint("wp-shared"))
+    XCTAssertEqual(result?.resolvedWaypointID, "wp-shared")
   }
 }

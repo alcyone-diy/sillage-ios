@@ -76,13 +76,26 @@ final class CalloutAimingController {
   }
 
   /// Returns `true` once finger displacement exceeds the 6pt sub-threshold tremor guard,
-  /// preventing Glove Mode waypoint locks (30–33pt) from detaching prematurely on stationary holds.
+  /// preventing Glove Mode target locks (30–33pt) from detaching prematurely on stationary holds.
   nonisolated static func hasExceededLongPressDragThreshold(
     from beganPoint: CGPoint,
     to currentPoint: CGPoint,
     threshold: CGFloat = longPressDragThreshold
   ) -> Bool {
     hypot(currentPoint.x - beganPoint.x, currentPoint.y - beganPoint.y) >= threshold
+  }
+
+  /// Suppresses opening a chart callout when a long-press touches the active draft waypoint being created
+  /// and no other snap target is strictly closer to the user's finger (for instance when the draft sits
+  /// directly on top of a free route point).
+  nonisolated static func shouldSuppressCalloutForDraft(
+    draftDistance: CGFloat?,
+    hit: WaypointSnapResult?
+  ) -> Bool {
+    guard let draftDistance else { return false }
+    guard let hit else { return true }
+    let hitDistance = hypot(hit.visualOffset.width, hit.visualOffset.height)
+    return draftDistance <= hitDistance
   }
 
   /// Begins a long-press session at `touchPoint` (testable state entry point).
@@ -173,7 +186,7 @@ final class CalloutAimingController {
       styleSynchronizer.updateAimingCoordinate(targetCoordinate, in: mapView.style)
       calloutVM.beginAiming(
         at: targetCoordinate,
-        waypointID: calloutVM.targetWaypointID,
+        snappedTarget: calloutVM.snappedTarget,
         needsCentering: true
       )
       performCalloutRestore {
@@ -192,7 +205,7 @@ final class CalloutAimingController {
       withTransaction(transaction) {
         calloutVM.beginAiming(
           at: targetCoordinate,
-          waypointID: calloutVM.targetWaypointID,
+          snappedTarget: calloutVM.snappedTarget,
           needsCentering: false
         )
       }
@@ -218,14 +231,17 @@ final class CalloutAimingController {
       resetContentInset: false,
       animated: false
     )
-    let targetWaypointID = calloutViewModel.targetWaypointID
-    let resolvedCoord = targetWaypointID != nil
+    let snappedTarget = calloutViewModel.snappedTarget
+    let resolvedCoord = snappedTarget != nil
       ? target
       : mapView.convert(targetScreenPoint, toCoordinateFrom: mapView)
     var transaction = Transaction()
     transaction.disablesAnimations = true
     withTransaction(transaction) {
-      calloutViewModel.interruptCentering(at: resolvedCoord, waypointID: targetWaypointID)
+      calloutViewModel.interruptCentering(
+        at: resolvedCoord,
+        snappedTarget: snappedTarget
+      )
     }
     styleSynchronizer.updateAimingCoordinate(nil, in: style)
   }
@@ -256,54 +272,35 @@ final class CalloutAimingController {
       let feedbackGenerator = UIImpactFeedbackGenerator(style: .medium)
       feedbackGenerator.impactOccurred()
 
-      // Respect Glove Mode touch target sizing (44pt standard, 66pt glove mode) for initial waypoint hit-testing
+      // Respect Glove Mode touch target sizing (44pt standard, 66pt glove mode) for initial target hit-testing
+      // across both visible waypoints and displayed route points.
       let hitSize = theme.minTouchTarget
       let halfHitSize = hitSize / 2.0
-      let touchRect = CGRect(
-        x: touchPoint.x - halfHitSize,
-        y: touchPoint.y - halfHitSize,
-        width: hitSize,
-        height: hitSize
+      let initialSnap = WaypointMagneticSnap.evaluate(
+        reticlePoint: touchPoint,
+        candidates: snapCandidatesProvider(mapView),
+        currentlySnappedTarget: nil,
+        attachRadius: halfHitSize,
+        detachHysteresis: 0
       )
-      let features = mapView.visibleFeatures(
-        in: touchRect,
-        styleLayerIdentifiers: [
-          MapLayerIdentifier.goToWaypoint.rawValue,
-          MapLayerIdentifier.visibleWaypoints.rawValue
-        ]
-      )
-
-      let draftID = draftWaypointID
-      var containsDraftFeature = false
-      var closestWaypoint: (feature: MLNPointFeature, id: String, distance: CGFloat)? = nil
-
-      for case let feature as MLNPointFeature in features {
-        guard let id = feature.attributes[MapFeatureKey.id.rawValue] as? String else { continue }
-        if id == draftID {
-          containsDraftFeature = true
-          continue
-        }
-        let pt = mapView.convert(feature.coordinate, toPointTo: mapView)
-        let dist = hypot(pt.x - touchPoint.x, pt.y - touchPoint.y)
-        if let existing = closestWaypoint {
-          if dist < existing.distance {
-            closestWaypoint = (feature, id, dist)
-          }
-        } else {
-          closestWaypoint = (feature, id, dist)
-        }
+      let draftDistance = draftWaypointID.flatMap {
+        draftWaypointDistance(draftID: $0, at: touchPoint, hitSize: hitSize, in: mapView)
       }
 
-      if let hit = closestWaypoint {
-        styleSynchronizer.updateAimingCoordinate(hit.feature.coordinate, in: mapView.style)
-        calloutVM.startAimingPreview(at: hit.feature.coordinate, waypointID: hit.id)
-      } else if containsDraftFeature {
-        // Interacting exclusively with the draft waypoint currently being created: ignore map callout presentation
+      if Self.shouldSuppressCalloutForDraft(draftDistance: draftDistance, hit: initialSnap) {
+        // Interacting with the draft waypoint currently being created (including one placed on top of a route point):
+        // ignore map callout presentation.
         break
+      } else if let hit = initialSnap {
+        styleSynchronizer.updateAimingCoordinate(hit.coordinate, in: mapView.style)
+        calloutVM.startAimingPreview(
+          at: hit.coordinate,
+          snappedTarget: hit.target
+        )
       } else {
         let targetCoordinate = mapView.convert(touchPoint, toCoordinateFrom: mapView)
         styleSynchronizer.updateAimingCoordinate(targetCoordinate, in: mapView.style)
-        calloutVM.startAimingPreview(at: targetCoordinate, waypointID: nil)
+        calloutVM.startAimingPreview(at: targetCoordinate, snappedTarget: nil)
       }
 
     case .changed:
@@ -315,55 +312,58 @@ final class CalloutAimingController {
       let currentTouchPoint = sender.location(in: mapView)
       guard acceptLongPressDragSample(at: currentTouchPoint) else { break }
 
-      let previousWaypointID = calloutVM.targetWaypointID
+      let previousSnap = calloutVM.snappedTarget
       let snap = evaluateSnap(
         at: currentTouchPoint,
         in: mapView,
         theme: theme,
-        currentlySnappedID: previousWaypointID,
+        currentlySnappedTarget: previousSnap,
         snapCandidatesProvider: snapCandidatesProvider
       )
 
       let updatedCoordinate: CLLocationCoordinate2D
-      let updatedWaypointID: String?
+      let updatedSnappedTarget: MagneticSnapTarget?
       if let snap {
         updatedCoordinate = snap.coordinate
-        updatedWaypointID = snap.waypointID
-        if snap.waypointID != previousWaypointID {
+        updatedSnappedTarget = snap.target
+        if snap.target != previousSnap {
           snapFeedbackGenerator.selectionChanged()
         }
       } else {
         updatedCoordinate = mapView.convert(currentTouchPoint, toCoordinateFrom: mapView)
-        updatedWaypointID = nil
+        updatedSnappedTarget = nil
       }
 
       styleSynchronizer.updateAimingCoordinate(updatedCoordinate, in: mapView.style)
-      calloutVM.updateAimingPreview(at: updatedCoordinate, waypointID: updatedWaypointID)
+      calloutVM.updateAimingPreview(
+        at: updatedCoordinate,
+        snappedTarget: updatedSnappedTarget
+      )
 
     case .ended:
       isLongPressActive = false
       longPressBeganPoint = nil
       if let currentAimingCoordinate = calloutVM.aimingCoordinate {
         let resolvedCoordinate: CLLocationCoordinate2D
-        let resolvedWaypointID: String?
+        let resolvedSnappedTarget: MagneticSnapTarget?
 
         // Preserve initial Glove Mode touch-target lock if the user released without dragging,
         // since minTouchTarget/2 (33pt) intentionally exceeds the magnetic detach radius (30pt).
-        if !hasDraggedDuringLongPress, let lockedID = calloutVM.targetWaypointID {
+        if !hasDraggedDuringLongPress, let lockedTarget = calloutVM.snappedTarget {
           resolvedCoordinate = currentAimingCoordinate
-          resolvedWaypointID = lockedID
+          resolvedSnappedTarget = lockedTarget
         } else if let snap = evaluateSnap(
           at: touchPoint,
           in: mapView,
           theme: theme,
-          currentlySnappedID: calloutVM.targetWaypointID,
+          currentlySnappedTarget: calloutVM.snappedTarget,
           snapCandidatesProvider: snapCandidatesProvider
         ) {
           resolvedCoordinate = snap.coordinate
-          resolvedWaypointID = snap.waypointID
+          resolvedSnappedTarget = snap.target
         } else {
           resolvedCoordinate = mapView.convert(touchPoint, toCoordinateFrom: mapView)
-          resolvedWaypointID = nil
+          resolvedSnappedTarget = nil
         }
 
         styleSynchronizer.updateAimingCoordinate(resolvedCoordinate, in: mapView.style)
@@ -381,7 +381,7 @@ final class CalloutAimingController {
         if !isNearCenter {
           calloutVM.beginAiming(
             at: resolvedCoordinate,
-            waypointID: resolvedWaypointID,
+            snappedTarget: resolvedSnappedTarget,
             needsCentering: true
           )
           cameraController.centerCoordinate(
@@ -397,7 +397,7 @@ final class CalloutAimingController {
           withTransaction(transaction) {
             calloutVM.beginAiming(
               at: resolvedCoordinate,
-              waypointID: resolvedWaypointID,
+              snappedTarget: resolvedSnappedTarget,
               needsCentering: false
             )
           }
@@ -426,7 +426,7 @@ final class CalloutAimingController {
     capture.regionWillChange(
       reason: reason,
       isZoom: isZoom,
-      attachedWaypointID: chartViewModel.calloutViewModel.targetWaypointID
+      attachedTarget: chartViewModel.calloutViewModel.snappedTarget
     )
 
     if !reason.contains(.programmatic) {
@@ -441,7 +441,7 @@ final class CalloutAimingController {
           at: reticlePoint,
           in: mapView,
           theme: theme,
-          currentlySnappedID: calloutVM.targetWaypointID,
+          currentlySnappedTarget: calloutVM.snappedTarget,
           snapCandidatesProvider: snapCandidatesProvider
         )
         let resolvedCoord = snap?.coordinate ?? mapView.convert(reticlePoint, toCoordinateFrom: mapView)
@@ -450,7 +450,7 @@ final class CalloutAimingController {
         withTransaction(transaction) {
           calloutVM.interruptCentering(
             at: resolvedCoord,
-            waypointID: snap?.waypointID,
+            snappedTarget: snap?.target,
             visualOffset: snap?.visualOffset ?? .zero
           )
         }
@@ -475,7 +475,7 @@ final class CalloutAimingController {
     }
 
     if isMagneticRecentering,
-       calloutVM.targetWaypointID != nil,
+       calloutVM.snappedTarget != nil,
        let lockedCoord = calloutVM.targetCoordinate {
       let lockedPoint = mapView.convert(lockedCoord, toPointTo: mapView)
       let shrinkingOffset = CGSize(
@@ -485,12 +485,12 @@ final class CalloutAimingController {
       calloutVM.updateReticleVisualOffset(shrinkingOffset)
     } else if isZoomMoveActive {
       let now = CACurrentMediaTime()
-      if let lockedID = calloutVM.targetWaypointID, let lockedCoord = calloutVM.targetCoordinate {
-        let wpPoint = mapView.convert(lockedCoord, toPointTo: mapView)
+      if let lockedTarget = calloutVM.snappedTarget, let lockedCoord = calloutVM.targetCoordinate {
+        let targetPoint = mapView.convert(lockedCoord, toPointTo: mapView)
         if let retained = WaypointMagneticSnap.evaluateRetention(
           reticlePoint: reticlePoint,
-          waypointScreenPoint: wpPoint,
-          waypointID: lockedID,
+          targetScreenPoint: targetPoint,
+          target: lockedTarget,
           coordinate: lockedCoord,
           detachRadius: magneticDetachRadius(for: theme)
         ) {
@@ -498,31 +498,31 @@ final class CalloutAimingController {
         } else {
           lastTargetUpdateTime = now
           let targetCoord = mapView.convert(reticlePoint, toCoordinateFrom: mapView)
-          calloutVM.updateTarget(coordinate: targetCoord, waypointID: nil, visualOffset: .zero)
+          calloutVM.updateTarget(coordinate: targetCoord, snappedTarget: nil, visualOffset: .zero)
         }
       } else if now - lastTargetUpdateTime >= Self.emptyWaterTargetThrottleInterval {
         lastTargetUpdateTime = now
         let targetCoord = mapView.convert(reticlePoint, toCoordinateFrom: mapView)
-        calloutVM.updateTarget(coordinate: targetCoord, waypointID: nil, visualOffset: .zero)
+        calloutVM.updateTarget(coordinate: targetCoord, snappedTarget: nil, visualOffset: .zero)
       }
     } else {
-      let previousWaypointID = calloutVM.targetWaypointID
+      let previousSnap = calloutVM.snappedTarget
       let snap = evaluateSnap(
         at: reticlePoint,
         in: mapView,
         theme: theme,
-        currentlySnappedID: previousWaypointID,
+        currentlySnappedTarget: previousSnap,
         snapCandidatesProvider: snapCandidatesProvider
       )
 
       let now = CACurrentMediaTime()
       if let snap {
-        if snap.waypointID != previousWaypointID {
+        if snap.target != previousSnap {
           snapFeedbackGenerator.selectionChanged()
           lastTargetUpdateTime = now
           calloutVM.updateTarget(
             coordinate: snap.coordinate,
-            waypointID: snap.waypointID,
+            snappedTarget: snap.target,
             visualOffset: snap.visualOffset
           )
         } else {
@@ -530,8 +530,8 @@ final class CalloutAimingController {
         }
 
         // Stop pan deceleration inertia once the finger is off screen so the reticle catches
-        // a waypoint instead of coasting past it, while never blocking an active finger drag
-        // or a short flick meant to leave the waypoint already targeted when the pan began.
+        // a target instead of coasting past it, while never blocking an active finger drag
+        // or a short flick meant to leave the target already targeted when the pan began.
         if capture.shouldCaptureInertia(on: snap, in: mapView, excludingGestureRecognizer: excludedGestureRecognizer) {
           capture.performRecenter {
             cameraController.centerCoordinate(
@@ -543,15 +543,15 @@ final class CalloutAimingController {
             )
           }
         }
-      } else if previousWaypointID != nil {
-        capture.forgetPanStartWaypoint()
+      } else if previousSnap != nil {
+        capture.forgetPanStartTarget()
         lastTargetUpdateTime = now
         let targetCoord = mapView.convert(reticlePoint, toCoordinateFrom: mapView)
-        calloutVM.updateTarget(coordinate: targetCoord, waypointID: nil, visualOffset: .zero)
+        calloutVM.updateTarget(coordinate: targetCoord, snappedTarget: nil, visualOffset: .zero)
       } else if now - lastTargetUpdateTime >= Self.emptyWaterTargetThrottleInterval {
         lastTargetUpdateTime = now
         let targetCoord = mapView.convert(reticlePoint, toCoordinateFrom: mapView)
-        calloutVM.updateTarget(coordinate: targetCoord, waypointID: nil, visualOffset: .zero)
+        calloutVM.updateTarget(coordinate: targetCoord, snappedTarget: nil, visualOffset: .zero)
       }
     }
   }
@@ -578,38 +578,41 @@ final class CalloutAimingController {
 
     if calloutVM.isCentering {
       let resolvedCoord: CLLocationCoordinate2D
-      let resolvedWaypointID: String?
-      if let lockedID = calloutVM.targetWaypointID, let lockedCoord = calloutVM.targetCoordinate {
+      let resolvedSnappedTarget: MagneticSnapTarget?
+      if let lockedTarget = calloutVM.snappedTarget, let lockedCoord = calloutVM.targetCoordinate {
         resolvedCoord = lockedCoord
-        resolvedWaypointID = lockedID
+        resolvedSnappedTarget = lockedTarget
       } else if let snap = evaluateSnap(
         at: reticlePoint,
         in: mapView,
         theme: theme,
-        currentlySnappedID: calloutVM.targetWaypointID,
+        currentlySnappedTarget: calloutVM.snappedTarget,
         snapCandidatesProvider: snapCandidatesProvider
       ) {
         resolvedCoord = snap.coordinate
-        resolvedWaypointID = snap.waypointID
+        resolvedSnappedTarget = snap.target
       } else {
         resolvedCoord = mapView.convert(reticlePoint, toCoordinateFrom: mapView)
-        resolvedWaypointID = nil
+        resolvedSnappedTarget = nil
       }
 
       var transaction = Transaction()
       transaction.disablesAnimations = true
       withTransaction(transaction) {
-        calloutVM.completeCentering(at: resolvedCoord, waypointID: resolvedWaypointID)
+        calloutVM.completeCentering(
+          at: resolvedCoord,
+          snappedTarget: resolvedSnappedTarget
+        )
       }
     } else {
       let snap: WaypointSnapResult?
       if wasZoomMove {
-        if let lockedID = calloutVM.targetWaypointID, let lockedCoord = calloutVM.targetCoordinate {
-          let wpPoint = mapView.convert(lockedCoord, toPointTo: mapView)
+        if let lockedTarget = calloutVM.snappedTarget, let lockedCoord = calloutVM.targetCoordinate {
+          let targetPoint = mapView.convert(lockedCoord, toPointTo: mapView)
           snap = WaypointMagneticSnap.evaluateRetention(
             reticlePoint: reticlePoint,
-            waypointScreenPoint: wpPoint,
-            waypointID: lockedID,
+            targetScreenPoint: targetPoint,
+            target: lockedTarget,
             coordinate: lockedCoord,
             detachRadius: magneticDetachRadius(for: theme)
           )
@@ -621,7 +624,7 @@ final class CalloutAimingController {
           at: reticlePoint,
           in: mapView,
           theme: theme,
-          currentlySnappedID: calloutVM.targetWaypointID,
+          currentlySnappedTarget: calloutVM.snappedTarget,
           snapCandidatesProvider: snapCandidatesProvider
         )
       }
@@ -630,7 +633,7 @@ final class CalloutAimingController {
         if capture.shouldRecenterAtRest(on: snap) {
           calloutVM.updateTarget(
             coordinate: snap.coordinate,
-            waypointID: snap.waypointID,
+            snappedTarget: snap.target,
             visualOffset: snap.visualOffset
           )
           cameraController.centerCoordinate(
@@ -643,19 +646,47 @@ final class CalloutAimingController {
         } else {
           calloutVM.updateTarget(
             coordinate: snap.coordinate,
-            waypointID: snap.waypointID,
+            snappedTarget: snap.target,
             visualOffset: .zero
           )
         }
       } else {
         capture.reset()
         let aimingCoord = mapView.convert(reticlePoint, toCoordinateFrom: mapView)
-        calloutVM.updateTarget(coordinate: aimingCoord, waypointID: nil, visualOffset: .zero)
+        calloutVM.updateTarget(coordinate: aimingCoord, snappedTarget: nil, visualOffset: .zero)
       }
     }
   }
 
   // MARK: - Private Helpers
+
+  private func draftWaypointDistance(
+    draftID: String,
+    at touchPoint: CGPoint,
+    hitSize: CGFloat,
+    in mapView: MLNMapView
+  ) -> CGFloat? {
+    let halfHitSize = hitSize / 2.0
+    let touchRect = CGRect(
+      x: touchPoint.x - halfHitSize,
+      y: touchPoint.y - halfHitSize,
+      width: hitSize,
+      height: hitSize
+    )
+    let features = mapView.visibleFeatures(
+      in: touchRect,
+      styleLayerIdentifiers: [
+        MapLayerIdentifier.goToWaypoint.rawValue,
+        MapLayerIdentifier.visibleWaypoints.rawValue
+      ]
+    )
+    for case let feature as MLNPointFeature in features {
+      guard feature.attributes[MapFeatureKey.id.rawValue] as? String == draftID else { continue }
+      let pt = mapView.convert(feature.coordinate, toPointTo: mapView)
+      return hypot(pt.x - touchPoint.x, pt.y - touchPoint.y)
+    }
+    return nil
+  }
 
   private func magneticDetachRadius(for theme: MarineTheme) -> CGFloat {
     WaypointMagneticSnap.detachRadius(isGloveMode: theme.isGloveMode)
@@ -665,13 +696,13 @@ final class CalloutAimingController {
     at point: CGPoint,
     in mapView: MLNMapView,
     theme: MarineTheme,
-    currentlySnappedID: String?,
+    currentlySnappedTarget: MagneticSnapTarget?,
     snapCandidatesProvider: (MLNMapView) -> [WaypointSnapCandidate]
   ) -> WaypointSnapResult? {
     WaypointMagneticSnap.evaluate(
       reticlePoint: point,
       candidates: snapCandidatesProvider(mapView),
-      currentlySnappedID: currentlySnappedID,
+      currentlySnappedTarget: currentlySnappedTarget,
       isGloveMode: theme.isGloveMode
     )
   }
