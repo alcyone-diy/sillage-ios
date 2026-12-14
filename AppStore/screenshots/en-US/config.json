@@ -1,0 +1,109 @@
+{
+  "locale": "en-US",
+  "appleLanguage": "en",
+  "appleLocale": "en_US",
+  "regionName": "San Francisco Bay",
+  "chart": {
+    "type": "geoGarage",
+    "layerId": "noaa"
+  },
+  "vessel": {
+    "legOrigin": { "lat": 37.8240, "lon": -122.4350 },
+    "coordinate": { "lat": 37.8310, "lon": -122.4480 },
+    "sogKnots": 6.8,
+    "cogDeg": 286.0,
+    "horizontalAccuracyMeters": 3.0
+  },
+  "waypoints": [
+    {
+      "id": "golden-gate",
+      "name": "Golden Gate Channel",
+      "description": "Main span approach — watch strong ebb currents",
+      "colorHex": "#FF9500",
+      "lat": 37.8200,
+      "lon": -122.4785
+    },
+    {
+      "id": "alcatraz-west",
+      "name": "Alcatraz West Shoal",
+      "description": "West tip bell buoy — Central Bay",
+      "colorHex": "#007AFF",
+      "lat": 37.8280,
+      "lon": -122.4285
+    },
+    {
+      "id": "ayala-cove",
+      "name": "Ayala Cove Anchorage",
+      "description": "Angel Island — sheltered cove, mud & sand bottom",
+      "colorHex": "#34C759",
+      "lat": 37.8680,
+      "lon": -122.4364
+    },
+    {
+      "id": "blossom-rock",
+      "name": "Blossom Rock Buoy",
+      "description": "Preferred channel mark east of Alcatraz",
+      "colorHex": "#AF52DE",
+      "lat": 37.8185,
+      "lon": -122.4035
+    }
+  ],
+  "track": {
+    "id": "us-sfbay",
+    "name": "Marina Green → Central Bay",
+    "description": "Afternoon westerly reach past Alcatraz toward the Golden Gate.",
+    "startLocation": "San Francisco Marina",
+    "endLocation": "Central Bay",
+    "colorHex": "#00E5FF",
+    "start": { "lat": 37.8120, "lon": -122.4320 },
+    "end": { "lat": 37.8310, "lon": -122.4480 },
+    "durationMinutes": 35
+  },
+  "shots": {
+    "01-navigation": {
+      "type": "navigation",
+      "targetWaypointId": "golden-gate",
+      "camera": { "lat": 37.8290, "lon": -122.4520, "zoom": 12.4 }
+    },
+    "02-anchor": {
+      "type": "anchor",
+      "anchor": { "lat": 37.8680, "lon": -122.4364 },
+      "radiusMeters": 35,
+      "swingRadiusMeters": 22,
+      "camera": { "lat": 37.8673, "lon": -122.4364, "zoom": 16.5 }
+    },
+    "03-route-builder": {
+      "type": "routeBuilder",
+      "points": [
+        { "lat": 37.8365, "lon": -122.4410 },
+        { "lat": 37.8295, "lon": -122.4540 }
+      ],
+      "aimAt": { "lat": 37.8200, "lon": -122.4785 },
+      "camera": { "lat": 37.8200, "lon": -122.4785, "zoom": 11.5 }
+    },
+    "04-barometer": {
+      "type": "barometer",
+      "preset": "storm",
+      "camera": { "lat": 37.8290, "lon": -122.4520, "zoom": 12.4 }
+    },
+    "05-measure": {
+      "type": "measure",
+      "pinA": { "lat": 37.8280, "lon": -122.4285 },
+      "pinB": { "lat": 37.8200, "lon": -122.4785 },
+      "camera": { "lat": 37.8119, "lon": -122.4535, "zoom": 11.95 }
+    },
+    "06-offline": {
+      "type": "offline",
+      "bounds": {
+        "southWest": { "lat": 37.7200, "lon": -122.6000 },
+        "northEast": { "lat": 37.9400, "lon": -122.3000 }
+      },
+      "camera": { "lat": 37.7754, "lon": -122.4500, "zoom": 9.41 }
+    },
+    "07-point-info": {
+      "type": "pointInfo",
+      "target": { "lat": 37.8200, "lon": -122.4785 },
+      "camera": { "lat": 37.8200, "lon": -122.4785, "zoom": 12.6 }
+    }
+  }
+}

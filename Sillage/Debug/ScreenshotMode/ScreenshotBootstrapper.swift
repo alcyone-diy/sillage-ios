@@ -13,11 +13,132 @@ import Foundation
 import CoreLocation
 import GRDB
 import OSLog
+import os
 
 /// Prepares an isolated SQLite database for synthetic 7-day barometric pressure history (`--simulate-baro`)
 /// and optionally seeds demo tracks and waypoints (`--simulate-tracks`), without modifying `UserDefaults`.
 @MainActor
 enum ScreenshotBootstrapper {
+
+  /// Creates an isolated SQLite `DatabaseManager` in the temporary directory for config-driven
+  /// screenshot automation so the user's real simulator waypoints, tracks, and routes stay untouched.
+  static func makeIsolatedMainDatabase() async throws -> DatabaseManager {
+    let fm = FileManager.default
+    let screenshotDir = fm.temporaryDirectory.appendingPathComponent("ScreenshotMainDatabase", isDirectory: true)
+    if fm.fileExists(atPath: screenshotDir.path) {
+      try? fm.removeItem(at: screenshotDir)
+    }
+    try fm.createDirectory(at: screenshotDir, withIntermediateDirectories: true)
+
+    let dbURL = screenshotDir.appendingPathComponent("sillage_screenshot_main.sqlite")
+    let dbManager = try await Task.detached {
+      try DatabaseManager(url: dbURL)
+    }.value
+
+    Logger.system.info("📸 Isolated screenshot main database ready at \(dbURL.path, privacy: .public)")
+    return dbManager
+  }
+
+  /// Creates an ephemeral `UserDefaults` suite pre-configured for a config-driven screenshot shot
+  /// (disclaimer accepted, standard non-Glove Mode, exact camera and chart source).
+  static func makeEphemeralUserDefaults() -> UserDefaults {
+    let suiteName = "com.alcyone.sillage.screenshot.prefs"
+    let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+    defaults.removePersistentDomain(forName: suiteName)
+    defaults.set(true, forKey: "hasAcceptedDisclaimer")
+    return defaults
+  }
+
+  /// Pre-populates `preferencesService` from `request` before `ChartCatalogService` and `ChartViewModel`
+  /// initialize, ensuring the very first rendered frame uses the exact chart source, camera, and HUD layout.
+  static func applyPreferences(
+    for request: ScreenshotShotRequest,
+    to preferencesService: PreferencesService,
+    configuration: AppConfiguration
+  ) {
+    let config = request.config
+    let shot = request.shot
+
+    preferencesService.gloveModeEnabled = false
+    preferencesService.hudEditOpenCount = 2
+    preferencesService.activeTelemetryMetrics = PreferencesService.defaultTelemetryMetrics
+    preferencesService.lastMapTrackingMode = .free
+    preferencesService.saveCameraState(
+      coordinate: shot.camera.clCoordinate,
+      zoom: shot.camera.zoom,
+      direction: 0.0
+    )
+
+    switch config.chart.type {
+    case .openSeaMap:
+      preferencesService.savedChartSource = "openSeaMap"
+      preferencesService.savedGeoGarageLayerID = nil
+      preferencesService.isOpenSeaMapOverlayEnabled = true
+    case .geoGarage:
+      if configuration.isGeoGarageConfigured, let layerID = config.chart.layerId, !layerID.isEmpty {
+        preferencesService.savedChartSource = "remoteGeoGarage"
+        preferencesService.savedGeoGarageLayerID = layerID
+        preferencesService.isOpenSeaMapOverlayEnabled = false
+      } else {
+        Logger.chart.warning("📸 GeoGarage chart requested in screenshot config, but GeoGarage is not configured; falling back to OpenSeaMap.")
+        preferencesService.savedChartSource = "openSeaMap"
+        preferencesService.savedGeoGarageLayerID = nil
+        preferencesService.isOpenSeaMapOverlayEnabled = true
+      }
+    case .localMBTiles:
+      if let fileName = config.chart.fileName, !fileName.isEmpty {
+        preferencesService.savedChartSource = fileName
+        preferencesService.savedGeoGarageLayerID = nil
+        preferencesService.isOpenSeaMapOverlayEnabled = false
+      } else {
+        preferencesService.savedChartSource = "openSeaMap"
+        preferencesService.savedGeoGarageLayerID = nil
+        preferencesService.isOpenSeaMapOverlayEnabled = true
+      }
+    }
+
+    preferencesService.displayedTrackSessionID = (shot.type == .navigation) ? config.track.id : nil
+    preferencesService.isBaroAlarmEnabled = (shot.type == .barometer)
+    if let radius = shot.radiusMeters {
+      preferencesService.savedAnchorRadius = Measurement(value: radius, unit: .meters)
+    }
+  }
+
+  /// Creates an in-memory `AnchorStateStoreProtocol` for config-driven screenshots.
+  /// Pre-populates an armed `AnchorWatch` with its full swing arc for `.anchor` shots,
+  /// and an inactive session for all other shots so anchor state never leaks between captures.
+  static func makeIsolatedAnchorStateStore(
+    for scenario: ScreenshotScenario,
+    referenceDate: Date = Date.now
+  ) -> any AnchorStateStoreProtocol {
+    guard let request = scenario.shotRequest,
+          request.shot.type == .anchor,
+          let anchorCoord = request.shot.anchor?.clCoordinate else {
+      return ScreenshotAnchorStateStore(initialData: AnchorSessionData())
+    }
+
+    let radius = Measurement<UnitLength>(value: request.shot.radiusMeters ?? 35.0, unit: .meters)
+    let swingPoints = scenario.swingCoordinates.enumerated().map { index, coord in
+      let secondsAgo = Double(max(0, scenario.swingCoordinates.count - 1 - index)) * 180.0
+      return AnchorSwingPoint(
+        coordinate: coord,
+        timestamp: referenceDate.addingTimeInterval(-secondsAgo)
+      )
+    }
+    let watch = AnchorWatch(
+      coordinate: anchorCoord,
+      radius: radius,
+      initialAccuracy: scenario.horizontalAccuracy,
+      createdAt: referenceDate.addingTimeInterval(-3600.0),
+      swingHistory: swingPoints
+    )
+    let session = AnchorSessionData(
+      activeWatch: watch,
+      status: .armed,
+      triggerReason: nil
+    )
+    return ScreenshotAnchorStateStore(initialData: session)
+  }
 
   /// Creates an isolated SQLite `DatabaseManager` in the temporary directory
   /// pre-seeded with the 7-day barometric pressure curve for `scenario`.
@@ -68,6 +189,42 @@ enum ScreenshotBootstrapper {
     referenceDate: Date = Date.now
   ) async throws {
     let waypointRecords = scenario.waypoints.map { WaypointRecord(domainModel: $0) }
+
+    if let trackConfig = scenario.trackConfig {
+      let configuredTrack = makeConfiguredWakeTrack(trackConfig: trackConfig, referenceDate: referenceDate)
+      let sessionRecord = TrackSessionRecord(domainModel: configuredTrack.session)
+      let pointRecords = configuredTrack.points.map {
+        TrackPointRecord(domainModel: $0, sessionID: configuredTrack.session.id)
+      }
+      let navigationRecord: ActiveNavigationRecord? = {
+        guard let request = scenario.shotRequest,
+              request.shot.type == .navigation,
+              let targetWaypointID = request.shot.targetWaypointId else {
+          return nil
+        }
+        return ActiveNavigationRecord(
+          waypoint_id: targetWaypointID,
+          originCoordinate: scenario.legOriginCoordinate,
+          activatedAt: referenceDate.addingTimeInterval(-300.0)
+        )
+      }()
+
+      try await dbManager.write { db in
+        for record in waypointRecords {
+          try record.save(db)
+        }
+        if let navigationRecord {
+          // Inserted after waypoints to satisfy the `active_navigation.waypoint_id` foreign key.
+          try navigationRecord.save(db)
+        }
+        _ = try TrackSessionRecord.deleteOne(db, key: configuredTrack.session.id)
+        try sessionRecord.save(db)
+        for pointRecord in pointRecords {
+          try pointRecord.insert(db)
+        }
+      }
+      return
+    }
 
     let activeTrack = makeActiveWakeTrack(scenario: scenario, referenceDate: referenceDate)
     let activeSessionRecord = TrackSessionRecord(domainModel: activeTrack.session)
@@ -269,6 +426,111 @@ enum ScreenshotBootstrapper {
     )
 
     return (session, points)
+  }
+
+  /// Builds a smooth 35-point wake track from a locale `ScreenshotTrackConfig`.
+  private static func makeConfiguredWakeTrack(
+    trackConfig: ScreenshotTrackConfig,
+    referenceDate: Date
+  ) -> (session: TrackSession, points: [TrackPoint]) {
+    let pointCount = 35
+    let durationSeconds: TimeInterval = max(60.0, trackConfig.durationMinutes * 60.0)
+    let startTime = referenceDate.addingTimeInterval(-durationSeconds)
+
+    let startLat = trackConfig.start.lat
+    let startLon = trackConfig.start.lon
+    let endLat = trackConfig.end.lat
+    let endLon = trackConfig.end.lon
+    let dLat = endLat - startLat
+    let dLon = endLon - startLon
+    let curveScale = min(0.0022, hypot(dLat, dLon) * 0.06)
+
+    var points: [TrackPoint] = []
+    points.reserveCapacity(pointCount)
+
+    var minLat = 90.0, maxLat = -90.0
+    var minLon = 180.0, maxLon = -180.0
+    var totalDistance = Measurement<UnitLength>(value: 0.0, unit: .meters)
+    var previousCoordinate: CLLocationCoordinate2D?
+
+    for index in 0..<pointCount {
+      let t = Double(index) / Double(pointCount - 1)
+      let timestamp = startTime.addingTimeInterval(t * durationSeconds)
+
+      let curveAngle = Measurement(value: t * 180.0, unit: UnitAngle.degrees).converted(to: .radians).value
+      let latOffset = curveScale * sin(curveAngle)
+      let lat = startLat + dLat * t + latOffset
+      let lon = startLon + dLon * t
+
+      minLat = min(minLat, lat)
+      maxLat = max(maxLat, lat)
+      minLon = min(minLon, lon)
+      maxLon = max(maxLon, lon)
+
+      let currentCoordinate = CLLocationCoordinate2D(latitude: lat, longitude: lon)
+      if let prev = previousCoordinate, let legDistance = prev.geodesicDistance(to: currentCoordinate) {
+        totalDistance = totalDistance + legDistance
+      }
+      previousCoordinate = currentCoordinate
+
+      let sogKnots = 5.8 + 0.8 * sin(curveAngle)
+      let heading = CLLocationCoordinate2D(latitude: startLat, longitude: startLon)
+        .greatCircleBearing(to: CLLocationCoordinate2D(latitude: endLat, longitude: endLon))
+        ?? Measurement(value: 250.0, unit: .degrees)
+
+      points.append(
+        TrackPoint(
+          timestamp: timestamp,
+          segmentIndex: 0,
+          coordinate: currentCoordinate,
+          horizontalAccuracy: Measurement(value: 3.2, unit: .meters),
+          speedOverGround: Measurement(value: sogKnots, unit: .knots),
+          courseOverGround: heading
+        )
+      )
+    }
+
+    let bounds = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: minLat, longitude: minLon),
+      northEast: CLLocationCoordinate2D(latitude: maxLat, longitude: maxLon)
+    )
+
+    let session = TrackSession(
+      id: trackConfig.id,
+      startTime: startTime,
+      endTime: referenceDate,
+      name: trackConfig.name,
+      description: trackConfig.description,
+      startLocation: trackConfig.startLocation,
+      endLocation: trackConfig.endLocation,
+      totalDuration: .seconds(durationSeconds),
+      totalDistanceOverGround: totalDistance,
+      boundingBox: bounds,
+      maxSpeedOverGround: Measurement(value: 7.2, unit: .knots),
+      segmentCount: 1,
+      totalPointCount: points.count,
+      colorHex: trackConfig.colorHex
+    )
+
+    return (session, points)
+  }
+}
+
+/// Strictly in-memory `AnchorStateStoreProtocol` used during config-driven screenshot automation
+/// so anchor sessions never read or overwrite the user's real simulator anchor state.
+private nonisolated final class ScreenshotAnchorStateStore: AnchorStateStoreProtocol, Sendable {
+  private let lock: OSAllocatedUnfairLock<AnchorSessionData>
+
+  init(initialData: AnchorSessionData) {
+    self.lock = OSAllocatedUnfairLock(initialState: initialData)
+  }
+
+  func loadSession() -> AnchorSessionData {
+    lock.withLock { $0 }
+  }
+
+  func saveSession(_ session: AnchorSessionData) {
+    lock.withLock { $0 = session }
   }
 }
 #endif

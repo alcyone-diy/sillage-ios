@@ -21,6 +21,10 @@ final class MapCalloutViewModel {
   
   var isCalloutVisible: Bool = false
   var isPointInfoPresented: Bool = false
+  #if DEBUG
+  /// Optional sheet detent override used by `ScreenshotShotDriver` so `07-point-info` opens fully expanded.
+  var debugPreferredPointInfoDetent: PresentationDetent? = nil
+  #endif
   var activeError: Error? = nil
   var pendingGoToWaypointID: String? = nil
   var targetCoordinate: CLLocationCoordinate2D? = nil

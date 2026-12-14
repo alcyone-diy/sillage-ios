@@ -186,9 +186,19 @@ final class AppEnvironment {
           try databaseFactory()
         }.value
       } else {
+        #if DEBUG
+        if activeScreenshotScenario?.shotRequest != nil {
+          databaseManager = try await ScreenshotBootstrapper.makeIsolatedMainDatabase()
+        } else {
+          databaseManager = try await Task.detached {
+            try DatabaseManager()
+          }.value
+        }
+        #else
         databaseManager = try await Task.detached {
           try DatabaseManager()
         }.value
+        #endif
       }
 
       #if DEBUG
@@ -225,17 +235,33 @@ final class AppEnvironment {
       : nil
 
     let messageService = MessageService()
+
+    #if DEBUG
+    let effectiveUserDefaults: UserDefaults = activeScreenshotScenario?.shotRequest != nil
+      ? ScreenshotBootstrapper.makeEphemeralUserDefaults()
+      : self.userDefaults
+    #else
+    let effectiveUserDefaults = self.userDefaults
+    #endif
+
     let preferencesService = overrides.preferencesService ?? PreferencesService(
-      defaults: self.userDefaults,
+      defaults: effectiveUserDefaults,
       keychainManager: self.keychainManager
     )
 
     #if DEBUG
+    if let shotRequest = activeScreenshotScenario?.shotRequest, overrides.preferencesService == nil {
+      ScreenshotBootstrapper.applyPreferences(
+        for: shotRequest,
+        to: preferencesService,
+        configuration: configuration
+      )
+    }
     let debugContext = DebugBootstrapContext(
       scenario: activeScreenshotScenario,
       developerSettingsService: DebugBootstrapper.makeDeveloperSettingsService(
         scenario: activeScreenshotScenario,
-        userDefaults: self.userDefaults
+        userDefaults: effectiveUserDefaults
       )
     )
     #else
@@ -264,7 +290,8 @@ final class AppEnvironment {
     let anchorService = await makeAnchorService(
       overrides: overrides,
       navServices: navServices,
-      preferencesService: preferencesService
+      preferencesService: preferencesService,
+      debugContext: debugContext
     )
 
     // Cartography & GeoGarage Session Orchestration
@@ -289,7 +316,7 @@ final class AppEnvironment {
     // Subscribed before the service starts so no passage or arrival can be missed, and owned by the app (not a view).
     activeRouteAlertViewModel.start(events: navServices.activeNavigationService.routeEvents)
     // After the routes are loaded: any persisted active route progress is validated against them.
-    await navServices.activeNavigationService.start(legacyDefaults: self.userDefaults)
+    await navServices.activeNavigationService.start(legacyDefaults: effectiveUserDefaults)
     await chartCatalogService.start()
 
     let geoGarageSessionService = GeoGarageSessionService(
@@ -384,7 +411,7 @@ final class AppEnvironment {
     )
 
     let container = AppContainer(
-      userDefaults: self.userDefaults,
+      userDefaults: effectiveUserDefaults,
       messageService: messageService,
       preferencesService: preferencesService,
       positioningService: navServices.positioningService,
@@ -423,6 +450,7 @@ final class AppEnvironment {
     )
     #if DEBUG
     .withDeveloperSettings(debugContext.developerSettingsService)
+    .withScreenshotScenario(debugContext.scenario)
     #endif
 
     if let resolved = await resolvedMetadata {
@@ -639,7 +667,8 @@ final class AppEnvironment {
   private func makeAnchorService(
     overrides: Overrides,
     navServices: NavigationAndSensorServices,
-    preferencesService: PreferencesService
+    preferencesService: PreferencesService,
+    debugContext: DebugBootstrapContext
   ) async -> AnchorService {
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(
       positioningService: navServices.positioningService
@@ -649,7 +678,15 @@ final class AppEnvironment {
     if let loaderOverride = overrides.anchorStateStoreLoader {
       anchorStateStore = await loaderOverride()
     } else {
+      #if DEBUG
+      if let scenario = debugContext.scenario, scenario.shotRequest != nil {
+        anchorStateStore = ScreenshotBootstrapper.makeIsolatedAnchorStateStore(for: scenario)
+      } else {
+        anchorStateStore = await AnchorStateStore.load()
+      }
+      #else
       anchorStateStore = await AnchorStateStore.load()
+      #endif
     }
 
     return AnchorService(

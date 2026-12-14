@@ -201,8 +201,22 @@ struct MapCalloutView: View {
               selectedDetent = .height(measuredHeight)
               notifySheetHeightChanged(measuredHeight)
             }
+          } else {
+            #if DEBUG
+            if let preferredDetent = calloutViewModel.debugPreferredPointInfoDetent {
+              selectedDetent = preferredDetent
+            }
+            #endif
           }
         }
+        #if DEBUG
+        .onAppear {
+          if calloutViewModel.isPointInfoPresented,
+             let preferredDetent = calloutViewModel.debugPreferredPointInfoDetent {
+            selectedDetent = preferredDetent
+          }
+        }
+        #endif
         .onChange(of: chartViewModel.measureToolViewModel.isActive) { _, isActive in
           if isActive {
             if !applyActiveContentHeight() {

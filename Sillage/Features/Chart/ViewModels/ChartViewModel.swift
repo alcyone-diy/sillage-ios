@@ -59,6 +59,20 @@ final class ChartViewModel: ChartCameraControlling {
   var isMapMoving: Bool = false
   var mapScale: Measurement<UnitLength>? = nil
 
+  #if DEBUG
+  /// True once MapLibre has mounted the base raster source and completed a fully rendered frame or idle state.
+  /// Kept `@ObservationIgnored` so 60 Hz frame callbacks never trigger SwiftUI view invalidations.
+  @ObservationIgnored private(set) var debugIsMapFullyRendered: Bool = false
+
+  func debugReportMapRenderState(hasBaseRaster: Bool, fullyRendered: Bool, isIdle: Bool) {
+    guard hasBaseRaster else {
+      debugIsMapFullyRendered = false
+      return
+    }
+    debugIsMapFullyRendered = fullyRendered || isIdle
+  }
+  #endif
+
   // MARK: - Interaction State & Tool ViewModels
 
   /// Interaction-only projection of `AnchorSetupPreview` so radius tweaks never invalidate views

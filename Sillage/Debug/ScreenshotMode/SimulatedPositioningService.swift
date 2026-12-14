@@ -70,7 +70,14 @@ final class SimulatedPositioningService: PositioningService {
 
   init(scenario: ScreenshotScenario) {
     self.scenario = scenario
-    self.lastKnownLocation = makeOriginFix(timestamp: Date.now)
+    if scenario.shotRequest != nil {
+      // Config-driven screenshots pre-seed ActiveNavigationRecord (with originCoordinate) and AnchorWatch
+      // (with full swingHistory), so start immediately on `vesselCoordinate` with live SOG/COG from frame 0.
+      self.hasEmittedLegOrigin = true
+      self.lastKnownLocation = makeFix(at: scenario.vesselCoordinate, timestamp: Date.now)
+    } else {
+      self.lastKnownLocation = makeOriginFix(timestamp: Date.now)
+    }
     Logger.telemetry.info("📸 SimulatedPositioningService initialized for screenshot mode.")
   }
 
@@ -169,8 +176,10 @@ final class SimulatedPositioningService: PositioningService {
 
       // 2. Emit either the anchorage swing sequence or the steady open-water sailing fix.
       if !swingCoords.isEmpty {
-        var index = 0
-        var step = 1
+        // When `shotRequest != nil`, `swingHistory` is already pre-seeded with `swingCoords[0...last]`.
+        // Starting at the last point walking backward prevents a straight-line jump from `last` back to `0`.
+        var index = (self?.scenario.shotRequest != nil) ? (swingCoords.count - 1) : 0
+        var step = (self?.scenario.shotRequest != nil) ? -1 : 1
         while !Task.isCancelled {
           guard let self else { break }
           let coord = swingCoords[index]

@@ -432,6 +432,24 @@ struct ContentView: View {
     .task {
       await checklistOverlayViewModel.observe(service: appEnvironment.checklistSessionService)
     }
+    #if DEBUG
+    .task {
+      guard case .ready(let container) = appEnvironment.state,
+            let shotRequest = container.screenshotScenario?.shotRequest else {
+        return
+      }
+      await ScreenshotShotDriver.apply(
+        request: shotRequest,
+        chartViewModel: chartViewModel,
+        chartCatalogService: chartCatalogService,
+        panelManagerViewModel: panelManagerViewModel,
+        routeService: container.routeService,
+        offlineSelectionViewModel: offlineSelectionViewModel,
+        savedTrackDisplayViewModel: container.savedTrackDisplayViewModel,
+        barometerViewModel: container.barometerViewModel
+      )
+    }
+    #endif
   }
 
   @ViewBuilder

@@ -649,6 +649,10 @@ struct MapLibreView: UIViewRepresentable {
       let snapshot = parent.makeStyleSnapshot(using: self, activeTrackPoints: activeTrackPoints)
       styleSynchronizer.apply(snapshot, activeTrackPoints: activeTrackPoints, forceAll: true, to: style)
 
+      #if DEBUG
+      parent.chartViewModel.debugReportMapRenderState(hasBaseRaster: false, fullyRendered: false, isIdle: false)
+      #endif
+
       cameraController.restoreCameraAfterStyleLoad(from: parent.chartViewModel, in: mapView)
 
       if snapshot.offlineMask != nil, mapView.bounds.width > 0, mapView.bounds.height > 0 {
@@ -660,6 +664,10 @@ struct MapLibreView: UIViewRepresentable {
     }
 
     func mapView(_ mapView: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
+      #if DEBUG
+      let hasBaseRaster = mapView.style?.source(withIdentifier: MapSourceIdentifier.baseRaster.rawValue) != nil
+      parent.chartViewModel.debugReportMapRenderState(hasBaseRaster: hasBaseRaster, fullyRendered: false, isIdle: false)
+      #endif
       calloutController.regionWillChange(
         in: mapView,
         reason: reason,
@@ -753,5 +761,25 @@ struct MapLibreView: UIViewRepresentable {
     func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
       Logger.chart.error("Error loading MapLibre map: \(error.localizedDescription, privacy: .public)")
     }
+
+    #if DEBUG
+    func mapViewDidFinishRenderingFrame(_ mapView: MLNMapView, fullyRendered: Bool) {
+      let hasBaseRaster = mapView.style?.source(withIdentifier: MapSourceIdentifier.baseRaster.rawValue) != nil
+      parent.chartViewModel.debugReportMapRenderState(
+        hasBaseRaster: hasBaseRaster,
+        fullyRendered: fullyRendered,
+        isIdle: false
+      )
+    }
+
+    func mapViewDidBecomeIdle(_ mapView: MLNMapView) {
+      let hasBaseRaster = mapView.style?.source(withIdentifier: MapSourceIdentifier.baseRaster.rawValue) != nil
+      parent.chartViewModel.debugReportMapRenderState(
+        hasBaseRaster: hasBaseRaster,
+        fullyRendered: true,
+        isIdle: true
+      )
+    }
+    #endif
   }
 }

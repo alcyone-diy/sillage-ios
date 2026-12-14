@@ -1,0 +1,109 @@
+{
+  "locale": "en-AU",
+  "appleLanguage": "en",
+  "appleLocale": "en_AU",
+  "regionName": "Sydney Harbour — Port Jackson",
+  "chart": {
+    "type": "geoGarage",
+    "layerId": "ahs"
+  },
+  "vessel": {
+    "legOrigin": { "lat": -33.8565, "lon": 151.2490 },
+    "coordinate": { "lat": -33.8495, "lon": 151.2575 },
+    "sogKnots": 6.9,
+    "cogDeg": 45.0,
+    "horizontalAccuracyMeters": 2.9
+  },
+  "waypoints": [
+    {
+      "id": "hornby-light",
+      "name": "South Head Fairway",
+      "description": "Port Jackson entrance off Hornby Light — Sydney Heads",
+      "colorHex": "#FF9500",
+      "lat": -33.8319,
+      "lon": 151.2781
+    },
+    {
+      "id": "bradleys-head",
+      "name": "Bradleys Head Buoy",
+      "description": "Main harbour headland mark — keep clear of ferry lanes",
+      "colorHex": "#007AFF",
+      "lat": -33.8549,
+      "lon": 151.2486
+    },
+    {
+      "id": "watsons-bay",
+      "name": "Watsons Bay Anchorage",
+      "description": "Sheltered from E to SE winds, sand bottom",
+      "colorHex": "#34C759",
+      "lat": -33.8440,
+      "lon": 151.2773
+    },
+    {
+      "id": "shark-island",
+      "name": "Shark Island Light",
+      "description": "North cardinal mark — Eastern Channel",
+      "colorHex": "#AF52DE",
+      "lat": -33.8566,
+      "lon": 151.2572
+    }
+  ],
+  "track": {
+    "id": "au-sydney",
+    "name": "Point Piper → Sydney Heads",
+    "description": "Fresh north-easterly sea breeze sailing up the harbour between Bradleys Head and Shark Island.",
+    "startLocation": "Point Piper",
+    "endLocation": "Middle Harbour Approach",
+    "colorHex": "#00E5FF",
+    "start": { "lat": -33.8625, "lon": 151.2440 },
+    "end": { "lat": -33.8495, "lon": 151.2575 },
+    "durationMinutes": 24
+  },
+  "shots": {
+    "01-navigation": {
+      "type": "navigation",
+      "targetWaypointId": "hornby-light",
+      "camera": { "lat": -33.8440, "lon": 151.2640, "zoom": 12.8 }
+    },
+    "02-anchor": {
+      "type": "anchor",
+      "anchor": { "lat": -33.8440, "lon": 151.2773 },
+      "radiusMeters": 35,
+      "swingRadiusMeters": 22,
+      "camera": { "lat": -33.8447, "lon": 151.2773, "zoom": 16.5 }
+    },
+    "03-route-builder": {
+      "type": "routeBuilder",
+      "points": [
+        { "lat": -33.8520, "lon": 151.2560 },
+        { "lat": -33.8425, "lon": 151.2665 }
+      ],
+      "aimAt": { "lat": -33.8319, "lon": 151.2781 },
+      "camera": { "lat": -33.8319, "lon": 151.2781, "zoom": 12.0 }
+    },
+    "04-barometer": {
+      "type": "barometer",
+      "preset": "storm",
+      "camera": { "lat": -33.8440, "lon": 151.2640, "zoom": 12.8 }
+    },
+    "05-measure": {
+      "type": "measure",
+      "pinA": { "lat": -33.8549, "lon": 151.2486 },
+      "pinB": { "lat": -33.8319, "lon": 151.2781 },
+      "camera": { "lat": -33.8460, "lon": 151.2640, "zoom": 13.0 }
+    },
+    "06-offline": {
+      "type": "offline",
+      "bounds": {
+        "southWest": { "lat": -33.9200, "lon": 151.1400 },
+        "northEast": { "lat": -33.7600, "lon": 151.3400 }
+      },
+      "camera": { "lat": -33.8782, "lon": 151.2400, "zoom": 10.0 }
+    },
+    "07-point-info": {
+      "type": "pointInfo",
+      "target": { "lat": -33.8319, "lon": 151.2781 },
+      "camera": { "lat": -33.8319, "lon": 151.2781, "zoom": 12.8 }
+    }
+  }
+}

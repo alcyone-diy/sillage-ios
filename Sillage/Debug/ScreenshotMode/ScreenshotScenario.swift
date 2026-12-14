@@ -11,6 +11,7 @@
 #if DEBUG
 import Foundation
 import CoreLocation
+import OSLog
 
 /// Available presets for `--simulate-gps <sailing|anchorage>`.
 enum SimulatedGPSPreset: String, Sendable, CaseIterable {
@@ -87,6 +88,9 @@ struct ScreenshotScenario: Sendable {
     var gpsPreset: SimulatedGPSPreset?
     var baroPreset: SimulatedBaroPreset?
     var simulateTracksAndWaypoints = false
+    var configPath: String?
+    var requestedShotID: String?
+    var readyFilePath: String?
 
     for (index, arg) in arguments.enumerated() {
       let nextValue: String? = {
@@ -96,7 +100,19 @@ struct ScreenshotScenario: Sendable {
         return candidate.hasPrefix("-") ? nil : candidate
       }()
 
-      if arg == "--simulate-gps" || arg == "-simulate-gps" {
+      if arg == "--screenshot-config" || arg == "-screenshot-config" {
+        configPath = nextValue
+      } else if arg.hasPrefix("--screenshot-config=") || arg.hasPrefix("-screenshot-config=") {
+        configPath = arg.split(separator: "=", maxSplits: 1).dropFirst().first.map(String.init)
+      } else if arg == "--screenshot-shot" || arg == "-screenshot-shot" {
+        requestedShotID = nextValue
+      } else if arg.hasPrefix("--screenshot-shot=") || arg.hasPrefix("-screenshot-shot=") {
+        requestedShotID = arg.split(separator: "=", maxSplits: 1).dropFirst().first.map(String.init)
+      } else if arg == "--screenshot-ready-file" || arg == "-screenshot-ready-file" {
+        readyFilePath = nextValue
+      } else if arg.hasPrefix("--screenshot-ready-file=") || arg.hasPrefix("-screenshot-ready-file=") {
+        readyFilePath = arg.split(separator: "=", maxSplits: 1).dropFirst().first.map(String.init)
+      } else if arg == "--simulate-gps" || arg == "-simulate-gps" {
         gpsPreset = SimulatedGPSPreset.resolve(from: nextValue)
       } else if arg.hasPrefix("--simulate-gps=") || arg.hasPrefix("-simulate-gps=") {
         let value = arg.split(separator: "=", maxSplits: 1).dropFirst().first.map(String.init)
@@ -137,6 +153,27 @@ struct ScreenshotScenario: Sendable {
           baroPreset = baroPreset ?? .calm
         }
         simulateTracksAndWaypoints = true
+      }
+    }
+
+    if let configPath {
+      do {
+        let config = try ScreenshotConfig.load(from: configPath)
+        let resolvedShotID = requestedShotID ?? config.shots.keys.sorted().first
+        guard let shotID = resolvedShotID, let shot = config.shots[shotID] else {
+          Logger.system.error("📸 Screenshot shot '\(requestedShotID ?? "nil", privacy: .public)' not found in \(configPath, privacy: .public)")
+          return nil
+        }
+        let request = ScreenshotShotRequest(
+          config: config,
+          shotID: shotID,
+          shot: shot,
+          readyFilePath: readyFilePath
+        )
+        return from(request: request)
+      } catch {
+        Logger.system.error("📸 Failed to load screenshot config at \(configPath, privacy: .public): \(error.localizedDescription, privacy: .public)")
+        return nil
       }
     }
 
@@ -188,9 +225,11 @@ struct ScreenshotScenario: Sendable {
   /// Simulated battery level in [0.0, 1.0].
   let batteryLevel: Float
 
-  // MARK: - Demo Waypoints (seeded only when `simulateTracksAndWaypoints` is true)
+  // MARK: - Demo Waypoints & Config-Driven Shot Request
 
   let waypoints: [Waypoint]
+  let trackConfig: ScreenshotTrackConfig?
+  let shotRequest: ScreenshotShotRequest?
 
   // MARK: - Scenario Factory
 
@@ -294,7 +333,88 @@ struct ScreenshotScenario: Sendable {
       courseOverGround: cog,
       currentPressure: currentPressure,
       batteryLevel: 0.88,
-      waypoints: waypoints
+      waypoints: waypoints,
+      trackConfig: nil,
+      shotRequest: nil
+    )
+  }
+
+  /// Builds a scenario driven by a per-locale `config.json` and a specific shot identifier.
+  static func from(request: ScreenshotShotRequest) -> ScreenshotScenario {
+    let config = request.config
+    let shot = request.shot
+    let now = Date.now
+
+    let waypoints = config.waypoints.enumerated().map { index, item in
+      item.toDomainModel(timestamp: now.addingTimeInterval(-3600.0 * Double((index + 1) * 12)))
+    }
+
+    let gpsPreset: SimulatedGPSPreset
+    let baroPreset: SimulatedBaroPreset
+    let legOrigin: CLLocationCoordinate2D
+    let vesselCoord: CLLocationCoordinate2D
+    let swingArc: [CLLocationCoordinate2D]
+    let accuracy: Measurement<UnitLength>
+    let sog: Measurement<UnitSpeed>
+    let cog: Measurement<UnitAngle>
+
+    switch shot.type {
+    case .anchor:
+      gpsPreset = .anchorage
+      baroPreset = .calm
+      let anchorCenter = shot.anchor?.clCoordinate ?? config.vessel.coordinate.clCoordinate
+      let swingRadius = shot.swingRadiusMeters ?? 24.0
+      let arc = Self.makeAnchorageSwingArc(around: anchorCenter, radiusMeters: swingRadius)
+      legOrigin = anchorCenter
+      vesselCoord = arc.last ?? anchorCenter
+      swingArc = arc
+      accuracy = Measurement(value: 2.6, unit: .meters)
+      sog = Measurement(value: 0.2, unit: .knots)
+      cog = Measurement(value: 215.0, unit: .degrees)
+
+    case .barometer:
+      gpsPreset = .sailing
+      baroPreset = SimulatedBaroPreset.resolve(from: shot.preset)
+      legOrigin = config.vessel.legOrigin.clCoordinate
+      vesselCoord = config.vessel.coordinate.clCoordinate
+      swingArc = []
+      accuracy = Measurement(value: config.vessel.horizontalAccuracyMeters, unit: .meters)
+      sog = Measurement(value: config.vessel.sogKnots, unit: .knots)
+      cog = Measurement(value: config.vessel.cogDeg, unit: .degrees)
+
+    case .navigation, .routeBuilder, .measure, .offline, .pointInfo:
+      gpsPreset = .sailing
+      baroPreset = .calm
+      legOrigin = config.vessel.legOrigin.clCoordinate
+      vesselCoord = config.vessel.coordinate.clCoordinate
+      swingArc = []
+      accuracy = Measurement(value: config.vessel.horizontalAccuracyMeters, unit: .meters)
+      sog = Measurement(value: config.vessel.sogKnots, unit: .knots)
+      cog = Measurement(value: config.vessel.cogDeg, unit: .degrees)
+    }
+
+    let currentPressure: Measurement<UnitPressure> = switch baroPreset {
+    case .calm:
+      Measurement(value: 1018.4, unit: .hectopascals)
+    case .storm:
+      Measurement(value: 1009.2, unit: .hectopascals)
+    }
+
+    return ScreenshotScenario(
+      gpsPreset: gpsPreset,
+      baroPreset: baroPreset,
+      simulateTracksAndWaypoints: true,
+      legOriginCoordinate: legOrigin,
+      vesselCoordinate: vesselCoord,
+      swingCoordinates: swingArc,
+      horizontalAccuracy: accuracy,
+      speedOverGround: sog,
+      courseOverGround: cog,
+      currentPressure: currentPressure,
+      batteryLevel: 0.88,
+      waypoints: waypoints,
+      trackConfig: config.track,
+      shotRequest: request
     )
   }
 

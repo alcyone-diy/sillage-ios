@@ -207,9 +207,21 @@ final class GeoGarageSessionService {
   // MARK: - Private Observation & Silent Fetch
 
   private func syncAvailableLayers() {
-    availableLayers = authService.availableLayers.sorted {
+    let sortedLayers = authService.availableLayers.sorted {
       $0.brandName.localizedStandardCompare($1.brandName) == .orderedAscending
     }
+    #if DEBUG
+    let layerIDsChanged = sortedLayers.map(\.layer) != availableLayers.map(\.layer)
+    #endif
+    availableLayers = sortedLayers
+    #if DEBUG
+    if layerIDsChanged, !sortedLayers.isEmpty {
+      let summary = sortedLayers
+        .map { "\($0.brandName)=\($0.layer)" }
+        .joined(separator: ", ")
+      Logger.chart.info("GeoGarage available layers (\(sortedLayers.count, privacy: .public)): \(summary, privacy: .public)")
+    }
+    #endif
   }
 
   private func observeAuthAndCatalogState(generation: UInt64) {

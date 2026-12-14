@@ -10,6 +10,8 @@
 
 #if DEBUG
 import SwiftUI
+import OSLog
+import UIKit
 
 private struct AlertError: Identifiable {
   let id = UUID()
@@ -21,12 +23,15 @@ struct DebugView: View {
   @Environment(InstrumentDampingService<ContinuousClock>.self) private var instrumentDampingService
   @Environment(AppEnvironment.self) private var appEnvironment
   @Environment(PermissionService.self) private var permissionService
+  @Environment(GeoGarageSessionService.self) private var geoGarageSessionService
+  @Environment(ChartCatalogService.self) private var chartCatalogService
   
   @State private var viewModel: DebugViewModel
   
   @State private var activeError: AlertError? = nil
   @State private var showClearCacheConfirmation: Bool = false
   @State private var showCorruptTokenConfirmation: Bool = false
+  @State private var copiedLayerFeedback: String? = nil
 
   init(keychainManager: any KeychainManaging) {
     _viewModel = State(wrappedValue: DebugViewModel(keychainManager: keychainManager))
@@ -262,6 +267,65 @@ struct DebugView: View {
       }
       
       Section {
+        HStack {
+          Text("Active Layer ID")
+            .marineFont(.body)
+          Spacer()
+          Text(chartCatalogService.currentGeoGarageLayerID ?? "None")
+            .marineFont(.caption)
+            .monospaced()
+            .foregroundColor(.secondary)
+        }
+        .marineListCell()
+
+        if geoGarageSessionService.availableLayers.isEmpty {
+          Text("No GeoGarage layers cached (sign in first)")
+            .marineFont(.subheadline)
+            .foregroundColor(.secondary)
+            .marineListCell()
+        } else {
+          ForEach(geoGarageSessionService.availableLayers) { layer in
+            Button {
+              UIPasteboard.general.string = layer.layer
+              copiedLayerFeedback = layer.layer
+            } label: {
+              HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                  Text(layer.brandName)
+                    .marineFont(.body)
+                    .foregroundColor(.primary)
+                  Text(layer.layer)
+                    .marineFont(.caption)
+                    .monospaced()
+                    .foregroundColor(.secondary)
+                }
+                Spacer()
+                Image(systemName: copiedLayerFeedback == layer.layer ? "checkmark" : "doc.on.doc")
+                  .foregroundColor(copiedLayerFeedback == layer.layer ? .green : .secondary)
+              }
+            }
+            .buttonStyle(.plain)
+            .marineListCell()
+          }
+
+          Button {
+            let listing = geoGarageSessionService.availableLayers
+              .map { "\($0.brandName): \($0.layer)" }
+              .joined(separator: "\n")
+            UIPasteboard.general.string = listing
+            Logger.chart.info("GeoGarage layers copied:\n\(listing, privacy: .public)")
+            copiedLayerFeedback = "__all__"
+          } label: {
+            HStack {
+              Text(copiedLayerFeedback == "__all__" ? "Copied All Layer IDs" : "Copy All Layer IDs")
+                .marineFont(.body)
+              Spacer()
+              Image(systemName: copiedLayerFeedback == "__all__" ? "checkmark" : "doc.on.doc")
+            }
+          }
+          .marineListCell()
+        }
+
         Button(role: .destructive) {
           showCorruptTokenConfirmation = true
         } label: {

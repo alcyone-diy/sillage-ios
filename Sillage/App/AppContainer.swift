@@ -53,10 +53,17 @@ extension AppEnvironment {
 
     #if DEBUG
     private(set) var developerSettingsService = DeveloperSettingsService()
+    private(set) var screenshotScenario: ScreenshotScenario?
 
     func withDeveloperSettings(_ service: DeveloperSettingsService) -> Self {
       var copy = self
       copy.developerSettingsService = service
+      return copy
+    }
+
+    func withScreenshotScenario(_ scenario: ScreenshotScenario?) -> Self {
+      var copy = self
+      copy.screenshotScenario = scenario
       return copy
     }
     #endif

@@ -1,0 +1,109 @@
+{
+  "locale": "fr-FR",
+  "appleLanguage": "fr",
+  "appleLocale": "fr_FR",
+  "regionName": "La Rochelle — Pertuis d'Antioche",
+  "chart": {
+    "type": "geoGarage",
+    "layerId": "shom"
+  },
+  "vessel": {
+    "legOrigin": { "lat": 46.1400, "lon": -1.2000 },
+    "coordinate": { "lat": 46.1365, "lon": -1.2150 },
+    "sogKnots": 6.4,
+    "cogDeg": 258.0,
+    "horizontalAccuracyMeters": 3.2
+  },
+  "waypoints": [
+    {
+      "id": "chauveau",
+      "name": "Phare de Chauveau",
+      "description": "Approche sud Île de Ré — cardinale sud",
+      "colorHex": "#FF9500",
+      "lat": 46.1336,
+      "lon": -1.2739
+    },
+    {
+      "id": "lavardin",
+      "name": "Tour du Lavardin",
+      "description": "Danger isolé — chenal de La Pallice",
+      "colorHex": "#007AFF",
+      "lat": 46.1347,
+      "lon": -1.2425
+    },
+    {
+      "id": "sablanceaux",
+      "name": "Mouillage de Sablanceaux",
+      "description": "Abrité des vents d'ouest à sud-ouest, fond de sable 4 m",
+      "colorHex": "#34C759",
+      "lat": 46.1625,
+      "lon": -1.2680
+    },
+    {
+      "id": "boyardville",
+      "name": "Rade de Boyardville",
+      "description": "Approche chenal de la Perrotine — Île d'Oléron",
+      "colorHex": "#AF52DE",
+      "lat": 45.9750,
+      "lon": -1.2250
+    }
+  ],
+  "track": {
+    "id": "fr-pertuis",
+    "name": "La Rochelle → Pertuis d'Antioche",
+    "description": "Sortie du chenal des Minimes par brise d'ouest, au près vers Chauveau.",
+    "startLocation": "La Rochelle (Les Minimes)",
+    "endLocation": "Pertuis d'Antioche",
+    "colorHex": "#00E5FF",
+    "start": { "lat": 46.1475, "lon": -1.1685 },
+    "end": { "lat": 46.1365, "lon": -1.2150 },
+    "durationMinutes": 42
+  },
+  "shots": {
+    "01-navigation": {
+      "type": "navigation",
+      "targetWaypointId": "chauveau",
+      "camera": { "lat": 46.1370, "lon": -1.2300, "zoom": 12.2 }
+    },
+    "02-anchor": {
+      "type": "anchor",
+      "anchor": { "lat": 46.1627, "lon": -1.2678 },
+      "radiusMeters": 35,
+      "swingRadiusMeters": 24,
+      "camera": { "lat": 46.1620, "lon": -1.2678, "zoom": 16.5 }
+    },
+    "03-route-builder": {
+      "type": "routeBuilder",
+      "points": [
+        { "lat": 46.1380, "lon": -1.2160 },
+        { "lat": 46.1365, "lon": -1.2295 }
+      ],
+      "aimAt": { "lat": 46.1347, "lon": -1.2425 },
+      "camera": { "lat": 46.1347, "lon": -1.2425, "zoom": 11.8 }
+    },
+    "04-barometer": {
+      "type": "barometer",
+      "preset": "storm",
+      "camera": { "lat": 46.1370, "lon": -1.2300, "zoom": 12.2 }
+    },
+    "05-measure": {
+      "type": "measure",
+      "pinA": { "lat": 46.1347, "lon": -1.2425 },
+      "pinB": { "lat": 46.1336, "lon": -1.2739 },
+      "camera": { "lat": 46.1310, "lon": -1.2580, "zoom": 13.0 }
+    },
+    "06-offline": {
+      "type": "offline",
+      "bounds": {
+        "southWest": { "lat": 45.9500, "lon": -1.4500 },
+        "northEast": { "lat": 46.2500, "lon": -1.1000 }
+      },
+      "camera": { "lat": 46.0441, "lon": -1.2750, "zoom": 9.19 }
+    },
+    "07-point-info": {
+      "type": "pointInfo",
+      "target": { "lat": 46.1336, "lon": -1.2739 },
+      "camera": { "lat": 46.1336, "lon": -1.2739, "zoom": 12.6 }
+    }
+  }
+}

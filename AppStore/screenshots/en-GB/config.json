@@ -1,0 +1,109 @@
+{
+  "locale": "en-GB",
+  "appleLanguage": "en",
+  "appleLocale": "en_GB",
+  "regionName": "The Solent — Cowes & Isle of Wight",
+  "chart": {
+    "type": "geoGarage",
+    "layerId": "imray_id20"
+  },
+  "vessel": {
+    "legOrigin": { "lat": 50.7760, "lon": -1.2720 },
+    "coordinate": { "lat": 50.7745, "lon": -1.2940 },
+    "sogKnots": 6.2,
+    "cogDeg": 262.0,
+    "horizontalAccuracyMeters": 3.1
+  },
+  "waypoints": [
+    {
+      "id": "cowes-fairway",
+      "name": "Cowes Fairway",
+      "description": "Medina River entrance — Central Solent",
+      "colorHex": "#FF9500",
+      "lat": 50.7695,
+      "lon": -1.2985
+    },
+    {
+      "id": "bramble-west",
+      "name": "West Bramble Buoy",
+      "description": "South cardinal mark — Bramble Bank",
+      "colorHex": "#007AFF",
+      "lat": 50.7865,
+      "lon": -1.3105
+    },
+    {
+      "id": "osborne-bay",
+      "name": "Osborne Bay Anchorage",
+      "description": "Sheltered from S to W winds, 4 m sand & mud",
+      "colorHex": "#34C759",
+      "lat": 50.7585,
+      "lon": -1.2490
+    },
+    {
+      "id": "calshot-spit",
+      "name": "Calshot Spit",
+      "description": "Southampton Water western approach",
+      "colorHex": "#AF52DE",
+      "lat": 50.8065,
+      "lon": -1.3150
+    }
+  ],
+  "track": {
+    "id": "gb-solent",
+    "name": "Spithead → Cowes (The Solent)",
+    "description": "Close-hauled beat along the Isle of Wight shore with the ebb tide.",
+    "startLocation": "Spithead",
+    "endLocation": "Cowes Roads",
+    "colorHex": "#00E5FF",
+    "start": { "lat": 50.7680, "lon": -1.2250 },
+    "end": { "lat": 50.7745, "lon": -1.2940 },
+    "durationMinutes": 48
+  },
+  "shots": {
+    "01-navigation": {
+      "type": "navigation",
+      "targetWaypointId": "bramble-west",
+      "camera": { "lat": 50.7770, "lon": -1.2950, "zoom": 12.2 }
+    },
+    "02-anchor": {
+      "type": "anchor",
+      "anchor": { "lat": 50.7585, "lon": -1.2490 },
+      "radiusMeters": 35,
+      "swingRadiusMeters": 23,
+      "camera": { "lat": 50.7578, "lon": -1.2490, "zoom": 16.5 }
+    },
+    "03-route-builder": {
+      "type": "routeBuilder",
+      "points": [
+        { "lat": 50.7725, "lon": -1.2890 },
+        { "lat": 50.7785, "lon": -1.3005 }
+      ],
+      "aimAt": { "lat": 50.7865, "lon": -1.3105 },
+      "camera": { "lat": 50.7865, "lon": -1.3105, "zoom": 12.1 }
+    },
+    "04-barometer": {
+      "type": "barometer",
+      "preset": "storm",
+      "camera": { "lat": 50.7770, "lon": -1.2950, "zoom": 12.2 }
+    },
+    "05-measure": {
+      "type": "measure",
+      "pinA": { "lat": 50.7695, "lon": -1.2985 },
+      "pinB": { "lat": 50.8065, "lon": -1.3150 },
+      "camera": { "lat": 50.7787, "lon": -1.3068, "zoom": 12.01 }
+    },
+    "06-offline": {
+      "type": "offline",
+      "bounds": {
+        "southWest": { "lat": 50.5600, "lon": -1.6200 },
+        "northEast": { "lat": 50.8600, "lon": -1.0200 }
+      },
+      "camera": { "lat": 50.6224, "lon": -1.3200, "zoom": 8.41 }
+    },
+    "07-point-info": {
+      "type": "pointInfo",
+      "target": { "lat": 50.7695, "lon": -1.2985 },
+      "camera": { "lat": 50.7695, "lon": -1.2985, "zoom": 12.6 }
+    }
+  }
+}

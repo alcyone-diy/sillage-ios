@@ -93,6 +93,14 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
   }
 
   #if DEBUG
+  private static let debugInFlightLock = OSAllocatedUnfairLock<Int>(initialState: 0)
+
+  /// Number of active GeoGarage tile requests currently in flight (used by `ScreenshotShotDriver`
+  /// to wait until remote tiles finish downloading before signaling capture readiness).
+  static var debugInFlightRequestCount: Int {
+    debugInFlightLock.withLock { $0 }
+  }
+
   /// Resets all injected dependencies atomically (for testing).
   static func resetForTesting() {
     reset()
@@ -129,7 +137,15 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
     // This top-level cancellation propagates down the entire hierarchy (including child Tasks).
     taskLock.withLock { lockState in
       guard !lockState.isStopped else { return }
+      #if DEBUG
+      Self.debugInFlightLock.withLock { $0 += 1 }
+      #endif
       lockState.task = Task.detached { @Sendable [weak self] in
+        #if DEBUG
+        defer {
+          Self.debugInFlightLock.withLock { $0 = max(0, $0 - 1) }
+        }
+        #endif
         guard let self = self else { return }
         defer {
           self.taskLock.withLock { $0.task = nil }

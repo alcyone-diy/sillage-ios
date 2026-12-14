@@ -1,0 +1,109 @@
+{
+  "locale": "en-CA",
+  "appleLanguage": "en",
+  "appleLocale": "en_CA",
+  "regionName": "Vancouver — English Bay & Howe Sound",
+  "chart": {
+    "type": "geoGarage",
+    "layerId": "chs"
+  },
+  "vessel": {
+    "legOrigin": { "lat": 49.3030, "lon": -123.2080 },
+    "coordinate": { "lat": 49.3120, "lon": -123.2350 },
+    "sogKnots": 6.6,
+    "cogDeg": 296.0,
+    "horizontalAccuracyMeters": 3.0
+  },
+  "waypoints": [
+    {
+      "id": "point-atkinson",
+      "name": "Point Atkinson Light",
+      "description": "West Vancouver headland — Howe Sound entrance",
+      "colorHex": "#FF9500",
+      "lat": 49.3275,
+      "lon": -123.2665
+    },
+    {
+      "id": "passage-island",
+      "name": "Passage Island Fairway",
+      "description": "Queen Charlotte Channel fairway east of Passage Island",
+      "colorHex": "#007AFF",
+      "lat": 49.3410,
+      "lon": -123.2980
+    },
+    {
+      "id": "mannion-bay",
+      "name": "Mannion Bay Anchorage",
+      "description": "Bowen Island — sheltered anchorage, mud bottom",
+      "colorHex": "#34C759",
+      "lat": 49.3828,
+      "lon": -123.3272
+    },
+    {
+      "id": "point-grey",
+      "name": "Point Grey Bell Buoy",
+      "description": "Strait of Georgia approach off Spanish Banks",
+      "colorHex": "#AF52DE",
+      "lat": 49.2875,
+      "lon": -123.2650
+    }
+  ],
+  "track": {
+    "id": "ca-en-howesound",
+    "name": "English Bay → Point Atkinson",
+    "description": "Steady afternoon inflow breeze sailing out of Burrard Inlet toward Bowen Island.",
+    "startLocation": "English Bay",
+    "endLocation": "Point Atkinson Approach",
+    "colorHex": "#00E5FF",
+    "start": { "lat": 49.2850, "lon": -123.1550 },
+    "end": { "lat": 49.3120, "lon": -123.2350 },
+    "durationMinutes": 45
+  },
+  "shots": {
+    "01-navigation": {
+      "type": "navigation",
+      "targetWaypointId": "point-atkinson",
+      "camera": { "lat": 49.3150, "lon": -123.2450, "zoom": 11.8 }
+    },
+    "02-anchor": {
+      "type": "anchor",
+      "anchor": { "lat": 49.3828, "lon": -123.3272 },
+      "radiusMeters": 40,
+      "swingRadiusMeters": 25,
+      "camera": { "lat": 49.3821, "lon": -123.3272, "zoom": 16.4 }
+    },
+    "03-route-builder": {
+      "type": "routeBuilder",
+      "points": [
+        { "lat": 49.3080, "lon": -123.2270 },
+        { "lat": 49.3185, "lon": -123.2490 }
+      ],
+      "aimAt": { "lat": 49.3275, "lon": -123.2665 },
+      "camera": { "lat": 49.3275, "lon": -123.2665, "zoom": 11.4 }
+    },
+    "04-barometer": {
+      "type": "barometer",
+      "preset": "storm",
+      "camera": { "lat": 49.3150, "lon": -123.2450, "zoom": 11.8 }
+    },
+    "05-measure": {
+      "type": "measure",
+      "pinA": { "lat": 49.3275, "lon": -123.2665 },
+      "pinB": { "lat": 49.3410, "lon": -123.2980 },
+      "camera": { "lat": 49.3320, "lon": -123.2830, "zoom": 12.6 }
+    },
+    "06-offline": {
+      "type": "offline",
+      "bounds": {
+        "southWest": { "lat": 49.2200, "lon": -123.5200 },
+        "northEast": { "lat": 49.4600, "lon": -123.0800 }
+      },
+      "camera": { "lat": 49.2740, "lon": -123.3000, "zoom": 8.86 }
+    },
+    "07-point-info": {
+      "type": "pointInfo",
+      "target": { "lat": 49.3275, "lon": -123.2665 },
+      "camera": { "lat": 49.3275, "lon": -123.2665, "zoom": 12.4 }
+    }
+  }
+}

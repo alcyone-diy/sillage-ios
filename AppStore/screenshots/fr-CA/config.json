@@ -1,0 +1,109 @@
+{
+  "locale": "fr-CA",
+  "appleLanguage": "fr",
+  "appleLocale": "fr_CA",
+  "regionName": "Fleuve Saint-Laurent — Tadoussac & Saguenay",
+  "chart": {
+    "type": "geoGarage",
+    "layerId": "chs"
+  },
+  "vessel": {
+    "legOrigin": { "lat": 48.1110, "lon": -69.6350 },
+    "coordinate": { "lat": 48.1180, "lon": -69.6620 },
+    "sogKnots": 6.1,
+    "cogDeg": 292.0,
+    "horizontalAccuracyMeters": 3.2
+  },
+  "waypoints": [
+    {
+      "id": "pointe-noire",
+      "name": "Approche Pointe-Noire",
+      "description": "Chenal d'entrée du fjord du Saguenay",
+      "colorHex": "#FF9500",
+      "lat": 48.1260,
+      "lon": -69.7050
+    },
+    {
+      "id": "haut-fond-prince",
+      "name": "Phare du Haut-Fond-Prince",
+      "description": "Haut-fond au large de l'embouchure du Saguenay",
+      "colorHex": "#007AFF",
+      "lat": 48.1081,
+      "lon": -69.6144
+    },
+    {
+      "id": "baie-tadoussac",
+      "name": "Mouillage Baie de Tadoussac",
+      "description": "Anse abritée à l'embouchure du Saguenay, fond de sable",
+      "colorHex": "#34C759",
+      "lat": 48.1405,
+      "lon": -69.7152
+    },
+    {
+      "id": "batture-alouettes",
+      "name": "Batture aux Alouettes",
+      "description": "Bouée sud d'approche du Saguenay",
+      "colorHex": "#AF52DE",
+      "lat": 48.0820,
+      "lon": -69.6750
+    }
+  ],
+  "track": {
+    "id": "ca-fr-tadoussac",
+    "name": "Haut-Fond-Prince → Tadoussac",
+    "description": "Traversée de l'estuaire du Saint-Laurent avec le flot vers le fjord du Saguenay.",
+    "startLocation": "Haut-Fond-Prince",
+    "endLocation": "Approche de Tadoussac",
+    "colorHex": "#00E5FF",
+    "start": { "lat": 48.0950, "lon": -69.5900 },
+    "end": { "lat": 48.1180, "lon": -69.6620 },
+    "durationMinutes": 50
+  },
+  "shots": {
+    "01-navigation": {
+      "type": "navigation",
+      "targetWaypointId": "pointe-noire",
+      "camera": { "lat": 48.1200, "lon": -69.6720, "zoom": 11.8 }
+    },
+    "02-anchor": {
+      "type": "anchor",
+      "anchor": { "lat": 48.1405, "lon": -69.7152 },
+      "radiusMeters": 35,
+      "swingRadiusMeters": 23,
+      "camera": { "lat": 48.1398, "lon": -69.7152, "zoom": 16.5 }
+    },
+    "03-route-builder": {
+      "type": "routeBuilder",
+      "points": [
+        { "lat": 48.1140, "lon": -69.6550 },
+        { "lat": 48.1205, "lon": -69.6790 }
+      ],
+      "aimAt": { "lat": 48.1260, "lon": -69.7050 },
+      "camera": { "lat": 48.1260, "lon": -69.7050, "zoom": 11.0 }
+    },
+    "04-barometer": {
+      "type": "barometer",
+      "preset": "storm",
+      "camera": { "lat": 48.1200, "lon": -69.6720, "zoom": 11.8 }
+    },
+    "05-measure": {
+      "type": "measure",
+      "pinA": { "lat": 48.1081, "lon": -69.6144 },
+      "pinB": { "lat": 48.1260, "lon": -69.7050 },
+      "camera": { "lat": 48.0985, "lon": -69.6597, "zoom": 11.09 }
+    },
+    "06-offline": {
+      "type": "offline",
+      "bounds": {
+        "southWest": { "lat": 47.9500, "lon": -69.9200 },
+        "northEast": { "lat": 48.2800, "lon": -69.4200 }
+      },
+      "camera": { "lat": 48.0379, "lon": -69.6700, "zoom": 8.67 }
+    },
+    "07-point-info": {
+      "type": "pointInfo",
+      "target": { "lat": 48.1081, "lon": -69.6144 },
+      "camera": { "lat": 48.1081, "lon": -69.6144, "zoom": 12.2 }
+    }
+  }
+}
