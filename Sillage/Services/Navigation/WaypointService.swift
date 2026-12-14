@@ -122,6 +122,20 @@ public final class WaypointService {
     }
   }
 
+  /// Next free default name ("Waypoint 1", "Waypoint 2", …), never reusing a number that already exists.
+  /// Computed from the in-memory `currentWaypoints` cache so UI transitions (such as confirming a position picker)
+  /// stay synchronous with no async frame gap.
+  public func nextDefaultName() -> String {
+    let baseName = String(localized: "Waypoint")
+    var highest = 0
+    for waypoint in currentWaypoints {
+      guard waypoint.name.hasPrefix("\(baseName) "),
+            let number = Int(waypoint.name.dropFirst(baseName.count + 1)) else { continue }
+      highest = max(highest, number)
+    }
+    return "\(baseName) \(max(currentWaypoints.count, highest) + 1)"
+  }
+
   public func fetchNextDefaultName() async throws -> String {
     let baseName = String(localized: "Waypoint")
     return try await databaseManager.reader.read { db in

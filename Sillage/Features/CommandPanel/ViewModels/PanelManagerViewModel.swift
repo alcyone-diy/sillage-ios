@@ -68,7 +68,7 @@ public final class PanelManagerViewModel {
   public var commandPath: [CommandDestination] = []
 
   /// Tracks whether the panel is temporarily suspended (preserving `commandPath` across dismiss).
-  @ObservationIgnored private var isSuspended = false
+  @ObservationIgnored public private(set) var isSuspended = false
 
   // MARK: - Action Confirmation Card Layout State
   public var actionConfirmationCardHeight: CGFloat = 0
@@ -126,8 +126,10 @@ public final class PanelManagerViewModel {
     }
   }
 
-  /// Resumes a previously suspended panel.
+  /// Resumes a previously suspended panel. Does nothing if the panel is no longer suspended
+  /// (e.g. an alarm or notification took over and was later closed while the user was aiming on the chart).
   public func resumePanel() {
+    guard isSuspended else { return }
     isSuspended = false
     withAnimation(.spring(response: 0.45, dampingFraction: 1.0)) {
       activePanel = .command

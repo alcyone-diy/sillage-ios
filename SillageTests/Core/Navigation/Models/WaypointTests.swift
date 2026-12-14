@@ -1250,5 +1250,22 @@ final class WaypointTests: XCTestCase {
     vm.revert()
     XCTAssertFalse(vm.isVisible)
   }
+
+  func testNextDefaultNameComputesSynchronouslyFromObservedWaypoints() async throws {
+    let dbManager = try DatabaseManager.inMemory()
+    let service = WaypointService(databaseManager: dbManager)
+    let baseName = String(localized: "Waypoint")
+
+    XCTAssertEqual(service.nextDefaultName(), "\(baseName) 1")
+
+    let first = Waypoint(name: "\(baseName) 4", coordinate: CLLocationCoordinate2D(latitude: 47.0, longitude: -3.0))
+    let custom = Waypoint(name: "Harbor Entrance", coordinate: CLLocationCoordinate2D(latitude: 47.1, longitude: -3.1))
+    try await service.saveWaypoint(first)
+    try await service.saveWaypoint(custom)
+    try await waitFor { service.currentWaypoints.count == 2 }
+
+    // Respects highest numeric suffix even when higher than total count, and ignores non-matching custom names.
+    XCTAssertEqual(service.nextDefaultName(), "\(baseName) 5")
+  }
 }
 

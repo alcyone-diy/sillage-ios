@@ -75,6 +75,35 @@ final class PanelManagerViewModelTests: XCTestCase {
     viewModel.resumePanel()
     XCTAssertEqual(viewModel.activePanel, .command)
     XCTAssertEqual(viewModel.commandPath, expectedPath)
+    XCTAssertFalse(viewModel.isSuspended)
+  }
+
+  func testResumePanelDoesNothingWhenNotSuspended() {
+    XCTAssertEqual(viewModel.activePanel, .none)
+    XCTAssertFalse(viewModel.isSuspended)
+
+    viewModel.resumePanel()
+
+    XCTAssertEqual(viewModel.activePanel, .none)
+    XCTAssertFalse(viewModel.isSuspended)
+  }
+
+  func testResumePanelDoesNothingAfterSuspensionWasInterrupted() {
+    viewModel.openPanel(.command)
+    viewModel.commandPath = [.waypoints]
+    viewModel.suspendPanel()
+    XCTAssertTrue(viewModel.isSuspended)
+
+    // Another flow (e.g. anchor alarm or notification) opens and closes the panel while suspended.
+    viewModel.openAnchorAlarmPanel()
+    XCTAssertFalse(viewModel.isSuspended)
+    viewModel.closePanel()
+    XCTAssertEqual(viewModel.activePanel, .none)
+
+    // Cancelling the earlier suspended session must not reopen the panel at root.
+    viewModel.resumePanel()
+    XCTAssertEqual(viewModel.activePanel, .none)
+    XCTAssertFalse(viewModel.isSuspended)
   }
 
   func testHandleSheetDismissedDuringRotationPreservesPath() {

@@ -23,8 +23,6 @@ struct WaypointListView: View {
   @Bindable var viewModel: WaypointListViewModel
   @State private var waypointToDelete: Waypoint?
   @State private var pendingGoToWaypointID: String?
-  @State private var isCreatingDraft = false
-  @State private var creationTask: Task<Void, Never>?
 
   private var replacesCurrentNavigation: Bool {
     viewModel.isNavigationActive
@@ -32,8 +30,8 @@ struct WaypointListView: View {
   
   private var screenActions: [MarineScreenAction] {
     [
-      MarineScreenAction(role: .primary, title: "New Waypoint", icon: .add, isDisabled: isCreatingDraft) {
-        createDraft()
+      MarineScreenAction(role: .primary, title: "New Waypoint", icon: .add) {
+        startWaypointPlacement()
       }
     ]
   }
@@ -95,9 +93,6 @@ struct WaypointListView: View {
     .marineListBackground()
     .marineInlineTitle("Waypoints", icon: .waypoint)
     .marineScreenActions(screenActions)
-    .onDisappear {
-      creationTask?.cancel()
-    }
     .environment(\.defaultMinListRowHeight, marineTheme.minTouchTarget)
     .alert(
       "Delete Waypoint?",
@@ -167,22 +162,35 @@ struct WaypointListView: View {
     }
   }
 
-  private func createDraft() {
-    guard !isCreatingDraft else { return }
-    isCreatingDraft = true
+  /// Hands the screen over to the chart so the user aims the crosshair where the new waypoint goes.
+  /// The panel is suspended (path preserved) and resumed on the new draft once confirmed, or on this list if cancelled.
+  ///
+  /// The closures only capture app-lifetime objects, never this view: on iPhone the panel is a sheet that is torn down
+  /// while the user aims on the chart.
+  private func startWaypointPlacement() {
+    // A wet-finger double tap before the panel finishes suspending must not start a second session.
+    guard chartViewModel.waypointAdjustmentSession == nil else { return }
     let waypointService = self.waypointService
-    let chartViewModel = self.chartViewModel
     let appViewModel = self.appViewModel
     let panelManager = self.panelManager
-    creationTask = Task { [weak waypointService, weak chartViewModel, weak appViewModel, weak panelManager] in
-      defer { isCreatingDraft = false }
-      guard let waypointService else { return }
-      let defaultName = await waypointService.generateDefaultName()
-      guard !Task.isCancelled, let chartViewModel, let appViewModel, let panelManager else { return }
-      let item = CoordinateWrapper(coordinate: chartViewModel.centerCoordinate, defaultName: defaultName)
-      appViewModel.prepareWaypointDraftViewModel(for: item, waypointService: waypointService)
-      panelManager.commandPath.append(.waypointDraft(item))
-    }
+    chartViewModel.startWaypointPositionAdjustment(
+      initialCoordinate: nil,
+      title: "Drag map to place the new waypoint",
+      onCancel: { [weak panelManager] in
+        panelManager?.resumePanel()
+      },
+      onConfirm: { [weak waypointService, weak appViewModel, weak panelManager] coordinate in
+        guard let waypointService, let appViewModel, let panelManager else { return }
+        // Only push the draft and reopen if the panel is still suspended on the waypoint list.
+        guard panelManager.isSuspended, panelManager.commandPath.last == .waypoints else { return }
+        let defaultName = waypointService.nextDefaultName()
+        let item = CoordinateWrapper(coordinate: coordinate, defaultName: defaultName)
+        appViewModel.prepareWaypointDraftViewModel(for: item, waypointService: waypointService)
+        panelManager.commandPath.append(.waypointDraft(item))
+        panelManager.resumePanel()
+      }
+    )
+    panelManager.suspendPanel()
   }
 }
 
