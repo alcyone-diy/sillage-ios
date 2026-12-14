@@ -62,7 +62,7 @@ nonisolated public final class OpenSeaMapRasterFetchPipeline: TileFetchPipeline,
       config.timeoutIntervalForRequest = 25
       config.timeoutIntervalForResource = 45
       config.httpAdditionalHeaders = [
-        "User-Agent": "Alcyone Sillage (iOS; marine navigation; contact@alcyone.app)"
+        "User-Agent": "Alcyone Sillage (iOS; marine navigation; +\(AppConstants.appURLString))"
       ]
       self.session = URLSession(configuration: config)
       self.ownsSession = true
