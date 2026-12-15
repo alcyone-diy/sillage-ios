@@ -83,7 +83,7 @@ iOSInjectionProject/
 
 # Custom specific ignores
 /maps/
-AppStore/screenshots/**/iphone/*.png
+AppStore/screenshots/*/*/*.png
 Secrets.xcconfig
 ROADMAP.md
 gpx

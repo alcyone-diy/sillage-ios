@@ -90,49 +90,6 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-clean_screenshots() {
-  local locales=()
-  if [[ -n "${FILTER_LOCALE}" ]]; then
-    local target_dir="${SCREENSHOTS_ROOT}/${FILTER_LOCALE}"
-    if [[ ! -d "${target_dir}" ]]; then
-      echo "❌ Locale directory not found: ${target_dir}" >&2
-      exit 1
-    fi
-    locales+=("${FILTER_LOCALE}")
-  else
-    while IFS= read -r dir; do
-      locales+=("$(basename "${dir}")")
-    done < <(find "${SCREENSHOTS_ROOT}" -mindepth 1 -maxdepth 1 -type d | sort)
-  fi
-
-  local removed=0
-  for loc in "${locales[@]}"; do
-    local out_dir="${SCREENSHOTS_ROOT}/${loc}/iphone"
-    [[ -d "${out_dir}" ]] || continue
-    if [[ -n "${FILTER_SHOT}" ]]; then
-      local png="${out_dir}/${FILTER_SHOT}.png"
-      if [[ -f "${png}" ]]; then
-        rm -f "${png}"
-        removed=$((removed + 1))
-      fi
-    else
-      while IFS= read -r png; do
-        rm -f "${png}"
-        removed=$((removed + 1))
-      done < <(find "${out_dir}" -maxdepth 1 -name "*.png")
-    fi
-  done
-
-  echo "🧹 Removed ${removed} screenshot(s)."
-}
-
-if [[ "${CLEAN}" -eq 1 ]]; then
-  clean_screenshots
-  if [[ "${CLEAN_ONLY}" -eq 1 ]]; then
-    exit 0
-  fi
-fi
-
 resolve_simulator_udid() {
   python3 - "$SIMULATOR_QUERY" <<'PY'
 import json, subprocess, sys
@@ -176,7 +133,63 @@ PY
 }
 
 SIM_UDID="$(resolve_simulator_udid)"
-echo "📱 Target simulator: ${SIM_UDID}"
+
+# Output folder is named after the simulator (e.g. "iPhone 18 Pro") so shots from different devices never mix.
+SIM_NAME="$(xcrun simctl list devices available -j | python3 -c '
+import json, sys
+udid = sys.argv[1]
+for items in json.load(sys.stdin).get("devices", {}).values():
+    for d in items:
+        if d["udid"] == udid:
+            print(d["name"])
+            sys.exit(0)
+sys.exit(1)
+' "${SIM_UDID}")"
+
+clean_screenshots() {
+  local locales=()
+  if [[ -n "${FILTER_LOCALE}" ]]; then
+    local target_dir="${SCREENSHOTS_ROOT}/${FILTER_LOCALE}"
+    if [[ ! -d "${target_dir}" ]]; then
+      echo "❌ Locale directory not found: ${target_dir}" >&2
+      exit 1
+    fi
+    locales+=("${FILTER_LOCALE}")
+  else
+    while IFS= read -r dir; do
+      locales+=("$(basename "${dir}")")
+    done < <(find "${SCREENSHOTS_ROOT}" -mindepth 1 -maxdepth 1 -type d | sort)
+  fi
+
+  local removed=0
+  for loc in "${locales[@]}"; do
+    local out_dir="${SCREENSHOTS_ROOT}/${loc}/${SIM_NAME}"
+    [[ -d "${out_dir}" ]] || continue
+    if [[ -n "${FILTER_SHOT}" ]]; then
+      local png="${out_dir}/${FILTER_SHOT}.png"
+      if [[ -f "${png}" ]]; then
+        rm -f "${png}"
+        removed=$((removed + 1))
+      fi
+    else
+      while IFS= read -r png; do
+        rm -f "${png}"
+        removed=$((removed + 1))
+      done < <(find "${out_dir}" -maxdepth 1 -name "*.png")
+    fi
+  done
+
+  echo "🧹 Removed ${removed} screenshot(s)."
+}
+
+if [[ "${CLEAN}" -eq 1 ]]; then
+  clean_screenshots
+  if [[ "${CLEAN_ONLY}" -eq 1 ]]; then
+    exit 0
+  fi
+fi
+
+echo "📱 Target simulator: ${SIM_NAME} (${SIM_UDID})"
 
 # Boot simulator if not already booted
 if ! xcrun simctl list devices | grep -q "${SIM_UDID}.*(Booted)"; then
@@ -265,7 +278,7 @@ print("SHOT_IDS=(" + " ".join(shlex.quote(s) for s in shots) + ")")
 PY
 )"
 
-  OUT_DIR="${SCREENSHOTS_ROOT}/${LOCALE}/iphone"
+  OUT_DIR="${SCREENSHOTS_ROOT}/${LOCALE}/${SIM_NAME}"
   mkdir -p "${OUT_DIR}"
   echo ""
   echo "🌍 Locale ${LOCALE} (${APPLE_LANG} / ${APPLE_LOCALE})"
