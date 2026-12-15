@@ -119,7 +119,8 @@ public struct MarineTelemetryHUDCard: View {
   let editMode: TelemetryEditMode
   let onItemTapped: ((String) -> Void)?
   let horizontalPadding: CGFloat?
-  let columnSpacing: CGFloat?
+  /// Gap after each column (`columns - 1` values); `nil` means `MarineTheme.Spacing.small` everywhere.
+  let columnGaps: [CGFloat]?
   /// Fixed cell width in the horizontal layout; `nil` lets each cell take the width of its text.
   let cellWidth: CGFloat?
   let dragDrop: TelemetryHUDDragDrop?
@@ -131,7 +132,7 @@ public struct MarineTelemetryHUDCard: View {
     layout: TelemetryHUDLayout = .horizontal,
     editMode: TelemetryEditMode = .none,
     horizontalPadding: CGFloat? = nil,
-    columnSpacing: CGFloat? = nil,
+    columnGaps: [CGFloat]? = nil,
     cellWidth: CGFloat? = nil,
     dragDrop: TelemetryHUDDragDrop? = nil,
     onCellFrameChanged: ((String, CGRect) -> Void)? = nil,
@@ -141,7 +142,7 @@ public struct MarineTelemetryHUDCard: View {
     self.layout = layout
     self.editMode = editMode
     self.horizontalPadding = horizontalPadding
-    self.columnSpacing = columnSpacing
+    self.columnGaps = columnGaps
     self.cellWidth = cellWidth
     self.dragDrop = dragDrop
     self.onCellFrameChanged = onCellFrameChanged
@@ -176,11 +177,11 @@ public struct MarineTelemetryHUDCard: View {
       // Cells are separated by MarineTheme.Spacing.small (8 pt) horizontally and vertically. A short vertical rule
       // sits in the middle of each gap between two cells of the same row, to tell the columns apart at a glance.
       let columnCount = max(1, columns)
-      let spacing = columnSpacing ?? MarineTheme.Spacing.small
-      let gridColumns = Array(
-        repeating: GridItem(.flexible(), spacing: spacing),
-        count: columnCount
-      )
+      // `GridItem.spacing` is the gap after its column, so each gap can differ (see `hudColumnGaps`).
+      let gaps = (0..<columnCount).map { index in
+        columnGaps.flatMap { $0.indices.contains(index) ? $0[index] : nil } ?? MarineTheme.Spacing.small
+      }
+      let gridColumns = gaps.map { GridItem(.flexible(), spacing: $0) }
 
       LazyVGrid(columns: gridColumns, spacing: MarineTheme.Spacing.small) {
         ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
@@ -192,7 +193,7 @@ public struct MarineTelemetryHUDCard: View {
                 Rectangle()
                   .fill(marineTheme.colors.border.opacity(0.4))
                   .frame(width: MarineTheme.Metrics.borderWidth, height: MarineTheme.Metrics.hudDividerHeight)
-                  .offset(x: spacing / 2)
+                  .offset(x: gaps[index % columnCount] / 2)
               }
             }
         }

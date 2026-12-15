@@ -207,12 +207,17 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     /// Cell width the 4-column HUD aims for (28 pt values).
     nonisolated static let hudCellWidth: CGFloat = 88.0
 
-    /// Gap between HUD columns. Below `hudFullWidth` (iPhone SE, 375 pt) the missing points come out of these gaps,
-    /// not out of the cells: 4 cells of 88 pt and 3 gaps of 7.67 pt fill 375 pt exactly, with no overflow.
-    nonisolated static func hudColumnSpacing(containerWidth: CGFloat) -> CGFloat {
-      guard containerWidth > 0 else { return small }
-      let fitted = (containerWidth - 4 * hudCellWidth) / 3
-      return min(small, max(fitted, 0))
+    /// Gaps between the HUD columns (`columns - 1` values, each applied after its column).
+    /// Every gap is `small` (8 pt), except below `hudFullWidth` (iPhone SE, 375 pt): the missing points all come out of
+    /// the middle gap (8, 7, 8), not out of the cells. Why: cells and the two outer gaps stay on whole pixels,
+    /// and a 1 pt difference in the middle goes unnoticed.
+    nonisolated static func hudColumnGaps(containerWidth: CGFloat, columns: Int) -> [CGFloat] {
+      guard columns > 1 else { return [] }
+      var gaps = Array(repeating: small, count: columns - 1)
+      guard containerWidth > 0, columns == 4 else { return gaps }
+      let deficit = max(hudFullWidth - containerWidth, 0)
+      gaps[1] = max(small - deficit, 0)
+      return gaps
     }
 
     /// Largest width shared out as margins (screen 440 pt = 376 + 64).

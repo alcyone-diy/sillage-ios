@@ -52,31 +52,38 @@ public struct VitalTelemetryHUD: View {
     self.onEditModeOpened = onEditModeOpened
   }
 
-  /// Technical Design Choice: Speculative-Free Layout Adaptation
-  /// Replaces multi-pass `ViewThatFits` measuring wrappers with explicit environment size class checks.
-  /// Compact horizontal size classes (e.g. iPhone portrait) use a 2-column grid layout,
-  /// while regular size classes (e.g. iPhone landscape, iPad) use a single horizontal strip.
+  /// Technical Design Choice: Fixed Cell Size, Variable Column Count
+  /// Cells always measure `hudCellWidth` with `hudColumnGaps` gaps, whatever the screen: extra width on iPad or an
+  /// open iPhone Duo adds columns (instruments wrap onto more cells per row) instead of stretching the instruments.
+  /// Compact width (iPhone portrait) keeps the fixed 4-column grid.
+  private var gridColumns: Int {
+    if horizontalSizeClass == .compact { return 4 }
+    let spacing = MarineTheme.Spacing.small
+    let available = containerWidth - 2 * margins.outer - 2 * margins.inner
+    let fitting = Int(((available + spacing) / (MarineTheme.Spacing.hudCellWidth + spacing)).rounded(.down))
+    return max(1, min(fitting, max(displayedMetrics.count, 1)))
+  }
+
   private var currentLayout: TelemetryHUDLayout {
-    if horizontalSizeClass == .compact {
-      return .grid(columns: 4)
-    } else {
-      return .horizontal
-    }
+    .grid(columns: gridColumns)
   }
 
   private var margins: (outer: CGFloat, inner: CGFloat) {
     MarineTheme.Spacing.hudHorizontalMargins(containerWidth: containerWidth)
   }
 
-  /// Width of one HUD cell in the grid layout, computed like the grid does it (card width minus its margins,
-  /// shared between the columns and their gaps). `nil` in the horizontal layout, where cells follow their text.
+  /// Width of one HUD cell: always the standard `hudCellWidth` once the width is known (the compact 4-column grid
+  /// fills the screen exactly with it, see `hudColumnGaps`).
   private var hudGridCellWidth: CGFloat? {
-    guard case .grid(let columns) = currentLayout, columns > 0, containerWidth > 0 else { return nil }
-    let count = CGFloat(columns)
-    let spacing = MarineTheme.Spacing.hudColumnSpacing(containerWidth: containerWidth)
-    let content = containerWidth - 2 * margins.outer - 2 * margins.inner
-    let width = (content - (count - 1) * spacing) / count
-    return width > 0 ? width : nil
+    containerWidth > 0 ? MarineTheme.Spacing.hudCellWidth : nil
+  }
+
+  /// Card width on wide screens, so the grid does not stretch its cells. `nil` in compact width, where the card fills the screen.
+  private var hudCardWidth: CGFloat? {
+    guard horizontalSizeClass != .compact, containerWidth > 0 else { return nil }
+    let count = CGFloat(gridColumns)
+    let gaps = MarineTheme.Spacing.hudColumnGaps(containerWidth: containerWidth, columns: gridColumns)
+    return count * MarineTheme.Spacing.hudCellWidth + gaps.reduce(0, +) + 2 * margins.inner
   }
 
   private var activeMetrics: [TelemetryMetric] {
@@ -141,13 +148,14 @@ public struct VitalTelemetryHUD: View {
       layout: currentLayout,
       editMode: isEditingHUD ? .remove : .none,
       horizontalPadding: margins.inner,
-      columnSpacing: MarineTheme.Spacing.hudColumnSpacing(containerWidth: containerWidth),
+      columnGaps: MarineTheme.Spacing.hudColumnGaps(containerWidth: containerWidth, columns: gridColumns),
       dragDrop: isEditingHUD ? dragDrop(isTray: false) : nil,
       onCellFrameChanged: { id, frame in
         dragGeometry.hudCellFrames[id] = frame
       },
       onItemTapped: isEditingHUD ? nil : { handleCellTap($0) }
     )
+    .frame(width: hudCardWidth)
     // Dropping on the card background (not on a cell) appends an instrument coming from the tray.
     .onGeometryChange(for: CGRect.self) { $0.frame(in: TelemetryHUDDragDrop.coordinateSpace) } action: { frame in
       dragGeometry.hudFrame = frame

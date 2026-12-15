@@ -129,18 +129,19 @@ final class TelemetryDisplayValueTests: XCTestCase {
   func testAdaptiveMarginsKeepTheTargetCellWidth() {
     for width: CGFloat in [376, 393, 402, 408, 430, 440] {
       let margins = MarineTheme.Spacing.hudHorizontalMargins(containerWidth: width)
-      let spacing = MarineTheme.Spacing.hudColumnSpacing(containerWidth: width)
-      let cell = (width - 2 * margins.outer - 2 * margins.inner - 3 * spacing) / 4
+      let gaps = MarineTheme.Spacing.hudColumnGaps(containerWidth: width, columns: 4).reduce(0, +)
+      let cell = (width - 2 * margins.outer - 2 * margins.inner - gaps) / 4
       XCTAssertEqual(cell, MarineTheme.Spacing.hudCellWidth, accuracy: 0.001, "width \(width)")
     }
   }
 
-  func testColumnSpacingEatsTheMissingPointsOnNarrowScreens() {
-    // 375 pt: 4 cells of 88 pt + 3 gaps fill the width exactly.
-    let narrow = MarineTheme.Spacing.hudColumnSpacing(containerWidth: 375)
-    XCTAssertEqual(4 * MarineTheme.Spacing.hudCellWidth + 3 * narrow, 375, accuracy: 0.001)
-    XCTAssertEqual(MarineTheme.Spacing.hudColumnSpacing(containerWidth: 376), 8)
-    XCTAssertEqual(MarineTheme.Spacing.hudColumnSpacing(containerWidth: 440), 8)
-    XCTAssertEqual(MarineTheme.Spacing.hudColumnSpacing(containerWidth: 0), 8)
+  func testMiddleGapEatsTheMissingPointOnNarrowScreens() {
+    // 375 pt: gaps 8, 7, 8 and 4 cells of 88 pt fill the width exactly.
+    let narrow = MarineTheme.Spacing.hudColumnGaps(containerWidth: 375, columns: 4)
+    XCTAssertEqual(narrow, [8, 7, 8])
+    XCTAssertEqual(4 * MarineTheme.Spacing.hudCellWidth + narrow.reduce(0, +), 375, accuracy: 0.001)
+    XCTAssertEqual(MarineTheme.Spacing.hudColumnGaps(containerWidth: 376, columns: 4), [8, 8, 8])
+    XCTAssertEqual(MarineTheme.Spacing.hudColumnGaps(containerWidth: 440, columns: 4), [8, 8, 8])
+    XCTAssertEqual(MarineTheme.Spacing.hudColumnGaps(containerWidth: 0, columns: 4), [8, 8, 8])
   }
 }
