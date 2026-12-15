@@ -5279,6 +5279,16 @@
         }
       }
     },
+    "Resize panel" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redimensionner le panneau"
+          }
+        }
+      }
+    },
     "Retry" : {
       "localizations" : {
         "fr" : {

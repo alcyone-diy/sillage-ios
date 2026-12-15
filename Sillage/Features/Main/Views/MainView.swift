@@ -35,8 +35,47 @@ struct ContentView: View {
   @State private var permissionGateType: PermissionGateType? = nil
   @State private var screenRegions: ScreenRegions? = nil
   @State private var spotlightMetric: TelemetryMetric? = nil
+  /// iPad portrait drawer detent. Reset whenever the panel closes so it always reopens at the medium height.
+  @State private var isPortraitDrawerLarge = false
   // Same diameter as the FAB buttons (shared with `MarineFABStyle`), needed to line the native compass up with them.
   @MarineFABDiameter private var fabSide: CGFloat
+
+  /// Trailing drawer width as a fraction of the screen; keep in sync with the `containerRelativeFrame(count: 3)` above.
+  private static let trailingDrawerWidthFraction: CGFloat = 1.0 / 3.0
+  private static let portraitDrawerMediumFraction: CGFloat = 0.40
+  private static let portraitDrawerLargeFraction: CGFloat = 0.85
+
+  /// Grab handle of the iPad portrait drawer: drag up / down or tap to switch detent, drag down from medium to close.
+  /// Why: a fixed 40 % drawer hid most of the Command Panel and deeper screens, and unlike the iPhone sheet could not grow.
+  private var portraitDrawerHandle: some View {
+    Capsule()
+      .fill(Color.secondary.opacity(0.5))
+      .frame(width: MarineTheme.Spacing.drawerHandleWidth, height: MarineTheme.Spacing.drawerHandleHeight)
+      // Narrow hit strip so it never covers the close button in the leading corner.
+      .frame(width: MarineTheme.Spacing.drawerHandleHitWidth, height: marineTheme.minTouchTarget, alignment: .top)
+      .padding(.top, MarineTheme.Spacing.small)
+      .contentShape(Rectangle())
+      .onTapGesture {
+        isPortraitDrawerLarge.toggle()
+      }
+      .gesture(
+        DragGesture(minimumDistance: 10)
+          .onEnded { value in
+            let travel = value.translation.height
+            if travel < 0 {
+              isPortraitDrawerLarge = true
+            } else if isPortraitDrawerLarge {
+              isPortraitDrawerLarge = false
+            } else {
+              panelManagerViewModel.closePanel()
+            }
+          }
+      )
+      .accessibilityElement()
+      .accessibilityLabel("Resize panel")
+      .accessibilityAddTraits(.isButton)
+      .accessibilityAction { isPortraitDrawerLarge.toggle() }
+  }
 
   private var interactionState: ChartInteractionState {
     chartViewModel.interactionState(
@@ -52,6 +91,10 @@ struct ContentView: View {
       let useNativeSheet = isPhone && isPortrait
       // `nil` on every screen without a side column or a fold: the two bottom corners are used, as before.
       let controlsLayout = mapControlsLayout(safeArea: geo.safeAreaInsets)
+      // Width taken by the custom trailing drawer (landscape iPad / iPhone), `0` when it is closed or not used.
+      let trailingDrawerInset: CGFloat =
+        (!useNativeSheet && !isPortrait && panelManagerViewModel.activePanel != .none)
+        ? geo.size.width * Self.trailingDrawerWidthFraction : 0
 
       // ZStack so the map occupies the entire space (ignoring safe areas)
       ZStack {
@@ -123,6 +166,7 @@ struct ContentView: View {
         // UI Overlay (Focus Mode during Action Confirmation Cards: Top Dashboard & Command Panel Button hidden; Location Button remains visible elevated above the card)
         VStack {
           if !interactionState.isActionConfirmationCardActive {
+            VStack {
             // Top Marine Dashboard
             marineDashboard
 
@@ -156,6 +200,11 @@ struct ContentView: View {
               .padding(.horizontal)
               .transition(.move(edge: .top).combined(with: .opacity))
             }
+            }
+            // Why: the trailing drawer is drawn above the overlay; without this inset it hides the end of the HUD
+            // (and the banners), so a vital instrument such as RNG would be cut off while the panel is open.
+            .padding(.trailing, trailingDrawerInset)
+            .animation(.easeInOut(duration: 0.25), value: trailingDrawerInset)
           }
 
           Spacer()
@@ -224,14 +273,16 @@ struct ContentView: View {
         // 2. Custom Drawers (For iPad and iPhone Landscape)
         if !useNativeSheet && panelManagerViewModel.activePanel != .none {
           if isPortrait {
-            // iPad Portrait: Custom Bottom Drawer
+            // iPad Portrait: Custom Bottom Drawer (medium / large detents, like the iPhone sheet)
             VStack(spacing: 0) {
               Spacer()
               panelView
                   .background(Material.thickMaterial)
-                  .frame(height: geo.size.height * 0.40)
+                  .overlay(alignment: .top) { portraitDrawerHandle }
+                  .frame(height: geo.size.height * (isPortraitDrawerLarge ? Self.portraitDrawerLargeFraction : Self.portraitDrawerMediumFraction))
                   .clipShape(UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20))
                   .ignoresSafeArea(.all, edges: .bottom)
+                  .animation(.spring(response: 0.35, dampingFraction: 0.85), value: isPortraitDrawerLarge)
             }
             .transition(.move(edge: .bottom))
             .zIndex(1)
@@ -242,7 +293,7 @@ struct ContentView: View {
                 panelView
                     .background(Material.thickMaterial)
                     // Use 33% of screen width for the side drawer
-                    .containerRelativeFrame(.horizontal, count: 3, span: 1, spacing: 0)
+                    .containerRelativeFrame(.horizontal, count: 3, span: 1, spacing: 0) // = trailingDrawerWidthFraction
                     // Why a mask and not `clipShape`: on the iPhone Duo inner screen the drawer's NavigationStack
                     // draws its back and toolbar buttons in the trailing safe area (under the clock). `clipShape`
                     // stops at the frame and hides them; this shape reaches the screen edge.
@@ -263,6 +314,7 @@ struct ContentView: View {
       }
       .onChange(of: panelManagerViewModel.activePanel, initial: true) { _, newPanel in
         if useNativeSheet { localSheetPresented = (newPanel != .none) }
+        if newPanel == .none { isPortraitDrawerLarge = false }
       }
       .onChange(of: useNativeSheet) { _, isNowSheet in
         var transaction = Transaction()

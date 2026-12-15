@@ -183,6 +183,11 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     nonisolated static let large: CGFloat = 24
     nonisolated static let extraLarge: CGFloat = 32
 
+    /// Grab handle of the iPad portrait drawer (visible capsule, and the narrow strip that receives the gesture).
+    nonisolated static let drawerHandleWidth: CGFloat = 36
+    nonisolated static let drawerHandleHeight: CGFloat = 5
+    nonisolated static let drawerHandleHitWidth: CGFloat = 120
+
     /// Standard top offset for floating top telemetry HUD cards below the safe area
     nonisolated static let hudCardTopPadding: CGFloat = 10.0
 
