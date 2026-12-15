@@ -40,40 +40,52 @@ struct ContentView: View {
   /// Landscape drawer detent (1/3 or 1/2 of the width). Reset whenever the panel closes.
   @State private var isLandscapeDrawerWide = false
   /// Live finger travel on the drawer handles, so the drawers follow the finger instead of jumping at the end.
-  /// `GestureState` resets itself on end or cancel, which also covers an interrupted gesture.
-  @GestureState private var portraitDrawerDrag: CGFloat = 0
-  @GestureState private var landscapeDrawerDrag: CGFloat = 0
+  /// `GestureState` resets itself on end or cancel, which also covers an interrupted gesture. The reset is animated:
+  /// a release that lands on the same detent changes no observed value, so without it the drawer would jump back.
+  @GestureState(resetTransaction: Transaction(animation: MarineTheme.Metrics.drawerSettleAnimation))
+  private var portraitDrawerDrag: CGFloat = 0
+  @GestureState(resetTransaction: Transaction(animation: MarineTheme.Metrics.drawerSettleAnimation))
+  private var landscapeDrawerDrag: CGFloat = 0
+  /// Geometry frozen at the release that closes a drawer. Why: the drag state resets to 0 as the panel leaves, which
+  /// would pull the drawer back to its detent before the exit transition; frozen, it slides out from where it was
+  /// dropped. Cleared when the panel opens again.
+  @State private var closingPortraitDrawer: DrawerGeometry?
+  @State private var closingLandscapeDrawer: DrawerGeometry?
+
+  /// Size along the drawer's axis (height / width) and how far the whole drawer is pushed towards closing.
+  private struct DrawerGeometry {
+    var length: CGFloat
+    var offset: CGFloat
+  }
   // Same diameter as the FAB buttons (shared with `MarineFABStyle`), needed to line the native compass up with them.
   @MarineFABDiameter private var fabSide: CGFloat
 
-  /// Trailing drawer width as a fraction of the screen (narrow / wide detent).
-  private static let trailingDrawerWidthFraction: CGFloat = 1.0 / 3.0
-  private static let trailingDrawerWideFraction: CGFloat = 1.0 / 2.0
-  private static let portraitDrawerMediumFraction: CGFloat = 0.40
-  private static let portraitDrawerLargeFraction: CGFloat = 0.85
-  /// A released drawer closes when its projected size falls below this share of the narrow / medium detent.
-  private static let drawerCloseThreshold: CGFloat = 0.7
-
-  /// Live portrait drawer geometry: the height follows the finger between the medium and large detents; dragging down
-  /// past medium slides the whole drawer down (towards closing) instead of squeezing its content.
-  private func portraitDrawerLayout(screenHeight: CGFloat) -> (height: CGFloat, offset: CGFloat) {
-    let medium = screenHeight * Self.portraitDrawerMediumFraction
-    let large = screenHeight * Self.portraitDrawerLargeFraction
-    let target = (isPortraitDrawerLarge ? large : medium) - portraitDrawerDrag
-    return (min(max(target, medium), large), max(medium - target, 0))
+  /// Portrait drawer geometry for a given finger travel: the height follows the finger between the medium and large
+  /// detents; dragging down past medium slides the whole drawer down (towards closing) instead of squeezing its content.
+  private func portraitDrawerLayout(screenHeight: CGFloat, drag: CGFloat) -> DrawerGeometry {
+    let medium = screenHeight * MarineTheme.Metrics.portraitDrawerMediumFraction
+    let large = screenHeight * MarineTheme.Metrics.portraitDrawerLargeFraction
+    let target = (isPortraitDrawerLarge ? large : medium) - drag
+    return DrawerGeometry(length: min(max(target, medium), large), offset: max(medium - target, 0))
   }
 
   /// Grab handle of the iPad portrait drawer: drag it (the drawer follows the finger) or tap to switch detent; a drag
   /// down from medium closes the panel.
   /// Why: a fixed 40 % drawer hid most of the Command Panel and deeper screens, and unlike the iPhone sheet could not grow.
   private func portraitDrawerHandle(screenHeight: CGFloat) -> some View {
-    Capsule()
-      .fill(Color.secondary.opacity(0.5))
-      .frame(width: MarineTheme.Spacing.drawerHandleWidth, height: MarineTheme.Spacing.drawerHandleHeight)
-      // Narrow hit strip so it never covers the close button in the leading corner.
-      .frame(width: MarineTheme.Spacing.drawerHandleHitWidth, height: marineTheme.minTouchTarget, alignment: .top)
-      .padding(.top, MarineTheme.Spacing.small)
+    let hitHeight = max(marineTheme.minTouchTarget, MarineTheme.Spacing.drawerHandleMinHitHeight)
+    // The grab zone is the drawer's whole top edge. It lies mostly over the map, so it never covers the close button
+    // or the title inside the drawer.
+    return Color.clear
+      .frame(maxWidth: .infinity)
+      .frame(height: hitHeight)
+      .overlay(alignment: .bottom) {
+        Capsule()
+          .fill(Color.secondary.opacity(MarineTheme.Metrics.drawerHandleOpacity))
+          .frame(width: MarineTheme.Spacing.drawerHandleWidth, height: MarineTheme.Spacing.drawerHandleHeight)
+      }
       .contentShape(Rectangle())
+      .offset(y: -(hitHeight - MarineTheme.Spacing.drawerHandleOverlap))
       .onTapGesture {
         isPortraitDrawerLarge.toggle()
       }
@@ -84,11 +96,12 @@ struct ContentView: View {
             state = value.translation.height
           }
           .onEnded { value in
-            let medium = screenHeight * Self.portraitDrawerMediumFraction
-            let large = screenHeight * Self.portraitDrawerLargeFraction
+            let medium = screenHeight * MarineTheme.Metrics.portraitDrawerMediumFraction
+            let large = screenHeight * MarineTheme.Metrics.portraitDrawerLargeFraction
             // The predicted end lets a quick flick count even when the finger travelled little.
             let projected = (isPortraitDrawerLarge ? large : medium) - value.predictedEndTranslation.height
-            if projected < medium * Self.drawerCloseThreshold {
+            if projected < medium * MarineTheme.Metrics.drawerCloseThreshold {
+              closingPortraitDrawer = portraitDrawerLayout(screenHeight: screenHeight, drag: value.translation.height)
               panelManagerViewModel.closePanel()
             } else {
               isPortraitDrawerLarge = projected > (medium + large) / 2
@@ -101,13 +114,13 @@ struct ContentView: View {
       .accessibilityAction { isPortraitDrawerLarge.toggle() }
   }
 
-  /// Live landscape drawer geometry: the width follows the finger between the narrow and wide detents; dragging right
-  /// past narrow slides the whole drawer out (towards closing) instead of squeezing its content.
-  private func landscapeDrawerLayout(screenWidth: CGFloat) -> (width: CGFloat, offset: CGFloat) {
-    let narrow = screenWidth * Self.trailingDrawerWidthFraction
-    let wide = screenWidth * Self.trailingDrawerWideFraction
-    let target = (isLandscapeDrawerWide ? wide : narrow) - landscapeDrawerDrag
-    return (min(max(target, narrow), wide), max(narrow - target, 0))
+  /// Landscape drawer geometry for a given finger travel: the width follows the finger between the narrow and wide
+  /// detents; dragging right past narrow slides the whole drawer out (towards closing) instead of squeezing its content.
+  private func landscapeDrawerLayout(screenWidth: CGFloat, drag: CGFloat) -> DrawerGeometry {
+    let narrow = screenWidth * MarineTheme.Metrics.landscapeDrawerNarrowFraction
+    let wide = screenWidth * MarineTheme.Metrics.landscapeDrawerWideFraction
+    let target = (isLandscapeDrawerWide ? wide : narrow) - drag
+    return DrawerGeometry(length: min(max(target, narrow), wide), offset: max(narrow - target, 0))
   }
 
   /// Grab handle on the leading edge of the landscape drawer: drag it (the drawer follows the finger) or tap to switch
@@ -115,14 +128,17 @@ struct ContentView: View {
   /// Why: the drawer was fixed at 1/3 of the screen, too narrow for deep screens.
   private func landscapeDrawerHandle(screenWidth: CGFloat) -> some View {
     let hitWidth = max(marineTheme.minTouchTarget, MarineTheme.Spacing.drawerSideHandleMinHitWidth)
-    return Capsule()
-      .fill(Color.secondary.opacity(0.8))
-      .frame(width: MarineTheme.Spacing.drawerSideHandleThickness, height: MarineTheme.Spacing.drawerSideHandleLength)
-      .padding(.trailing, MarineTheme.Spacing.tiny)
-      // The strip mostly lies over the map, so it never steals taps from the list icons at the drawer's leading edge.
-      .frame(width: hitWidth, height: MarineTheme.Spacing.drawerSideHandleHitLength, alignment: .trailing)
+    // The grab zone is the drawer's whole leading edge, top to bottom. It lies mostly over the map, so it never
+    // steals taps from the list icons inside the drawer.
+    return Color.clear
+      .frame(width: hitWidth)
+      .overlay(alignment: .trailing) {
+        Capsule()
+          .fill(Color.secondary.opacity(MarineTheme.Metrics.drawerSideHandleOpacity))
+          .frame(width: MarineTheme.Spacing.drawerSideHandleThickness, height: MarineTheme.Spacing.drawerSideHandleLength)
+      }
       .contentShape(Rectangle())
-      .offset(x: -(hitWidth - MarineTheme.Spacing.large / 2))
+      .offset(x: -(hitWidth - MarineTheme.Spacing.drawerSideHandleOverlap))
       .onTapGesture {
         isLandscapeDrawerWide.toggle()
       }
@@ -134,10 +150,11 @@ struct ContentView: View {
             state = value.translation.width
           }
           .onEnded { value in
-            let narrow = screenWidth * Self.trailingDrawerWidthFraction
-            let wide = screenWidth * Self.trailingDrawerWideFraction
+            let narrow = screenWidth * MarineTheme.Metrics.landscapeDrawerNarrowFraction
+            let wide = screenWidth * MarineTheme.Metrics.landscapeDrawerWideFraction
             let projected = (isLandscapeDrawerWide ? wide : narrow) - value.predictedEndTranslation.width
-            if projected < narrow * Self.drawerCloseThreshold {
+            if projected < narrow * MarineTheme.Metrics.drawerCloseThreshold {
+              closingLandscapeDrawer = landscapeDrawerLayout(screenWidth: screenWidth, drag: value.translation.width)
               panelManagerViewModel.closePanel()
             } else {
               isLandscapeDrawerWide = projected > (narrow + wide) / 2
@@ -165,10 +182,11 @@ struct ContentView: View {
       // `nil` on every screen without a side column or a fold: the two bottom corners are used, as before.
       let controlsLayout = mapControlsLayout(safeArea: geo.safeAreaInsets)
       // Width taken by the custom trailing drawer (landscape iPad / iPhone), `0` when it is closed or not used.
-      let landscapeDrawer = landscapeDrawerLayout(screenWidth: geo.size.width)
+      let landscapeDrawer = closingLandscapeDrawer
+        ?? landscapeDrawerLayout(screenWidth: geo.size.width, drag: landscapeDrawerDrag)
       let trailingDrawerInset: CGFloat =
         (!useNativeSheet && !isPortrait && panelManagerViewModel.activePanel != .none)
-        ? landscapeDrawer.width - landscapeDrawer.offset : 0
+        ? landscapeDrawer.length - landscapeDrawer.offset : 0
 
       // ZStack so the map occupies the entire space (ignoring safe areas)
       ZStack {
@@ -351,15 +369,18 @@ struct ContentView: View {
             // iPad Portrait: Custom Bottom Drawer (medium / large detents, like the iPhone sheet)
             VStack(spacing: 0) {
               Spacer()
-              let portraitDrawer = portraitDrawerLayout(screenHeight: geo.size.height)
+              let portraitDrawer = closingPortraitDrawer
+                ?? portraitDrawerLayout(screenHeight: geo.size.height, drag: portraitDrawerDrag)
               panelView
                   .background(Material.thickMaterial)
-                  .overlay(alignment: .top) { portraitDrawerHandle(screenHeight: geo.size.height) }
-                  .frame(height: portraitDrawer.height)
+                  .frame(height: portraitDrawer.length)
                   .clipShape(UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20))
+                  // After the clip (the grab zone extends above the drawer, over the map) but before the safe-area
+                  // shift, so the handle stays aligned with the drawer's visible top edge.
+                  .overlay(alignment: .top) { portraitDrawerHandle(screenHeight: geo.size.height) }
                   .ignoresSafeArea(.all, edges: .bottom)
                   .offset(y: portraitDrawer.offset)
-                  .animation(.spring(response: 0.35, dampingFraction: 0.85), value: isPortraitDrawerLarge)
+                  .animation(MarineTheme.Metrics.drawerSettleAnimation, value: isPortraitDrawerLarge)
             }
             .transition(.move(edge: .bottom))
             .zIndex(1)
@@ -369,10 +390,10 @@ struct ContentView: View {
                 Spacer()
                 panelView
                     // Why: the grab handle sits on the drawer's leading edge; without this inset it touches the content.
-                    .padding(.leading, MarineTheme.Spacing.small)
+                    .padding(.leading, MarineTheme.Spacing.drawerSideHandleContentInset)
                     .background(Material.thickMaterial)
                     // 1/3 of the screen width by default, 1/2 once widened with the handle
-                    .frame(width: landscapeDrawer.width)
+                    .frame(width: landscapeDrawer.length)
                     // Why a mask and not `clipShape`: on the iPhone Duo inner screen the drawer's NavigationStack
                     // draws its back and toolbar buttons in the trailing safe area (under the clock). `clipShape`
                     // stops at the frame and hides them; this shape reaches the screen edge.
@@ -383,7 +404,7 @@ struct ContentView: View {
                     .ignoresSafeArea(.all, edges: [.top, .bottom, .trailing])
                     .overlay(alignment: .leading) { landscapeDrawerHandle(screenWidth: geo.size.width) }
                     .offset(x: landscapeDrawer.offset)
-                    .animation(.spring(response: 0.35, dampingFraction: 0.85), value: isLandscapeDrawerWide)
+                    .animation(MarineTheme.Metrics.drawerSettleAnimation, value: isLandscapeDrawerWide)
             }
             .transition(.move(edge: .trailing))
             .zIndex(1)
@@ -396,6 +417,10 @@ struct ContentView: View {
       }
       .onChange(of: panelManagerViewModel.activePanel, initial: true) { _, newPanel in
         if useNativeSheet { localSheetPresented = (newPanel != .none) }
+        if newPanel != .none {
+          closingPortraitDrawer = nil
+          closingLandscapeDrawer = nil
+        }
         if newPanel == .none {
           isPortraitDrawerLarge = false
           isLandscapeDrawerWide = false

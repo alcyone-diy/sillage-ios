@@ -124,6 +124,19 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     static let borderWidth: CGFloat = 1.0
     static let heroIconSize: CGFloat = 56.0
     static let paginationDotSize: CGFloat = 6.0
+
+    /// Drawer detents, as a share of the screen: landscape trailing drawer width, iPad portrait drawer height.
+    static let landscapeDrawerNarrowFraction: CGFloat = 1.0 / 3.0
+    static let landscapeDrawerWideFraction: CGFloat = 1.0 / 2.0
+    static let portraitDrawerMediumFraction: CGFloat = 0.40
+    static let portraitDrawerLargeFraction: CGFloat = 0.85
+    /// A released drawer closes when its projected size falls below this share of its smallest detent.
+    static let drawerCloseThreshold: CGFloat = 0.7
+    /// Grab handle capsule opacities (portrait handle / landscape side handle, the latter being the more visible one).
+    static let drawerHandleOpacity: Double = 0.5
+    static let drawerSideHandleOpacity: Double = 0.8
+    /// Spring used when a drawer settles on a detent after a drag (also the reset animation of the drag state).
+    static let drawerSettleAnimation: Animation = .spring(response: 0.35, dampingFraction: 0.85)
     static let shadowRadius: CGFloat = 4.0
     static let shadowOffset: CGFloat = 2.0
 
@@ -186,12 +199,21 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     /// Grab handle of the iPad portrait drawer (visible capsule, and the narrow strip that receives the gesture).
     nonisolated static let drawerHandleWidth: CGFloat = 36
     nonisolated static let drawerHandleHeight: CGFloat = 5
-    nonisolated static let drawerHandleHitWidth: CGFloat = 120
+    /// Gap between the drawer's top edge and the portrait handle.
+    nonisolated static let drawerHandleEdgeGap: CGFloat = 8
+    /// How far the portrait handle's grab strip reaches into the drawer (edge gap + capsule); the rest lies over the map.
+    nonisolated static let drawerHandleOverlap: CGFloat = drawerHandleEdgeGap + drawerHandleHeight
+    nonisolated static let drawerHandleMinHitHeight: CGFloat = 66
     /// Grab handle on the leading edge of the landscape drawer (visible capsule, and the strip that receives the gesture).
-    nonisolated static let drawerSideHandleThickness: CGFloat = 8
+    nonisolated static let drawerSideHandleThickness: CGFloat = 5
     nonisolated static let drawerSideHandleLength: CGFloat = 56
-    nonisolated static let drawerSideHandleHitLength: CGFloat = 160
-    nonisolated static let drawerSideHandleMinHitWidth: CGFloat = 44
+    nonisolated static let drawerSideHandleMinHitWidth: CGFloat = 66
+    /// Gap between the drawer's edge and the side handle, so the handle never touches the border.
+    nonisolated static let drawerSideHandleEdgeGap: CGFloat = 6
+    /// How far the side handle's hit strip reaches into the drawer (edge gap + capsule); the rest lies over the map.
+    nonisolated static let drawerSideHandleOverlap: CGFloat = drawerSideHandleEdgeGap + drawerSideHandleThickness
+    /// Leading inset of the landscape drawer's content, keeping it clear of the side handle.
+    nonisolated static let drawerSideHandleContentInset: CGFloat = 12
 
     /// Standard top offset for floating top telemetry HUD cards below the safe area
     nonisolated static let hudCardTopPadding: CGFloat = 10.0
