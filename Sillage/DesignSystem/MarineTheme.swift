@@ -187,6 +187,11 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     nonisolated static let drawerHandleWidth: CGFloat = 36
     nonisolated static let drawerHandleHeight: CGFloat = 5
     nonisolated static let drawerHandleHitWidth: CGFloat = 120
+    /// Grab handle on the leading edge of the landscape drawer (visible capsule, and the strip that receives the gesture).
+    nonisolated static let drawerSideHandleThickness: CGFloat = 8
+    nonisolated static let drawerSideHandleLength: CGFloat = 56
+    nonisolated static let drawerSideHandleHitLength: CGFloat = 160
+    nonisolated static let drawerSideHandleMinHitWidth: CGFloat = 44
 
     /// Standard top offset for floating top telemetry HUD cards below the safe area
     nonisolated static let hudCardTopPadding: CGFloat = 10.0
