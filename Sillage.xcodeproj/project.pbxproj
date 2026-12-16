@@ -467,6 +467,7 @@
 				);
 				OTHER_SWIFT_FLAGS = "$(inherited) -DSQLITE_HAS_CODEC";
 				SDKROOT = iphoneos;
+				SILLAGE_URL_SCHEME = "sillage-debug";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -540,6 +541,7 @@
 				);
 				OTHER_SWIFT_FLAGS = "$(inherited) -DSQLITE_HAS_CODEC";
 				SDKROOT = iphoneos;
+				SILLAGE_URL_SCHEME = sillage;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_VERSION = 6.0;

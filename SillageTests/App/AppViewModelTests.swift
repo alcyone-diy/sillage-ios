@@ -77,4 +77,65 @@ final class AppViewModelTests: XCTestCase {
     viewModel.handleNotification(identifier: NotificationIntent.barometerDrop.rawValue)
     XCTAssertEqual(viewModel.pendingNotificationIntent, .barometerDrop)
   }
+
+  func testAnchorDeepLinkSetsPendingIntentWhenReady() async throws {
+    let viewModel = AppViewModel(preferencesService: MockPreferencesService())
+    viewModel.isReady = true
+
+    let releaseURL = try XCTUnwrap(URL(string: "sillage://anchor"))
+    await viewModel.processIncomingURL(releaseURL)
+
+    XCTAssertEqual(viewModel.pendingNotificationIntent, .anchorWatch)
+    XCTAssertFalse(viewModel.showImportError)
+    XCTAssertNil(viewModel.importError)
+
+    viewModel.pendingNotificationIntent = nil
+    let debugURL = try XCTUnwrap(URL(string: "sillage-debug://anchor?source=live_activity"))
+    await viewModel.processIncomingURL(debugURL)
+
+    XCTAssertEqual(viewModel.pendingNotificationIntent, .anchorWatch)
+    XCTAssertFalse(viewModel.showImportError)
+    XCTAssertNil(viewModel.importError)
+  }
+
+  func testAnchorDeepLinkDeferredUntilReady() async throws {
+    let viewModel = AppViewModel(preferencesService: MockPreferencesService())
+    viewModel.isReady = false
+
+    let url = try XCTUnwrap(URL(string: "sillage://anchor"))
+    await viewModel.processIncomingURL(url)
+
+    XCTAssertNil(viewModel.pendingNotificationIntent)
+    XCTAssertFalse(viewModel.showImportError)
+    XCTAssertNil(viewModel.importError)
+
+    viewModel.isReady = true
+    viewModel.processDeferredIntent()
+
+    XCTAssertEqual(viewModel.pendingNotificationIntent, .anchorWatch)
+  }
+
+  func testAnchorDeepLinkHandledSynchronouslyViaHandleIncomingURL() throws {
+    let viewModel = AppViewModel(preferencesService: MockPreferencesService())
+    viewModel.isReady = true
+
+    let url = try XCTUnwrap(URL(string: "sillage-debug://anchor"))
+    viewModel.handleIncomingURL(url)
+
+    XCTAssertEqual(viewModel.pendingNotificationIntent, .anchorWatch)
+    XCTAssertFalse(viewModel.showImportError)
+    XCTAssertNil(viewModel.importError)
+  }
+
+  func testUnrecognizedSillageSchemeURLDoesNotTriggerChartImportError() async throws {
+    let viewModel = AppViewModel(preferencesService: MockPreferencesService())
+    viewModel.isReady = true
+
+    let url = try XCTUnwrap(URL(string: "sillage://unknown"))
+    await viewModel.processIncomingURL(url)
+
+    XCTAssertNil(viewModel.pendingNotificationIntent)
+    XCTAssertFalse(viewModel.showImportError)
+    XCTAssertNil(viewModel.importError)
+  }
 }

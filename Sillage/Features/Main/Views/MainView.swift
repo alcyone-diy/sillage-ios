@@ -581,7 +581,7 @@ struct ContentView: View {
           panelManagerViewModel.commandPath.append(.baroAlarm)
         }
         panelManagerViewModel.openPanel(.command)
-      case .anchorDragging, .anchorGPSDegraded:
+      case .anchorWatch, .anchorDragging, .anchorGPSDegraded:
         if panelManagerViewModel.commandPath.last != .anchorAlarm {
           panelManagerViewModel.commandPath.append(.anchorAlarm)
         }

@@ -214,4 +214,38 @@ final class AppDelegateTests: XCTestCase {
       XCTFail("Expected state to remain .error")
     }
   }
+
+  func testRouteIncomingURL_bufferedBeforeReady_drainsOnceBootstrapCompletes() async throws {
+    let url = try XCTUnwrap(URL(string: "sillage://anchor"))
+    sut.routeIncomingURL(url)
+
+    await sut.bootstrapEnvironmentAndDrainNotifications()
+
+    guard case .ready(let container) = environment.state else {
+      XCTFail("Expected environment to reach .ready")
+      return
+    }
+
+    // Navigation intent remains deferred until UI mounts (`isReady = true`)
+    XCTAssertNil(container.appViewModel.pendingNotificationIntent)
+    XCTAssertFalse(container.appViewModel.showImportError)
+    container.appViewModel.isReady = true
+    container.appViewModel.processDeferredIntent()
+    XCTAssertEqual(container.appViewModel.pendingNotificationIntent, .anchorWatch)
+  }
+
+  func testRouteIncomingURL_whenAlreadyReady_forwardsDirectlyToAppViewModel() async throws {
+    await sut.bootstrapEnvironmentAndDrainNotifications()
+    guard case .ready(let container) = environment.state else {
+      XCTFail("Expected environment to reach .ready")
+      return
+    }
+    container.appViewModel.isReady = true
+
+    let url = try XCTUnwrap(URL(string: "sillage-debug://anchor"))
+    sut.routeIncomingURL(url)
+
+    XCTAssertEqual(container.appViewModel.pendingNotificationIntent, .anchorWatch)
+    XCTAssertFalse(container.appViewModel.showImportError)
+  }
 }

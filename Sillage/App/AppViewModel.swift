@@ -12,6 +12,7 @@ import Foundation
 import Observation
 import OSLog
 import CoreLocation
+import SillageLiveActivityShared
 
 public struct CoordinateWrapper: Identifiable, Hashable, Equatable {
   public let id: UUID
@@ -92,12 +93,25 @@ final class AppViewModel {
   }
 
   func handleIncomingURL(_ url: URL) {
+    if handleNonFileURLIfApplicable(url) {
+      return
+    }
     Task { [weak self] in
-      await self?.processIncomingURL(url)
+      await self?.importChart(from: url)
     }
   }
 
   func processIncomingURL(_ url: URL) async {
+    if handleNonFileURLIfApplicable(url) {
+      return
+    }
+    await importChart(from: url)
+  }
+
+  /// Intercepts non-file URLs owned by Sillage (OAuth callbacks and custom-scheme deep links)
+  /// before `ChartImportService` can treat them as invalid `.mbtiles` imports.
+  @discardableResult
+  private func handleNonFileURLIfApplicable(_ url: URL) -> Bool {
     // OAuth callback (HTTPS / Associated Domains): ASWebAuthenticationSession intercepts it itself.
     // If it still lands here (link opened by hand), it is not a chart to import: no import error.
     let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
@@ -105,8 +119,24 @@ final class AppViewModel {
        components?.host == AppConstants.GeoGarage.oauthCallbackHost,
        components?.path == AppConstants.GeoGarage.oauthCallbackPath {
       Logger.network.info("Ignoring OAuth callback URL delivered outside the authentication session.")
-      return
+      return true
     }
+
+    if AnchorLiveActivityDeepLink.isAnchorURL(url) {
+      Logger.anchor.info("⚓️ Routing anchor watch deep link to anchor panel.")
+      dispatchIntent(.anchorWatch)
+      return true
+    }
+
+    if AnchorLiveActivityDeepLink.isSupportedScheme(url) {
+      Logger.system.warning("Ignoring unrecognized Sillage deep link URL.")
+      return true
+    }
+
+    return false
+  }
+
+  private func importChart(from url: URL) async {
     do {
       try await chartImportService.handleIncomingURL(url)
     } catch let error as ChartImportError {
@@ -124,6 +154,11 @@ final class AppViewModel {
   @MainActor
   func handleNotification(identifier: String) {
     guard let intent = NotificationIntent(rawValue: identifier) else { return }
+    dispatchIntent(intent)
+  }
+
+  @MainActor
+  private func dispatchIntent(_ intent: NotificationIntent) {
     // CRITICAL MARINE SAFETY: Lock-screen / background silence actions must cut the anchor siren
     // immediately as soon as services are ready, even when no UI scene has mounted (`isReady == false`).
     if intent == .anchorActionSilence {

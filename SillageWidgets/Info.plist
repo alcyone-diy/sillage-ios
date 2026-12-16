@@ -12,5 +12,7 @@
 		<key>NSExtensionPointIdentifier</key>
 		<string>com.apple.widgetkit-extension</string>
 	</dict>
+	<key>SILLAGE_URL_SCHEME</key>
+	<string>$(SILLAGE_URL_SCHEME)</string>
 </dict>
 </plist>

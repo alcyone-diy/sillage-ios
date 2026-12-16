@@ -18,12 +18,21 @@ struct SillageApp: App {
 
   var body: some Scene {
     WindowGroup {
-      if AppDelegate.isRunningUnitTests {
-        // Prevent the host app from booting MapLibre and live services during unit tests
-        // so background tile, database, or sensor activity cannot race with isolated tests.
-        EmptyView()
-      } else {
-        appContent
+      Group {
+        if AppDelegate.isRunningUnitTests {
+          // Prevent the host app from booting MapLibre and live services during unit tests
+          // so background tile, database, or sensor activity cannot race with isolated tests.
+          EmptyView()
+        } else {
+          appContent
+        }
+      }
+      // Attached at the WindowGroup root (above SplashView) so cold-launch URLs such as
+      // `sillage://anchor` or incoming `.mbtiles` files are captured and buffered while
+      // `AppEnvironment` is still bootstrapping.
+      .onOpenURL { url in
+        guard !AppDelegate.isRunningUnitTests else { return }
+        appDelegate.routeIncomingURL(url)
       }
     }
     .onChange(of: scenePhase) { oldPhase, newPhase in
@@ -120,8 +129,5 @@ struct MainAppView: View {
       }
     }
     .environment(\.marineTheme, appViewModel.marineTheme)
-    .onOpenURL { url in
-      appViewModel.handleIncomingURL(url)
-    }
   }
 }

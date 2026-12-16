@@ -12,6 +12,7 @@ import Foundation
 
 public enum NotificationIntent: String {
     case barometerDrop = "sillage.barometer.drop"
+    case anchorWatch = "sillage.anchor.watch"
     case anchorDragging = "sillage.anchor.dragging"
     case anchorGPSDegraded = "sillage.anchor.gps_degraded"
     case appTerminated = "sillage.app.terminated"

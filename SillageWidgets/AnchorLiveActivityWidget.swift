@@ -20,8 +20,10 @@ import WidgetKit
 /// are implemented in Phase 1.5; this scaffold validates target linkage and intent wiring.
 struct AnchorLiveActivityWidget: Widget {
   var body: some WidgetConfiguration {
-    ActivityConfiguration(for: AnchorLiveActivityAttributes.self) { context in
+    let deepLinkURL = AnchorLiveActivityDeepLink.anchorURL()
+    return ActivityConfiguration(for: AnchorLiveActivityAttributes.self) { context in
       AnchorLiveActivityPlaceholderView(state: context.state)
+        .widgetURL(deepLinkURL)
     } dynamicIsland: { context in
       DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
@@ -44,6 +46,7 @@ struct AnchorLiveActivityWidget: Widget {
       } minimal: {
         Image(systemName: context.state.watchStatus.isDragging ? "exclamationmark.triangle.fill" : "anchor")
       }
+      .widgetURL(deepLinkURL)
     }
   }
 }

@@ -21,6 +21,7 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
   }
 
   private var pendingNotificationID: String?
+  private var pendingIncomingURL: URL?
   private var backingEnvironment: AppEnvironment?
 
   /// Single source of truth for `AppEnvironment`, owned by `AppDelegate` so headless background
@@ -53,10 +54,14 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
 
   func bootstrapEnvironmentAndDrainNotifications() async {
     await environment.bootstrap()
-    if case .ready(let container) = environment.state,
-       let pendingID = pendingNotificationID {
+    guard case .ready(let container) = environment.state else { return }
+    if let pendingID = pendingNotificationID {
       pendingNotificationID = nil
       container.appViewModel.handleNotification(identifier: pendingID)
+    }
+    if let pendingURL = pendingIncomingURL {
+      pendingIncomingURL = nil
+      await container.appViewModel.processIncomingURL(pendingURL)
     }
   }
 
@@ -179,6 +184,14 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
     willPresent notification: UNNotification
   ) async -> UNNotificationPresentationOptions {
     [.banner, .list, .sound, .badge]
+  }
+
+  func routeIncomingURL(_ url: URL) {
+    if case .ready(let container) = environment.state {
+      container.appViewModel.handleIncomingURL(url)
+    } else {
+      pendingIncomingURL = url
+    }
   }
 
   func routeNotificationIdentifier(_ targetIdentifier: String) {

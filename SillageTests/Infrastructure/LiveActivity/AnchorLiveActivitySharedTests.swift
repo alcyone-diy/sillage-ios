@@ -336,3 +336,59 @@ struct AnchorLiveActivityCommandBridgeTests {
     _ = try await SilenceAnchorAlarmIntent().perform()
   }
 }
+
+@Suite("AnchorLiveActivityDeepLink")
+struct AnchorLiveActivityDeepLinkTests {
+  @Test("Recognizes production and debug anchor deep-link URLs regardless of case, trailing slash, or query")
+  func recognizesValidAnchorURLs() throws {
+    let validURLStrings = [
+      "sillage://anchor",
+      "sillage-debug://anchor",
+      "SILLAGE://ANCHOR",
+      "sillage://anchor/",
+      "sillage-debug://anchor?source=live_activity"
+    ]
+    for raw in validURLStrings {
+      let url = try #require(URL(string: raw))
+      #expect(AnchorLiveActivityDeepLink.isSupportedScheme(url))
+      #expect(AnchorLiveActivityDeepLink.isAnchorURL(url))
+    }
+  }
+
+  @Test("Rejects unrelated schemes, unknown hosts, and unexpected subpaths")
+  func rejectsInvalidAnchorURLs() throws {
+    let nonAnchorSillageURLs = [
+      "sillage://settings",
+      "sillage-debug://anchor/details",
+      "sillage://"
+    ]
+    for raw in nonAnchorSillageURLs {
+      let url = try #require(URL(string: raw))
+      #expect(AnchorLiveActivityDeepLink.isSupportedScheme(url))
+      #expect(!AnchorLiveActivityDeepLink.isAnchorURL(url))
+    }
+
+    let externalURLs = [
+      "https://anchor",
+      "http://alcyone-sillage.com/anchor",
+      "file:///tmp/chart.mbtiles"
+    ]
+    for raw in externalURLs {
+      let url = try #require(URL(string: raw))
+      #expect(!AnchorLiveActivityDeepLink.isSupportedScheme(url))
+      #expect(!AnchorLiveActivityDeepLink.isAnchorURL(url))
+    }
+  }
+
+  @Test("Resolves configured bundle URL scheme and produces a valid anchor deep-link URL")
+  func resolvesAnchorURLFromHostBundle() throws {
+    let url = try #require(AnchorLiveActivityDeepLink.anchorURL())
+    #expect(AnchorLiveActivityDeepLink.isAnchorURL(url))
+    #expect(url.host == AnchorLiveActivityDeepLink.anchorHost)
+    #if DEBUG
+    #expect(url.scheme == AnchorLiveActivityDeepLink.debugScheme)
+    #else
+    #expect(url.scheme == AnchorLiveActivityDeepLink.productionScheme)
+    #endif
+  }
+}
