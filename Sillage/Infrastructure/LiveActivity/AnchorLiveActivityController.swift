@@ -73,6 +73,7 @@ final class AnchorLiveActivityController {
   // MARK: - Dependencies
 
   private let makeStateUpdates: @MainActor () -> AsyncStream<AnchorState>
+  private let currentStateProvider: (@MainActor () -> AnchorState)?
   private let client: any AnchorLiveActivityClientProtocol
   private let clock: any Clock<Duration>
   private let now: @Sendable () -> Date
@@ -113,6 +114,7 @@ final class AnchorLiveActivityController {
     self.init(
       initialState: anchorService.currentState,
       makeStateUpdates: { anchorService.stateUpdates },
+      currentStateProvider: { anchorService.currentState },
       client: client,
       clock: clock,
       now: now,
@@ -123,6 +125,7 @@ final class AnchorLiveActivityController {
   init(
     initialState: AnchorState,
     makeStateUpdates: @escaping @MainActor () -> AsyncStream<AnchorState>,
+    currentStateProvider: (@MainActor () -> AnchorState)? = nil,
     client: any AnchorLiveActivityClientProtocol = ActivityKitAnchorLiveActivityClient(),
     clock: any Clock<Duration> = ContinuousClock(),
     now: @escaping @Sendable () -> Date = Date.init,
@@ -132,6 +135,7 @@ final class AnchorLiveActivityController {
   ) {
     self.latestState = initialState
     self.makeStateUpdates = makeStateUpdates
+    self.currentStateProvider = currentStateProvider
     self.client = client
     self.clock = clock
     self.now = now
@@ -154,7 +158,10 @@ final class AnchorLiveActivityController {
       for await state in stream {
         guard !Task.isCancelled else { break }
         guard let self else { break }
-        await self.handleState(state)
+        // Read the live source of truth when available so buffered stream snapshots can never
+        // overwrite a newer state (e.g. cold-launch `SilenceAnchorAlarmIntent` flipping `isMuted`).
+        let effectiveState = self.currentStateProvider?() ?? state
+        await self.handleState(effectiveState)
       }
     }
   }
@@ -179,6 +186,19 @@ final class AnchorLiveActivityController {
   /// Processes an incoming `AnchorState` snapshot through the serialized controller pipeline.
   func handleState(_ state: AnchorState) async {
     await enqueue { controller in
+      await controller.performHandleState(state)
+    }
+  }
+
+  /// Flushes the latest anchor state through the serialized ActivityKit pipeline and awaits
+  /// completion of any resulting `Activity.update(...)` call.
+  ///
+  /// Used by non-foreground `LiveActivityIntent` handlers (e.g. `SilenceAnchorAlarmIntent`)
+  /// so the Lock Screen UI reflects `isMuted == true` before `perform()` returns and iOS can
+  /// re-suspend the process.
+  func synchronizeCurrentState() async {
+    await enqueue { controller in
+      let state = controller.currentStateProvider?() ?? controller.latestState
       await controller.performHandleState(state)
     }
   }

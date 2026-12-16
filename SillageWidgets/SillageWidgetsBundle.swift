@@ -8,8 +8,18 @@
 //  See LICENSE file in the project root for full license information.
 //
 
+import AppIntents
+import SillageLiveActivityShared
 import SwiftUI
 import WidgetKit
+
+/// Exposes `SilenceAnchorAlarmIntent` from `SillageLiveActivityShared` to WidgetKit's
+/// `appintentsmetadataprocessor` so interactive Live Activity buttons resolve reliably.
+struct SillageWidgetsIntentsPackage: AppIntentsPackage {
+  static var includedPackages: [any AppIntentsPackage.Type] {
+    [SillageLiveActivitySharedIntentsPackage.self]
+  }
+}
 
 @main
 struct SillageWidgetsBundle: WidgetBundle {

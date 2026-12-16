@@ -18,7 +18,7 @@ import Testing
 // MARK: - Mock ActivityKit Client
 
 @MainActor
-private final class MockAnchorLiveActivityClient: AnchorLiveActivityClientProtocol {
+final class MockAnchorLiveActivityClient: AnchorLiveActivityClientProtocol {
   struct RequestRecord {
     let id: String
     let attributes: AnchorLiveActivityAttributes

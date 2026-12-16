@@ -12,6 +12,7 @@ import UIKit
 import UserNotifications
 import MapLibre
 import OSLog
+import SillageLiveActivityShared
 
 @MainActor
 class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
@@ -65,6 +66,16 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
     }
   }
 
+  /// Registers the synchronous `LiveActivityIntent` command bridge so a Lock Screen silence tap
+  /// during cold launch never races ahead of app initialization.
+  func registerLiveActivityCommandHandler() {
+    AnchorLiveActivityCommandBridge.register(
+      AnchorLiveActivityCommandHandler { [weak self] in
+        self?.environment
+      }
+    )
+  }
+
   func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
@@ -80,6 +91,9 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
     UNUserNotificationCenter.current().delegate = self
 
     if !Self.isRunningUnitTests {
+      // Must run synchronously before returning `true` so `SilenceAnchorAlarmIntent.perform()`
+      // always finds a registered handler even on cold launch from the Lock Screen.
+      registerLiveActivityCommandHandler()
       startOrRetryBootstrap()
     }
     return true

@@ -8,7 +8,9 @@
 //  See LICENSE file in the project root for full license information.
 //
 
+import CoreLocation
 import os
+import SillageLiveActivityShared
 import UIKit
 import XCTest
 @testable import Sillage
@@ -25,6 +27,7 @@ final class AppDelegateTests: XCTestCase {
 
   override func setUp() async throws {
     try await super.setUp()
+    AnchorLiveActivityCommandBridge.clear()
     TileProxyURLProtocol.resetForTesting()
     MockURLProtocol.reset()
     MockURLProtocol.setHandler { request in
@@ -50,6 +53,7 @@ final class AppDelegateTests: XCTestCase {
   }
 
   override func tearDown() async throws {
+    AnchorLiveActivityCommandBridge.clear()
     sut = nil
     environment = nil
     databaseManager = nil
@@ -247,5 +251,200 @@ final class AppDelegateTests: XCTestCase {
 
     XCTAssertEqual(container.appViewModel.pendingNotificationIntent, .anchorWatch)
     XCTAssertFalse(container.appViewModel.showImportError)
+  }
+
+  func testSilenceAnchorAlarmIntent_onColdLaunch_waitsForBootstrapAndStopsResumedSiren() async throws {
+    let draggingWatch = AnchorWatch(
+      coordinate: CLLocationCoordinate2D(latitude: 46.1378, longitude: -1.1792),
+      radius: Measurement(value: 35, unit: .meters)
+    )
+    let persistedDraggingSession = AnchorSessionData(
+      activeWatch: draggingWatch,
+      status: .dragging,
+      triggerReason: .distanceExceeded(
+        distance: Measurement(value: 45, unit: .meters),
+        radius: Measurement(value: 35, unit: .meters)
+      )
+    )
+    let mockAudio = MockAlarmAudioService()
+    let mockLiveActivityClient = MockAnchorLiveActivityClient()
+    mockLiveActivityClient.activities = [
+      AnchorLiveActivityDescriptor(
+        id: "cold-launch-activity",
+        attributes: AnchorLiveActivityAttributes(sessionId: UUID(), startedAt: Date()),
+        state: .active
+      )
+    ]
+    var overrides = try makeFixtureOverrides()
+    overrides.useAnchorStateStore(MockAppEnvironmentAnchorStateStore(initialSession: persistedDraggingSession))
+    overrides.alarmAudioService = mockAudio
+    overrides.anchorLiveActivityClient = mockLiveActivityClient
+
+    let coldEnv = AppEnvironment(overrides: overrides)
+    let delegate = AppDelegate(environment: coldEnv)
+    delegate.registerLiveActivityCommandHandler()
+
+    // Trigger the Lock Screen LiveActivityIntent BEFORE bootstrap begins (worst-case cold launch race).
+    let intentTask = Task {
+      _ = try await SilenceAnchorAlarmIntent().perform()
+    }
+    try await waitFor(timeout: .seconds(2)) { coldEnv.readyWaiterCount == 1 }
+
+    await delegate.bootstrapEnvironmentAndDrainNotifications()
+    try await intentTask.value
+
+    guard case .ready(let container) = coldEnv.state else {
+      XCTFail("Expected environment to reach .ready")
+      return
+    }
+
+    XCTAssertEqual(mockAudio.startSirenCallCount, 1, "Cold launch in persisted .dragging must resume the siren")
+    XCTAssertEqual(mockAudio.stopSirenCallCount, 1, "SilenceAnchorAlarmIntent must stop the resumed siren once ready")
+    XCTAssertFalse(mockAudio.isPlaying)
+    XCTAssertTrue(container.anchorService.isMuted)
+    XCTAssertEqual(container.anchorService.status, .dragging, "Silencing the siren must never clear the active dragging status")
+
+    // ActivityKit must already have received `isMuted == true` BEFORE `perform()` returns to iOS.
+    let publishedBeforeReturn = try XCTUnwrap(mockLiveActivityClient.updates.last)
+    XCTAssertEqual(publishedBeforeReturn.id, "cold-launch-activity")
+    XCTAssertTrue(publishedBeforeReturn.contentState.isMuted)
+    XCTAssertFalse(publishedBeforeReturn.contentState.canSilenceAlarm)
+    XCTAssertTrue(publishedBeforeReturn.contentState.watchStatus.isDragging)
+
+    let updateCountAtReturn = mockLiveActivityClient.updates.count
+    // Let buffered `stateUpdates` stream events drain and verify no stale snapshot regresses `isMuted`.
+    for _ in 0..<20 { await Task.yield() }
+    XCTAssertEqual(
+      mockLiveActivityClient.updates.count,
+      updateCountAtReturn,
+      "Buffered pre-silence snapshots must not emit duplicate or regressed updates after perform() returns"
+    )
+    XCTAssertEqual(mockLiveActivityClient.updates.last?.contentState.isMuted, true)
+  }
+
+  func testSilenceAnchorAlarmIntent_whenArmed_doesNotPreMuteAndRefreshesLiveActivity() async throws {
+    let armedWatch = AnchorWatch(
+      coordinate: CLLocationCoordinate2D(latitude: 46.1378, longitude: -1.1792),
+      radius: Measurement(value: 35, unit: .meters)
+    )
+    let persistedArmedSession = AnchorSessionData(
+      activeWatch: armedWatch,
+      status: .armed,
+      triggerReason: nil
+    )
+    let mockAudio = MockAlarmAudioService()
+    let mockLiveActivityClient = MockAnchorLiveActivityClient()
+    mockLiveActivityClient.activities = [
+      AnchorLiveActivityDescriptor(
+        id: "armed-activity",
+        attributes: AnchorLiveActivityAttributes(sessionId: UUID(), startedAt: Date()),
+        state: .active
+      )
+    ]
+    var overrides = try makeFixtureOverrides()
+    overrides.useAnchorStateStore(MockAppEnvironmentAnchorStateStore(initialSession: persistedArmedSession))
+    overrides.alarmAudioService = mockAudio
+    overrides.anchorLiveActivityClient = mockLiveActivityClient
+
+    let armedEnv = AppEnvironment(overrides: overrides)
+    let delegate = AppDelegate(environment: armedEnv)
+    delegate.registerLiveActivityCommandHandler()
+    await delegate.bootstrapEnvironmentAndDrainNotifications()
+
+    guard case .ready(let container) = armedEnv.state else {
+      XCTFail("Expected environment to reach .ready")
+      return
+    }
+
+    _ = try await SilenceAnchorAlarmIntent().perform()
+
+    XCTAssertEqual(container.anchorService.status, .armed)
+    XCTAssertFalse(container.anchorService.isMuted, "Late Lock Screen tap while armed must never pre-mute future drag alarms")
+    let latestUpdate = try XCTUnwrap(mockLiveActivityClient.updates.last)
+    XCTAssertEqual(latestUpdate.contentState.watchStatus, .armed)
+    XCTAssertFalse(latestUpdate.contentState.isMuted)
+    XCTAssertFalse(latestUpdate.contentState.canSilenceAlarm)
+  }
+
+  func testSilenceAnchorAlarmIntent_whenAlreadyReady_silencesImmediately() async throws {
+    let draggingWatch = AnchorWatch(
+      coordinate: CLLocationCoordinate2D(latitude: 46.1378, longitude: -1.1792),
+      radius: Measurement(value: 35, unit: .meters)
+    )
+    let persistedDraggingSession = AnchorSessionData(
+      activeWatch: draggingWatch,
+      status: .dragging,
+      triggerReason: .distanceExceeded(
+        distance: Measurement(value: 45, unit: .meters),
+        radius: Measurement(value: 35, unit: .meters)
+      )
+    )
+    let mockAudio = MockAlarmAudioService()
+    let mockLiveActivityClient = MockAnchorLiveActivityClient()
+    mockLiveActivityClient.activities = [
+      AnchorLiveActivityDescriptor(
+        id: "warm-launch-activity",
+        attributes: AnchorLiveActivityAttributes(sessionId: UUID(), startedAt: Date()),
+        state: .active
+      )
+    ]
+    var overrides = try makeFixtureOverrides()
+    overrides.useAnchorStateStore(MockAppEnvironmentAnchorStateStore(initialSession: persistedDraggingSession))
+    overrides.alarmAudioService = mockAudio
+    overrides.anchorLiveActivityClient = mockLiveActivityClient
+
+    let warmEnv = AppEnvironment(overrides: overrides)
+    let delegate = AppDelegate(environment: warmEnv)
+    delegate.registerLiveActivityCommandHandler()
+    await delegate.bootstrapEnvironmentAndDrainNotifications()
+
+    guard case .ready(let container) = warmEnv.state else {
+      XCTFail("Expected environment to reach .ready")
+      return
+    }
+    XCTAssertEqual(mockAudio.startSirenCallCount, 1)
+    XCTAssertFalse(container.anchorService.isMuted)
+
+    _ = try await SilenceAnchorAlarmIntent().perform()
+
+    XCTAssertEqual(mockAudio.stopSirenCallCount, 1)
+    XCTAssertFalse(mockAudio.isPlaying)
+    XCTAssertTrue(container.anchorService.isMuted)
+    XCTAssertEqual(container.anchorService.status, .dragging)
+    let latestUpdate = try XCTUnwrap(mockLiveActivityClient.updates.last)
+    XCTAssertTrue(latestUpdate.contentState.isMuted)
+    XCTAssertFalse(latestUpdate.contentState.canSilenceAlarm)
+  }
+
+  func testWaitUntilReady_returnsNilWhenBootstrapFails() async throws {
+    struct SimulatedBootstrapFailure: Error {}
+
+    var overrides = try makeFixtureOverrides()
+    overrides.databaseManagerFactory = {
+      throw SimulatedBootstrapFailure()
+    }
+    let failingEnv = AppEnvironment(overrides: overrides)
+
+    let waiter = Task { @MainActor in
+      await failingEnv.waitUntilReady()
+    }
+    try await waitFor(timeout: .seconds(2)) { failingEnv.readyWaiterCount == 1 }
+
+    await failingEnv.bootstrap()
+    let resolvedContainer = await waiter.value
+    XCTAssertNil(resolvedContainer)
+    XCTAssertEqual(failingEnv.readyWaiterCount, 0)
+  }
+
+  func testWaitUntilReady_returnsNilWhenCancelled() async throws {
+    let waiter = Task { @MainActor in
+      await environment.waitUntilReady()
+    }
+    try await waitFor(timeout: .seconds(2)) { self.environment.readyWaiterCount == 1 }
+    waiter.cancel()
+
+    let resolvedContainer = await waiter.value
+    XCTAssertNil(resolvedContainer)
+    XCTAssertEqual(environment.readyWaiterCount, 0)
   }
 }

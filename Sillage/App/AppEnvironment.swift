@@ -56,6 +56,8 @@ final class AppEnvironment {
   private var didBecomeProtectedDataAvailableDuringBootstrap: Bool = false
   @ObservationIgnored
   private var geoGarageOfflineCoordinator: GeoGarageOfflineCoordinator?
+  @ObservationIgnored
+  private var readyWaiters: [UUID: CheckedContinuation<AppContainer?, Never>] = [:]
 
   // MARK: - Private Bootstrap Assembly Types
 
@@ -151,6 +153,66 @@ final class AppEnvironment {
     }
   }
 
+  /// Number of callers currently suspended in `waitUntilReady()`; exposed for deterministic tests.
+  var readyWaiterCount: Int {
+    readyWaiters.count
+  }
+
+  /// Awaits until `AppEnvironment` finishes bootstrapping and reaches `.ready`, returning its
+  /// `AppContainer`. Returns `nil` if bootstrap fails (`.error`) or the awaiting task is cancelled.
+  ///
+  /// Used by cold-launch `LiveActivityIntent` handlers (e.g. `SilenceAnchorAlarmIntent`) so
+  /// Lock Screen actions wait deterministically for `AnchorService` without racing bootstrap.
+  func waitUntilReady() async -> AppContainer? {
+    switch state {
+    case .ready(let container):
+      return container
+    case .error:
+      return nil
+    case .uninitialized, .bootstrapping:
+      break
+    }
+
+    if Task.isCancelled {
+      return nil
+    }
+
+    let waiterID = UUID()
+    return await withTaskCancellationHandler {
+      await withCheckedContinuation { continuation in
+        switch self.state {
+        case .ready(let container):
+          continuation.resume(returning: container)
+        case .error:
+          continuation.resume(returning: nil)
+        case .uninitialized, .bootstrapping:
+          if Task.isCancelled {
+            continuation.resume(returning: nil)
+          } else {
+            self.readyWaiters[waiterID] = continuation
+          }
+        }
+      }
+    } onCancel: {
+      Task { @MainActor [weak self] in
+        self?.cancelReadyWaiter(id: waiterID)
+      }
+    }
+  }
+
+  private func cancelReadyWaiter(id: UUID) {
+    guard let continuation = readyWaiters.removeValue(forKey: id) else { return }
+    continuation.resume(returning: nil)
+  }
+
+  private func resumeReadyWaiters(with container: AppContainer?) {
+    let waiters = readyWaiters
+    readyWaiters.removeAll()
+    for continuation in waiters.values {
+      continuation.resume(returning: container)
+    }
+  }
+
   // MARK: - Bootstrap
 
   func bootstrap() async {
@@ -217,6 +279,7 @@ final class AppEnvironment {
       Logger.system.error("❌ AppEnvironment bootstrap failed: \(error.localizedDescription, privacy: .public)")
       didFailWhileProtectedDataUnavailable = !self.isProtectedDataAvailable()
       state = .error(error)
+      resumeReadyWaiters(with: nil)
       if let pendingHandler = self.pendingBackgroundSessionCompletion {
         self.pendingBackgroundSessionCompletion = nil
         Logger.caas.error("Bootstrap failed with a pending background URLSession completion handler; invoking immediately to prevent OS timeout.")
@@ -469,6 +532,9 @@ final class AppEnvironment {
     // Start after `state = .ready(container)` with zero suspension points in between so
     // `SillageApp`'s `scenePhase == .active` foreground hook can never miss initial reconciliation.
     container.anchorLiveActivityController.start()
+    // Resume `waitUntilReady()` callers after `anchorLiveActivityController.start()` so a cold-launch
+    // `SilenceAnchorAlarmIntent` immediately reflects `isMuted = true` back to the Live Activity.
+    resumeReadyWaiters(with: container)
 
     if !self.needsProtectedDataHydration {
       geoGarage.coordinator.schedulePackageSecretRestore()
@@ -682,7 +748,7 @@ final class AppEnvironment {
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(
       positioningService: navServices.positioningService
     )
-    let alarmAudioService = AlarmAudioService()
+    let alarmAudioService = overrides.alarmAudioService ?? AlarmAudioService()
     let anchorStateStore: any AnchorStateStoreProtocol
     if let loaderOverride = overrides.anchorStateStoreLoader {
       anchorStateStore = await loaderOverride()
