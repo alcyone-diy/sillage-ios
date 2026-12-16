@@ -329,8 +329,8 @@ struct AnchorServiceSignalWatchdogTests {
 
   // MARK: - Unfiltered Stream While Armed
 
-  @Test("Armed requests an unfiltered stream on the same monitoring session; disarm releases it")
-  func armedRequestsUnfilteredStreamAndDisarmReleasesIt() async throws {
+  @Test("Armed requests an unfiltered stream on the same monitoring session; disarm downgrades back to 1 m; clear releases it")
+  func armedRequestsUnfilteredStreamAndDisarmDowngradesIt() async throws {
     let sut = try await makeSUT()
     sut.service.drop(coordinate: sut.anchorCoordinate, radius: Measurement(value: 50, unit: .meters))
     let token = try #require(sut.monitoring.requestedToken)
@@ -341,7 +341,14 @@ struct AnchorServiceSignalWatchdogTests {
     #expect(sut.monitoring.startCallCount == 1)
     #expect(token.distanceFilter == .unfiltered)
 
+    // Disarming releases `.unfiltered` immediately while keeping the 1 m dropped session alive.
     sut.service.disarm()
+    #expect(!token.isInvalidated)
+    #expect(sut.monitoring.startCallCount == 1)
+    #expect(token.distanceFilter == .distance(Measurement(value: 1.0, unit: .meters)))
+
+    // Weighing anchor (`clear()`) releases the background monitoring token completely.
+    sut.service.clear()
     #expect(token.isInvalidated)
   }
 }

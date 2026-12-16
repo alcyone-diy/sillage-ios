@@ -166,11 +166,15 @@ enum AnchorLiveActivityContentBuilder {
     triggerReason: AnchorTriggerReason?
   ) -> AnchorLiveActivityAttributes.ContentState.WatchStatus? {
     switch status {
+    case .droppedPendingPosition:
+      return .droppedPendingPosition
+    case .dropped:
+      return .dropped
     case .armed:
       return .armed
     case .dragging:
       return .dragging(reason: mapDragReason(triggerReason))
-    case .inactive, .dropped, .droppedPendingPosition:
+    case .inactive:
       return nil
     }
   }
@@ -201,6 +205,29 @@ enum AnchorLiveActivityContentBuilder {
       return .degraded
     case .distanceExceeded, .debugSimulation, .none:
       break
+    }
+    // While dropped or awaiting initial GPS lock, `AnchorService` does not run the armed
+    // silence watchdog or degraded-accuracy alarm; still surface missing or inaccurate fixes
+    // so the Lock Screen / Dynamic Island clearly reflects GPS issues before arming.
+    if state.status == .droppedPendingPosition {
+      if let watch = state.activeWatch,
+         let accuracy = state.gpsAccuracy,
+         !AnchorEvaluator.isAccurateEnough(accuracy, for: watch.radius) {
+        return .degraded
+      }
+      // Never report `.nominal` while the drop coordinate is still unlocked (e.g. a cached/stale
+      // accurate fix rejected by `AnchorService.canResolvePendingDrop`).
+      return .uncertain
+    }
+    if state.status == .dropped {
+      guard state.latestFix != nil else {
+        return .uncertain
+      }
+      if let watch = state.activeWatch,
+         let accuracy = state.gpsAccuracy,
+         !AnchorEvaluator.isAccurateEnough(accuracy, for: watch.radius) {
+        return .degraded
+      }
     }
     if state.isSignalUncertain {
       return .uncertain

@@ -409,8 +409,14 @@ final class AnchorService {
     
     alarmAudioService.stopSiren()
     notificationService.clearAllNotifications()
-    monitoringToken?.invalidate()
-    monitoringToken = nil
+    // Release `.unfiltered` immediately on disarm while preserving the 1 m `.dropped` monitoring
+    // session so distance, swing history, and the Live Activity remain live until `clear()`.
+    if activeWatch != nil {
+      startMonitoringSession()
+    } else {
+      monitoringToken?.invalidate()
+      monitoringToken = nil
+    }
     
     notifyStateChange()
   }
@@ -493,7 +499,8 @@ final class AnchorService {
   /// Distance filter requested while this service monitors the position.
   /// Why `.unfiltered` once armed: with any distance filter CoreLocation stays silent for a stationary vessel,
   /// which is indistinguishable from a frozen GNSS stream. A steady stream gives the silence watchdog a reliable
-  /// heartbeat. Before arming a 1 m filter is enough for telemetry. Released with the monitoring token on disarm.
+  /// heartbeat. Before arming and after disarming, a 1 m filter is enough for passive telemetry and Live Activity
+  /// updates; the monitoring token is released completely when the anchor is weighed (`clear()`).
   private var monitoringDistanceFilter: PositioningDistanceFilter {
     switch status {
     case .armed, .dragging:

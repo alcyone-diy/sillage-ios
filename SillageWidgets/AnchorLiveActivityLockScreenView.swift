@@ -89,7 +89,11 @@ private struct AnchorLockScreenBannerView: View {
       if isStale {
         // Force single-line stale banner when the Silence button is also visible so total
         // height stays comfortably below iOS's 160 pt Lock Screen Live Activity cap.
-        AnchorStaleBannerView(palette: palette, isCompact: state.canSilenceAlarm)
+        AnchorStaleBannerView(
+          watchStatus: state.watchStatus,
+          palette: palette,
+          isCompact: state.canSilenceAlarm
+        )
       }
 
       HStack(alignment: .center, spacing: 14) {
@@ -136,6 +140,12 @@ private struct AnchorLockScreenBannerView: View {
           .font(.caption.weight(.bold))
           .lineLimit(1)
           .minimumScaleFactor(0.75)
+
+        if AnchorLiveActivityPresentation.showsAlarmOffIndicator(for: state) {
+          Image(systemName: "bell.slash.fill")
+            .font(.caption2)
+            .accessibilityLabel(Text("Alarm off", bundle: .sillageLiveActivityShared))
+        }
       }
       .foregroundStyle(palette.statusAccent)
       .widgetAccentable()
@@ -224,6 +234,10 @@ private struct AnchorWatchSmartStackView: View {
             Image(systemName: "bell.slash.fill")
               .font(.caption2)
               .accessibilityLabel(Text("Siren muted", bundle: .sillageLiveActivityShared))
+          } else if AnchorLiveActivityPresentation.showsAlarmOffIndicator(for: state) {
+            Image(systemName: "bell.slash.fill")
+              .font(.caption2)
+              .accessibilityLabel(Text("Alarm off", bundle: .sillageLiveActivityShared))
           }
         }
         .foregroundStyle(palette.statusAccent)
@@ -308,7 +322,7 @@ struct AnchorDistanceOverRadiusText: View {
         .font(primaryFont)
         .monospacedDigit()
         .foregroundStyle(palette.distanceForeground)
-        .widgetAccentable(palette.severity != .nominal)
+        .widgetAccentable(palette.severity != .nominal && palette.severity != .standby)
 
       Text(verbatim: "/ \(radiusText)")
         .font(secondaryFont)
@@ -365,6 +379,7 @@ struct AnchorFixTimestampView: View {
 }
 
 struct AnchorStaleBannerView: View {
+  let watchStatus: AnchorLiveActivityAttributes.ContentState.WatchStatus
   let palette: AnchorLiveActivityPalette
   let isCompact: Bool
 
@@ -372,7 +387,10 @@ struct AnchorStaleBannerView: View {
     HStack(spacing: 5) {
       Image(systemName: "exclamationmark.circle.fill")
         .font(.caption2.weight(.bold))
-      Text("Display paused — open Sillage (watch active)", bundle: .sillageLiveActivityShared)
+      Text(
+        AnchorLiveActivityPresentation.staleBannerText(for: watchStatus),
+        bundle: .sillageLiveActivityShared
+      )
         .font(.caption2.weight(.semibold))
         .lineLimit(isCompact ? 1 : 2)
         .minimumScaleFactor(0.75)

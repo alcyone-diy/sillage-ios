@@ -43,6 +43,11 @@ final class AnchorLiveActivityController {
   /// Live Activity ahead of iOS's 8-hour active limit.
   static let renewalThreshold: TimeInterval = 7.5 * 3600
 
+  /// Minimum session age (15 min) before arming from `.dropped` / `.droppedPendingPosition`
+  /// proactively renews the Live Activity so a daytime anchorage does not eat into the 8-hour
+  /// overnight window.
+  static let armingRenewalMinimumAge: TimeInterval = 15 * 60
+
   /// Distance-to-radius ratio triggering an immediate attention-zone update on entry.
   static let attentionEnterRadiusFraction: Double = AnchorLiveActivityAttributes.attentionRadiusFraction
 
@@ -86,11 +91,11 @@ final class AnchorLiveActivityController {
   private var latestState: AnchorState
   private var activeSession: ActiveActivitySession?
   private var lastPublished: PublishedSnapshot?
-  /// Stable across an entire armed session (including radius edits, manual anchor moves,
-  /// dragging/auto-resolve transitions, and 8-hour Live Activity renewals).
+  /// Stable across an entire anchor session (including drop/arm/disarm transitions, radius edits,
+  /// manual anchor moves, dragging/auto-resolve transitions, and 8-hour Live Activity renewals).
   private var currentWatchSessionId: UUID?
   /// Prevents 1 Hz retry loops when Live Activities are disabled or creation fails;
-  /// reset on new armed session or foreground return (`refreshForForeground`).
+  /// reset on new anchor session, transition into armed/dragging, or foreground return (`refreshForForeground`).
   private var creationSuppressed: Bool = false
 
   private var heartbeatToken: UInt64 = 0
@@ -174,9 +179,10 @@ final class AnchorLiveActivityController {
   }
 
   /// Reconciles any pre-existing `ActivityKit` activities against `state` on cold boot:
-  /// - `.inactive` / `.dropped` / `.droppedPendingPosition`: immediately ends all orphaned activities.
-  /// - `.armed` / `.dragging`: reattaches to the most recent live activity, ends duplicates and
-  ///   terminated activities, and recreates/renews if needed while in the foreground.
+  /// - `.inactive`: immediately ends all orphaned activities.
+  /// - `.droppedPendingPosition` / `.dropped` / `.armed` / `.dragging`: reattaches to the most
+  ///   recent live activity, ends duplicates and terminated activities, and recreates/renews
+  ///   if needed while in the foreground.
   func reconcileActivities(for state: AnchorState) async {
     await enqueue { controller in
       await controller.performReconcileActivities(for: state)
@@ -211,7 +217,7 @@ final class AnchorLiveActivityController {
   }
 
   /// Async foreground check: renews Live Activities that have ended (8 h limit) or reached 7 h 30 min,
-  /// starts a deferred activity if armed in the background, or clears a `.stale` banner.
+  /// starts a deferred activity if started in the background, or clears a `.stale` banner.
   func refreshForForeground() async {
     await enqueue { controller in
       await controller.performRefreshForForeground()
@@ -318,6 +324,7 @@ final class AnchorLiveActivityController {
   }
 
   private func performHandleState(_ state: AnchorState) async {
+    let previousStatus = latestState.status
     latestState = state
 
     if !hasReconciled {
@@ -337,6 +344,10 @@ final class AnchorLiveActivityController {
     if currentWatchSessionId == nil {
       currentWatchSessionId = UUID()
       creationSuppressed = false
+    } else if !Self.isArmedOrDragging(previousStatus) && Self.isArmedOrDragging(state.status) {
+      // Arming (or entering dragging) always gets a fresh attempt even if the user dismissed
+      // or failed creation while the anchor was only dropped in the same session.
+      creationSuppressed = false
     }
 
     let currentDate = now()
@@ -345,6 +356,23 @@ final class AnchorLiveActivityController {
       if !creationSuppressed, isAppActive() {
         startNewActivityIfPossible(for: state, at: currentDate)
       }
+      return
+    }
+
+    if let publishedStatus = lastPublished?.status,
+       needsArmingRenewal(
+         from: publishedStatus,
+         to: state.status,
+         startedAt: session.startedAt,
+         at: currentDate
+       ) {
+      await renewActivity(
+        replacing: session,
+        for: state,
+        at: currentDate,
+        reason: .armingFreshWindow,
+        forceUpdateOnFallback: true
+      )
       return
     }
 
@@ -407,7 +435,7 @@ final class AnchorLiveActivityController {
           replacing: session,
           for: latestState,
           at: currentDate,
-          refreshIfStaleOnFallback: descriptor.state == .stale
+          forceUpdateOnFallback: descriptor.state == .stale
         )
       } else if descriptor.state == .stale {
         await pushUpdate(for: latestState, session: session, at: currentDate)
@@ -477,31 +505,48 @@ final class AnchorLiveActivityController {
 
   // MARK: - ActivityKit Helpers
 
-  /// Proactively replaces an aging live activity (`>= 7 h 30 min`) by creating the replacement
-  /// first and ending the old activity only after creation succeeds (zero visual gap, and keeps
-  /// the still-live activity intact if `requestActivity` fails or the app leaves foreground).
+  private enum RenewalReason {
+    case approachingDurationLimit
+    case armingFreshWindow
+
+    var logDescription: String {
+      switch self {
+      case .approachingDurationLimit:
+        return "ahead of 8-hour limit"
+      case .armingFreshWindow:
+        return "for fresh 8-hour armed watch window"
+      }
+    }
+  }
+
+  /// Proactively replaces an existing live activity (aging `>= 7 h 30 min`, or arming after
+  /// `>= 15 min` in `.dropped`) by creating the replacement first and ending the old activity
+  /// only after creation succeeds (zero visual gap, and keeps the still-live activity intact
+  /// if `requestActivity` fails or the app leaves foreground).
   private func renewActivity(
     replacing existingSession: ActiveActivitySession,
     for state: AnchorState,
     at currentDate: Date,
-    refreshIfStaleOnFallback: Bool = false
+    reason: RenewalReason = .approachingDurationLimit,
+    forceUpdateOnFallback: Bool = false
   ) async {
     let canAttemptRenewal = isAppActive()
       && client.areActivitiesEnabled
       && AnchorLiveActivityContentBuilder.makeContentState(from: state, startedAt: currentDate) != nil
 
     if canAttemptRenewal {
-      Logger.anchor.info("⚓️ Renewing anchor Live Activity ahead of 8-hour limit.")
+      Logger.anchor.info("⚓️ Renewing anchor Live Activity \(reason.logDescription, privacy: .public).")
       if startNewActivityIfPossible(for: state, at: currentDate) {
         await endActivitiesImmediately([existingSession.activityID])
         return
       }
     }
 
-    // Renewal skipped or failed: keep already-attached session untouched (refreshing if stale),
+    // Renewal skipped or failed: keep already-attached session untouched (pushing an update when
+    // stale or when a critical state transition such as arming must be reflected immediately),
     // or reattach the still-live candidate so we never drop an active Live Activity.
     if activeSession?.activityID == existingSession.activityID {
-      if refreshIfStaleOnFallback {
+      if forceUpdateOnFallback {
         await pushUpdate(for: state, session: existingSession, at: currentDate)
       }
       return
@@ -675,15 +720,30 @@ final class AnchorLiveActivityController {
 
   private static func isLiveActivityEligible(_ status: AnchorStatus) -> Bool {
     switch status {
-    case .armed, .dragging:
+    case .droppedPendingPosition, .dropped, .armed, .dragging:
       return true
-    case .inactive, .dropped, .droppedPendingPosition:
+    case .inactive:
       return false
     }
   }
 
+  private static func isArmedOrDragging(_ status: AnchorStatus) -> Bool {
+    status == .armed || status == .dragging
+  }
+
   private func needsRenewal(startedAt: Date, at currentDate: Date) -> Bool {
     currentDate.timeIntervalSince(startedAt) >= Self.renewalThreshold
+  }
+
+  private func needsArmingRenewal(
+    from previousStatus: AnchorStatus,
+    to nextStatus: AnchorStatus,
+    startedAt: Date,
+    at currentDate: Date
+  ) -> Bool {
+    let wasDropped = previousStatus == .dropped || previousStatus == .droppedPendingPosition
+    guard wasDropped, nextStatus == .armed else { return false }
+    return currentDate.timeIntervalSince(startedAt) >= Self.armingRenewalMinimumAge
   }
 
   private func shouldPublishUpdate(
@@ -705,6 +765,7 @@ final class AnchorLiveActivityController {
     if Self.anchorCoordinateChanged(watch.coordinate, last.anchorCoordinate) { return true }
 
     let nextAttention = Self.nextAttentionZoneState(
+      status: state.status,
       distance: state.currentDistance,
       radius: watch.radius,
       wasInAttentionZone: last.isInAttentionZone
@@ -751,6 +812,7 @@ final class AnchorLiveActivityController {
       anchorCoordinate: watch.coordinate,
       vesselCoordinate: state.latestFix?.coordinate,
       isInAttentionZone: Self.nextAttentionZoneState(
+        status: state.status,
         distance: state.currentDistance,
         radius: watch.radius,
         wasInAttentionZone: wasInAttentionZone
@@ -760,11 +822,12 @@ final class AnchorLiveActivityController {
   }
 
   private static func nextAttentionZoneState(
+    status: AnchorStatus,
     distance: Measurement<UnitLength>?,
     radius: Measurement<UnitLength>,
     wasInAttentionZone: Bool
   ) -> Bool {
-    guard let distance else { return false }
+    guard status == .armed, let distance else { return false }
     let zero = Measurement<UnitLength>(value: 0, unit: .meters)
     guard radius > zero else { return false }
     let thresholdFraction = wasInAttentionZone ? attentionExitRadiusFraction : attentionEnterRadiusFraction

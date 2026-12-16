@@ -75,14 +75,29 @@ struct AnchorMiniRadarView: View {
     }
 
     // 2. Safety swing circle (1.0·R).
-    if !isSimplified, palette.radarSwingCircleFill != .clear {
+    // Draw a solid circle only when the alarm is actively watching; use a dashed outline while
+    // dropped/pending so an unarmed reference radius is visually distinct from an armed fence.
+    let isArmedFence = state.watchStatus.isArmedOrDragging
+    if isArmedFence, !isSimplified, palette.radarSwingCircleFill != .clear {
       context.fill(swingCirclePath, with: .color(palette.radarSwingCircleFill))
     }
-    context.stroke(
-      swingCirclePath,
-      with: .color(palette.radarSwingCircleStroke),
-      lineWidth: isSimplified ? 1.5 : 1.75
-    )
+    if isArmedFence {
+      context.stroke(
+        swingCirclePath,
+        with: .color(palette.radarSwingCircleStroke),
+        lineWidth: isSimplified ? 1.5 : 1.75
+      )
+    } else {
+      context.stroke(
+        swingCirclePath,
+        with: .color(palette.radarSwingCircleStroke),
+        style: StrokeStyle(
+          lineWidth: isSimplified ? 1.35 : 1.5,
+          lineCap: .round,
+          dash: isSimplified ? [3.0, 2.5] : [4.0, 3.0]
+        )
+      )
+    }
 
     let clampedVessel = state.vesselPoint?.clamped(maxRadiusRatio: Self.maxRadiusRatio)
 
@@ -96,8 +111,10 @@ struct AnchorMiniRadarView: View {
       )
     }
 
-    // 4. Central anchor crosshair (+).
-    drawAnchorCross(in: &context, center: center, side: side)
+    // 4. Central anchor crosshair (+) once an anchor coordinate is locked.
+    if state.watchStatus != .droppedPendingPosition {
+      drawAnchorCross(in: &context, center: center, side: side)
+    }
 
     // 5. GPS horizontal accuracy halo & vessel marker (never plot at origin if fix is missing).
     guard let clampedVessel else { return }

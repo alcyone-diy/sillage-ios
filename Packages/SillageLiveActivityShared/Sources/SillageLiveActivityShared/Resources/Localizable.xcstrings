@@ -1,6 +1,17 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Alarm off" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alarme désactivée"
+          }
+        }
+      }
+    },
     "Anchor dragging" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -8,6 +19,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chasse au mouillage"
+          }
+        }
+      }
+    },
+    "ANCHOR DROPPED" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ANCRE POSÉE"
+          }
+        }
+      }
+    },
+    "Anchor dropped, alarm off" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ancre posée, alarme désactivée"
+          }
+        }
+      }
+    },
+    "Anchor dropped, waiting for GPS" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ancre posée, en attente du GPS"
           }
         }
       }
@@ -56,6 +100,17 @@
         }
       }
     },
+    "Display paused — open Sillage (alarm off)" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affichage figé — ouvrez Sillage (alarme désactivée)"
+          }
+        }
+      }
+    },
     "Display paused — open Sillage (watch active)" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -85,6 +140,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "CHASSE — Sirène coupée"
+          }
+        }
+      }
+    },
+    "GPS" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPS"
           }
         }
       }
@@ -193,6 +259,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sirène coupée"
+          }
+        }
+      }
+    },
+    "Waiting for GPS" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente du GPS"
           }
         }
       }

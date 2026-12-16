@@ -14,6 +14,9 @@ import WidgetKit
 
 /// Visual urgency tier driving Live Activity night-OLED tokens across iPhone, StandBy, and Watch.
 enum AnchorLiveActivitySeverity: Equatable, Sendable {
+  /// Anchor dropped with healthy GPS while the drag alarm is still off (neutral slate).
+  case standby
+  /// Alarm armed and vessel well inside the safety circle (sea cyan).
   case nominal
   case caution
   case critical
@@ -27,8 +30,16 @@ enum AnchorLiveActivitySeverity: Equatable, Sendable {
     if state.watchStatus.isDragging {
       return .critical
     }
+    // Pending initial GPS lock always highlights in caution amber so the skipper immediately
+    // sees why the anchor coordinate has not locked yet.
+    if state.watchStatus == .droppedPendingPosition {
+      return .caution
+    }
     if isStale || state.signalHealth != .nominal || state.isApproachingLimit {
       return .caution
+    }
+    if state.watchStatus == .dropped {
+      return .standby
     }
     return .nominal
   }
@@ -82,6 +93,8 @@ struct AnchorLiveActivityPalette: Sendable {
     }
     let base: Color
     switch severity {
+    case .standby:
+      base = Self.nightSlateSecondary
     case .nominal:
       base = Self.armedSeaCyan
     case .caution:
@@ -91,6 +104,8 @@ struct AnchorLiveActivityPalette: Sendable {
     }
     guard isLuminanceReduced else { return base }
     switch severity {
+    case .standby:
+      return base.opacity(0.62)
     case .nominal:
       return base.opacity(0.68)
     case .caution:
@@ -116,7 +131,7 @@ struct AnchorLiveActivityPalette: Sendable {
 
   var distanceForeground: Color {
     switch severity {
-    case .nominal:
+    case .standby, .nominal:
       return primaryText
     case .caution, .critical:
       return statusAccent
@@ -234,16 +249,35 @@ enum AnchorLiveActivityPresentation {
   static func statusSymbolName(
     for state: AnchorLiveActivityAttributes.ContentState
   ) -> String {
-    state.watchStatus.isDragging ? "exclamationmark.triangle.fill" : "anchor"
+    switch state.watchStatus {
+    case .dragging:
+      return "exclamationmark.triangle.fill"
+    case .droppedPendingPosition:
+      return "location.slash.fill"
+    case .dropped, .armed:
+      return "anchor"
+    }
+  }
+
+  /// Shows a `bell.slash.fill` indicator in `.dropped` so an unarmed anchor can never be
+  /// mistaken for an armed watch on the Lock Screen or Dynamic Island.
+  static func showsAlarmOffIndicator(
+    for state: AnchorLiveActivityAttributes.ContentState
+  ) -> Bool {
+    state.watchStatus == .dropped
   }
 
   static func statusTitle(
     for state: AnchorLiveActivityAttributes.ContentState
   ) -> LocalizedStringKey {
-    if state.watchStatus.isDragging {
+    switch state.watchStatus {
+    case .dragging:
       return state.isMuted ? "DRAGGING — Siren muted" : "DRAGGING"
+    case .armed:
+      return "ANCHOR WATCH"
+    case .dropped, .droppedPendingPosition:
+      return "ANCHOR DROPPED"
     }
-    return "ANCHOR WATCH"
   }
 
   /// Concise status title for Apple Watch `.small` (which has no full stale banner).
@@ -251,13 +285,14 @@ enum AnchorLiveActivityPresentation {
     for state: AnchorLiveActivityAttributes.ContentState,
     isStale: Bool
   ) -> LocalizedStringKey {
-    if state.watchStatus.isDragging {
+    switch state.watchStatus {
+    case .dragging:
       return "DRAGGING"
+    case .dropped, .droppedPendingPosition:
+      return isStale ? "Display paused" : "ANCHOR DROPPED"
+    case .armed:
+      return isStale ? "Display paused" : "ANCHOR WATCH"
     }
-    if isStale {
-      return "Display paused"
-    }
-    return "ANCHOR WATCH"
   }
 
   /// Concise status title for Dynamic Island Expanded leading (where `AnchorStaleBannerView`
@@ -265,7 +300,23 @@ enum AnchorLiveActivityPresentation {
   static func expandedStatusTitle(
     for state: AnchorLiveActivityAttributes.ContentState
   ) -> LocalizedStringKey {
-    state.watchStatus.isDragging ? "DRAGGING" : "ANCHOR WATCH"
+    switch state.watchStatus {
+    case .dragging:
+      return "DRAGGING"
+    case .armed:
+      return "ANCHOR WATCH"
+    case .dropped, .droppedPendingPosition:
+      return "ANCHOR DROPPED"
+    }
+  }
+
+  /// Stale banner copy kept truthful to alarm state: never claim "watch active" while unarmed.
+  static func staleBannerText(
+    for watchStatus: AnchorLiveActivityAttributes.ContentState.WatchStatus
+  ) -> LocalizedStringKey {
+    watchStatus.isArmedOrDragging
+      ? "Display paused — open Sillage (watch active)"
+      : "Display paused — open Sillage (alarm off)"
   }
 
   static func dragReasonText(
@@ -283,26 +334,48 @@ enum AnchorLiveActivityPresentation {
     }
   }
 
-  /// Contextual secondary status message (drag reason, signal health warning, or caution zone).
+  /// Contextual secondary status message (drag reason, alarm-off reminder, signal health, or caution zone).
   static func secondaryStatusText(
     for state: AnchorLiveActivityAttributes.ContentState
   ) -> LocalizedStringKey? {
-    if case .dragging(let reason) = state.watchStatus {
+    switch state.watchStatus {
+    case .dragging(let reason):
       return dragReasonText(for: reason)
-    }
-    switch state.signalHealth {
-    case .uncertain:
-      return "GPS waiting"
-    case .degraded:
-      return "GPS degraded"
-    case .nominal:
-      return state.isApproachingLimit ? "Near limit" : nil
+    case .droppedPendingPosition:
+      return state.signalHealth == .degraded ? "GPS degraded" : "Waiting for GPS"
+    case .dropped:
+      switch state.signalHealth {
+      case .degraded:
+        return "GPS degraded"
+      case .uncertain:
+        return "Waiting for GPS"
+      case .nominal:
+        return "Alarm off"
+      }
+    case .armed:
+      switch state.signalHealth {
+      case .uncertain:
+        return "GPS waiting"
+      case .degraded:
+        return "GPS degraded"
+      case .nominal:
+        return state.isApproachingLimit ? "Near limit" : nil
+      }
     }
   }
 
   static func accessibilityStatusLabel(
     for state: AnchorLiveActivityAttributes.ContentState
   ) -> LocalizedStringKey {
-    state.watchStatus.isDragging ? "Anchor dragging" : "Anchor watch"
+    switch state.watchStatus {
+    case .dragging:
+      return "Anchor dragging"
+    case .armed:
+      return "Anchor watch"
+    case .dropped:
+      return "Anchor dropped, alarm off"
+    case .droppedPendingPosition:
+      return "Anchor dropped, waiting for GPS"
+    }
   }
 }

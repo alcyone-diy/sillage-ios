@@ -249,19 +249,129 @@ private final class ControllerTestHarness {
 struct AnchorLiveActivityContentBuilderTests {
   private let anchor = CLLocationCoordinate2D(latitude: 47.6582, longitude: -2.7608)
 
-  @Test("Returns nil for non-armed / non-dragging statuses and invalid radius")
-  func ineligibleStatusesReturnNil() {
+  @Test("Returns nil only for inactive status or invalid radius, and builds dropped / pending states with GPS health")
+  func ineligibleAndDroppedStatuses() throws {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     let watch = AnchorWatch(coordinate: anchor, radius: Measurement(value: 35, unit: .meters))
 
-    for status: AnchorStatus in [.inactive, .dropped, .droppedPendingPosition] {
-      let state = AnchorState(activeWatch: watch, status: status)
-      #expect(AnchorLiveActivityContentBuilder.makeContentState(from: state, startedAt: now) == nil)
-    }
+    let inactiveState = AnchorState(activeWatch: watch, status: .inactive)
+    #expect(AnchorLiveActivityContentBuilder.makeContentState(from: inactiveState, startedAt: now) == nil)
 
     let invalidWatch = AnchorWatch(coordinate: anchor, radius: Measurement(value: 0, unit: .meters))
     let invalidState = AnchorState(activeWatch: invalidWatch, status: .armed)
     #expect(AnchorLiveActivityContentBuilder.makeContentState(from: invalidState, startedAt: now) == nil)
+
+    // `.droppedPendingPosition` with no fix -> `.uncertain` GPS health, nil distance & vesselPoint.
+    let pendingWatch = AnchorWatch(coordinate: nil, radius: Measurement(value: 35, unit: .meters))
+    let pendingNoFix = try #require(
+      AnchorLiveActivityContentBuilder.makeContentState(
+        from: AnchorState(activeWatch: pendingWatch, status: .droppedPendingPosition),
+        startedAt: now
+      )
+    )
+    #expect(pendingNoFix.watchStatus == .droppedPendingPosition)
+    #expect(pendingNoFix.signalHealth == .uncertain)
+    #expect(pendingNoFix.distance == nil)
+    #expect(pendingNoFix.vesselPoint == nil)
+
+    // `.droppedPendingPosition` with poor-accuracy fix (> radius / 2) -> `.degraded`.
+    let poorFix = NavigationFix(
+      coordinate: anchor,
+      horizontalAccuracy: Measurement(value: 30, unit: .meters),
+      courseOverGround: nil,
+      courseOverGroundAccuracy: nil,
+      speedOverGround: nil,
+      speedOverGroundAccuracy: nil,
+      timestamp: now
+    )
+    let pendingDegraded = try #require(
+      AnchorLiveActivityContentBuilder.makeContentState(
+        from: AnchorState(
+          activeWatch: pendingWatch,
+          status: .droppedPendingPosition,
+          latestFix: poorFix,
+          gpsAccuracy: poorFix.horizontalAccuracy
+        ),
+        startedAt: now
+      )
+    )
+    #expect(pendingDegraded.watchStatus == .droppedPendingPosition)
+    #expect(pendingDegraded.signalHealth == .degraded)
+    #expect(pendingDegraded.gpsAccuracy == Measurement(value: 30, unit: .meters))
+
+    // `.droppedPendingPosition` with an accurate-but-rejected (stale) fix must stay `.uncertain`, never `.nominal`.
+    let staleAccurateFix = NavigationFix(
+      coordinate: anchor,
+      horizontalAccuracy: Measurement(value: 5, unit: .meters),
+      courseOverGround: nil,
+      courseOverGroundAccuracy: nil,
+      speedOverGround: nil,
+      speedOverGroundAccuracy: nil,
+      timestamp: now.addingTimeInterval(-120)
+    )
+    let pendingStaleAccurate = try #require(
+      AnchorLiveActivityContentBuilder.makeContentState(
+        from: AnchorState(
+          activeWatch: pendingWatch,
+          status: .droppedPendingPosition,
+          latestFix: staleAccurateFix,
+          gpsAccuracy: staleAccurateFix.horizontalAccuracy
+        ),
+        startedAt: now
+      )
+    )
+    #expect(pendingStaleAccurate.watchStatus == .droppedPendingPosition)
+    #expect(pendingStaleAccurate.signalHealth == .uncertain)
+
+    // `.dropped` with healthy fix -> `.nominal`; poor accuracy (> R/2) -> `.degraded`; without fix -> `.uncertain`.
+    let goodFix = NavigationFix(
+      coordinate: anchor,
+      horizontalAccuracy: Measurement(value: 5, unit: .meters),
+      courseOverGround: nil,
+      courseOverGroundAccuracy: nil,
+      speedOverGround: nil,
+      speedOverGroundAccuracy: nil,
+      timestamp: now
+    )
+    let droppedHealthy = try #require(
+      AnchorLiveActivityContentBuilder.makeContentState(
+        from: AnchorState(
+          activeWatch: watch,
+          status: .dropped,
+          currentDistance: Measurement(value: 12, unit: .meters),
+          latestFix: goodFix,
+          gpsAccuracy: goodFix.horizontalAccuracy
+        ),
+        startedAt: now
+      )
+    )
+    #expect(droppedHealthy.watchStatus == .dropped)
+    #expect(droppedHealthy.signalHealth == .nominal)
+    #expect(droppedHealthy.distance == Measurement(value: 12, unit: .meters))
+
+    let droppedDegraded = try #require(
+      AnchorLiveActivityContentBuilder.makeContentState(
+        from: AnchorState(
+          activeWatch: watch,
+          status: .dropped,
+          currentDistance: Measurement(value: 12, unit: .meters),
+          latestFix: poorFix,
+          gpsAccuracy: poorFix.horizontalAccuracy
+        ),
+        startedAt: now
+      )
+    )
+    #expect(droppedDegraded.watchStatus == .dropped)
+    #expect(droppedDegraded.signalHealth == .degraded)
+
+    let droppedLostFix = try #require(
+      AnchorLiveActivityContentBuilder.makeContentState(
+        from: AnchorState(activeWatch: watch, status: .dropped, latestFix: nil, gpsAccuracy: nil),
+        startedAt: now
+      )
+    )
+    #expect(droppedLostFix.watchStatus == .dropped)
+    #expect(droppedLostFix.signalHealth == .uncertain)
   }
 
   @Test("Geodesic ENU projection maps cardinal bearings accurately via NavigationMath")
@@ -346,16 +456,151 @@ struct AnchorLiveActivityContentBuilderTests {
 @MainActor
 struct AnchorLiveActivityControllerTests {
 
-  @Test("Never creates Live Activity for inactive, dropped, or droppedPendingPosition")
-  func ineligibleStatesDoNotStartActivity() async {
+  @Test("Never creates Live Activity for inactive, and starts immediately for droppedPendingPosition and dropped")
+  func inactiveDoesNotStartAndDroppedStartsImmediately() async throws {
     let harness = ControllerTestHarness()
 
     await harness.controller.handleState(harness.makeState(status: .inactive))
-    await harness.controller.handleState(harness.makeState(status: .droppedPendingPosition))
-    await harness.controller.handleState(harness.makeState(status: .dropped))
-
     #expect(harness.client.requests.isEmpty)
     #expect(harness.client.updates.isEmpty)
+
+    // 1. Drop without GPS fix -> starts immediately in `.droppedPendingPosition` with `.uncertain` GPS health
+    let pendingState = AnchorState(
+      activeWatch: AnchorWatch(coordinate: nil, radius: Measurement(value: 40, unit: .meters)),
+      status: .droppedPendingPosition
+    )
+    await harness.controller.handleState(pendingState)
+    #expect(harness.client.requests.count == 1)
+    let started = try #require(harness.client.requests.first)
+    #expect(started.contentState.watchStatus == .droppedPendingPosition)
+    #expect(started.contentState.signalHealth == .uncertain)
+
+    // 2. First GPS fix locks anchor -> immediate in-place transition to `.dropped`
+    harness.advanceDate(seconds: 3)
+    let vessel = try harness.coordinate(distanceMeters: 12, bearingDegrees: 45)
+    await harness.controller.handleState(
+      harness.makeState(status: .dropped, radiusMeters: 40, vesselCoordinate: vessel, distanceMeters: 12)
+    )
+    #expect(harness.client.requests.count == 1)
+    #expect(harness.client.updates.count == 1)
+    #expect(harness.client.updates.last?.contentState.watchStatus == .dropped)
+    #expect(harness.client.updates.last?.contentState.signalHealth == .nominal)
+
+    // 3. Backing down past 75% radius while still `.dropped` must NOT bypass the 30 s quiet throttle
+    harness.advanceDate(seconds: 2)
+    let backedDown = try harness.coordinate(distanceMeters: 35, bearingDegrees: 45)
+    await harness.controller.handleState(
+      harness.makeState(status: .dropped, radiusMeters: 40, vesselCoordinate: backedDown, distanceMeters: 35)
+    )
+    #expect(harness.client.updates.count == 1)
+
+    // 4. Quick arm (< 15 min) updates in place without activity churn
+    harness.advanceDate(seconds: 5)
+    await harness.controller.handleState(
+      harness.makeState(status: .armed, radiusMeters: 40, vesselCoordinate: vessel, distanceMeters: 12)
+    )
+    #expect(harness.client.requests.count == 1)
+    #expect(harness.client.updates.count == 2)
+    #expect(harness.client.updates.last?.contentState.watchStatus == .armed)
+
+    // 5. Disarm keeps the Live Activity active in `.dropped` (only weighing ends it)
+    harness.advanceDate(seconds: 5)
+    await harness.controller.handleState(
+      harness.makeState(status: .dropped, radiusMeters: 40, vesselCoordinate: vessel, distanceMeters: 12)
+    )
+    #expect(harness.client.ends.isEmpty)
+    #expect(harness.client.updates.count == 3)
+    #expect(harness.client.updates.last?.contentState.watchStatus == .dropped)
+
+    // 6. Weigh anchor (`.inactive`) ends immediately
+    await harness.controller.handleState(harness.makeState(status: .inactive))
+    #expect(harness.client.ends.map(\.id) == [started.id])
+    #expect(harness.client.ends.first?.dismissalPolicy == .immediate)
+  }
+
+  @Test("Arming after >= 15 min in dropped proactively renews the 8-hour Live Activity budget, and updates in place on renewal failure")
+  func armingAfterExtendedDroppedRenewsOrFallsBackToUpdate() async throws {
+    let harness = ControllerTestHarness()
+    let vessel = try harness.coordinate(distanceMeters: 15, bearingDegrees: 90)
+    await harness.controller.handleState(
+      harness.makeState(status: .dropped, radiusMeters: 45, vesselCoordinate: vessel, distanceMeters: 15)
+    )
+    let first = try #require(harness.client.requests.first)
+    let sessionId = first.attributes.sessionId
+
+    // Arm 2 hours later -> creates fresh 8-hour activity first, then ends the old one
+    harness.currentDate = first.attributes.startedAt.addingTimeInterval(2 * 3600)
+    await harness.controller.handleState(
+      harness.makeState(status: .armed, radiusMeters: 45, vesselCoordinate: vessel, distanceMeters: 15)
+    )
+    #expect(harness.client.requests.count == 2)
+    #expect(harness.client.ends.map(\.id) == [first.id])
+    let renewed = try #require(harness.client.requests.last)
+    #expect(renewed.attributes.sessionId == sessionId)
+    #expect(renewed.contentState.watchStatus == .armed)
+    #expect(renewed.contentState.expiresAt == harness.currentDate.addingTimeInterval(8 * 3600))
+
+    // Subcase: if renewal fails when arming, fallback must still push `.armed` to the existing activity
+    let fallbackHarness = ControllerTestHarness()
+    await fallbackHarness.controller.handleState(
+      fallbackHarness.makeState(status: .dropped, radiusMeters: 45, vesselCoordinate: vessel, distanceMeters: 15)
+    )
+    let original = try #require(fallbackHarness.client.requests.first)
+    fallbackHarness.currentDate = original.attributes.startedAt.addingTimeInterval(2 * 3600)
+    fallbackHarness.client.shouldThrowOnRequest = true
+
+    await fallbackHarness.controller.handleState(
+      fallbackHarness.makeState(status: .armed, radiusMeters: 45, vesselCoordinate: vessel, distanceMeters: 15)
+    )
+    #expect(fallbackHarness.client.ends.isEmpty)
+    #expect(fallbackHarness.client.requests.count == 1)
+    #expect(fallbackHarness.client.updates.count == 1)
+    #expect(fallbackHarness.client.updates.last?.id == original.id)
+    #expect(fallbackHarness.client.updates.last?.contentState.watchStatus == .armed)
+  }
+
+  @Test("Arming resets creationSuppressed when the dropped Live Activity was dismissed or failed in foreground")
+  func armingResetsCreationSuppressedAfterDroppedDismissalOrFailure() async throws {
+    // Subcase A: user swiped away the `.dropped` Live Activity while in foreground, then taps Arm
+    let harnessA = ControllerTestHarness()
+    let vessel = try harnessA.coordinate(distanceMeters: 10, bearingDegrees: 0)
+    await harnessA.controller.handleState(
+      harnessA.makeState(status: .dropped, radiusMeters: 40, vesselCoordinate: vessel, distanceMeters: 10)
+    )
+    let droppedID = try #require(harnessA.client.requests.first?.id)
+
+    // Simulate dismissal detected during an update -> sets `activeSession = nil` and `creationSuppressed = true`
+    harnessA.client.setActivityState(id: droppedID, state: .dismissed)
+    harnessA.advanceDate(seconds: 40)
+    let moved = try harnessA.coordinate(distanceMeters: 16, bearingDegrees: 0)
+    await harnessA.controller.handleState(
+      harnessA.makeState(status: .dropped, radiusMeters: 40, vesselCoordinate: moved, distanceMeters: 16)
+    )
+    #expect(harnessA.client.requests.count == 1)
+
+    // Arming in the same foreground session must reset suppression and start a fresh armed Live Activity
+    harnessA.advanceDate(seconds: 5)
+    await harnessA.controller.handleState(
+      harnessA.makeState(status: .armed, radiusMeters: 40, vesselCoordinate: moved, distanceMeters: 16)
+    )
+    #expect(harnessA.client.requests.count == 2)
+    #expect(harnessA.client.requests.last?.contentState.watchStatus == .armed)
+
+    // Subcase B: initial `requestActivity` failed at `.dropped`, then succeeds when arming
+    let harnessB = ControllerTestHarness()
+    harnessB.client.shouldThrowOnRequest = true
+    await harnessB.controller.handleState(
+      harnessB.makeState(status: .dropped, radiusMeters: 40, vesselCoordinate: vessel, distanceMeters: 10)
+    )
+    #expect(harnessB.client.requests.isEmpty)
+
+    harnessB.client.shouldThrowOnRequest = false
+    harnessB.advanceDate(seconds: 2)
+    await harnessB.controller.handleState(
+      harnessB.makeState(status: .armed, radiusMeters: 40, vesselCoordinate: vessel, distanceMeters: 10)
+    )
+    #expect(harnessB.client.requests.count == 1)
+    #expect(harnessB.client.requests.first?.contentState.watchStatus == .armed)
   }
 
   @Test("Silent no-op without retry loop when Live Activities are disabled")
@@ -569,17 +814,24 @@ struct AnchorLiveActivityControllerTests {
     #expect(harness.client.updates.count == 3)
     #expect(harness.client.updates.last?.staleDate == harness.currentDate.addingTimeInterval(8 * 60))
 
-    // Disarming ends activity immediately and cancels future heartbeats
-    await harness.controller.handleState(harness.makeState(status: .dropped))
+    // Disarming keeps the Live Activity active in `.dropped`; weighing (`.inactive`) ends it and stops heartbeats
+    await harness.controller.handleState(
+      harness.makeState(status: .dropped, radiusMeters: 50, vesselCoordinate: movedVessel, distanceMeters: 16)
+    )
+    #expect(harness.client.ends.isEmpty)
+    #expect(harness.client.updates.count == 4)
+    #expect(harness.client.updates.last?.contentState.watchStatus == .dropped)
+
+    await harness.controller.handleState(harness.makeState(status: .inactive))
     #expect(harness.client.ends.count == 1)
     #expect(harness.client.ends.first?.dismissalPolicy == .immediate)
 
     await harness.advance(seconds: 300)
-    #expect(harness.client.updates.count == 3)
+    #expect(harness.client.updates.count == 4)
   }
 
-  @Test("Cold-boot reconciliation immediately dismisses all orphaned activities when not armed")
-  func reconcileDismissesOrphansWhenInactiveOrDropped() async {
+  @Test("Cold-boot reconciliation immediately dismisses all orphaned activities when inactive")
+  func reconcileDismissesOrphansWhenInactive() async {
     let harness = ControllerTestHarness()
     let orphan1 = AnchorLiveActivityDescriptor(
       id: "orphan-1",
@@ -593,13 +845,35 @@ struct AnchorLiveActivityControllerTests {
     )
     harness.client.activities = [orphan1, orphan2]
 
-    await harness.controller.reconcileActivities(for: harness.makeState(status: .dropped))
+    await harness.controller.reconcileActivities(for: harness.makeState(status: .inactive))
 
     #expect(harness.client.requests.isEmpty)
     #expect(harness.client.ends.count == 2)
     #expect(Set(harness.client.ends.map(\.id)) == ["orphan-1", "orphan-2"])
     #expect(harness.client.ends.allSatisfy { $0.dismissalPolicy == .immediate })
     #expect(harness.client.activities.isEmpty)
+  }
+
+  @Test("Cold-boot reconciliation reattaches live activity when dropped")
+  func reconcileReattachesWhenDropped() async throws {
+    let harness = ControllerTestHarness()
+    let live = AnchorLiveActivityDescriptor(
+      id: "dropped-live",
+      attributes: AnchorLiveActivityAttributes(sessionId: UUID(), startedAt: harness.currentDate.addingTimeInterval(-300)),
+      state: .active
+    )
+    harness.client.activities = [live]
+
+    let vessel = try harness.coordinate(distanceMeters: 12, bearingDegrees: 45)
+    await harness.controller.reconcileActivities(
+      for: harness.makeState(status: .dropped, radiusMeters: 40, vesselCoordinate: vessel, distanceMeters: 12)
+    )
+
+    #expect(harness.client.requests.isEmpty)
+    #expect(harness.client.ends.isEmpty)
+    #expect(harness.client.updates.count == 1)
+    #expect(harness.client.updates.first?.id == "dropped-live")
+    #expect(harness.client.updates.first?.contentState.watchStatus == .dropped)
   }
 
   @Test("Cold-boot reconciliation reattaches most recent live activity and removes duplicates")

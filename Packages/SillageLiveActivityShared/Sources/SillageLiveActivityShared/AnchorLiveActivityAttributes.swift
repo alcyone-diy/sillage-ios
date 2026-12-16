@@ -29,8 +29,8 @@ public struct AnchorLiveActivityAttributes: ActivityAttributes, Sendable {
   /// Aligned with `AnchorLiveActivityController.attentionEnterRadiusFraction`.
   public static let attentionRadiusFraction: Double = 0.75
 
-  /// Identifier managed by the controller per armed session; kept stable across
-  /// radius edits and manual anchor adjustments.
+  /// Identifier managed by the controller per anchor session; kept stable across
+  /// drop/arm/disarm transitions, radius edits, and manual anchor adjustments.
   public let sessionId: UUID
 
   /// Timestamp when this Live Activity session started (used with `expiresAt`).
@@ -54,8 +54,20 @@ public struct AnchorLiveActivityAttributes: ActivityAttributes, Sendable {
     /// Safety-critical watch status kept orthogonal to `isMuted` so silencing the
     /// siren never hides or downgrades an active dragging alert.
     public enum WatchStatus: Codable, Hashable, Sendable {
+      case droppedPendingPosition
+      case dropped
       case armed
       case dragging(reason: DragReason)
+
+      /// `true` only when the drag alarm is actively watching (`.armed` or `.dragging`).
+      public var isArmedOrDragging: Bool {
+        switch self {
+        case .armed, .dragging:
+          return true
+        case .droppedPendingPosition, .dropped:
+          return false
+        }
+      }
 
       public var isDragging: Bool {
         if case .dragging = self {
@@ -237,10 +249,10 @@ public struct AnchorLiveActivityAttributes: ActivityAttributes, Sendable {
       return ratio.isFinite ? ratio : nil
     }
 
-    /// Returns `true` when the vessel is still armed (not yet dragging) but within the
-    /// outer caution band (`>= 75%` of the swing radius).
+    /// Returns `true` when the vessel is actively armed (not dropped or dragging) and within
+    /// the outer caution band (`>= 75%` of the swing radius).
     public var isApproachingLimit: Bool {
-      guard !watchStatus.isDragging, let ratio = distanceRadiusRatio else {
+      guard case .armed = watchStatus, let ratio = distanceRadiusRatio else {
         return false
       }
       return ratio >= AnchorLiveActivityAttributes.attentionRadiusFraction

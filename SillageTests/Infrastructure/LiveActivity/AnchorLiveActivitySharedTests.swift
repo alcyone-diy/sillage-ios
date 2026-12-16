@@ -93,9 +93,35 @@ struct AnchorLiveActivityAttributesTests {
     #expect(state.canSilenceAlarm == false)
   }
 
-  @Test("isApproachingLimit triggers at >= 75% radius only while armed (not dragging)")
+  @Test("isApproachingLimit triggers at >= 75% radius only while armed (not dropped or dragging)")
   func approachingLimitThreshold() {
     let now = Date(timeIntervalSince1970: 1_750_000_000)
+    let dropped = ContentState(
+      watchStatus: .dropped,
+      isMuted: false,
+      signalHealth: .nominal,
+      distanceMeters: 35.0,
+      radiusMeters: 40.0,
+      gpsAccuracyMeters: 4.0,
+      lastFixDate: now,
+      expiresAt: now
+    )
+    #expect(dropped.watchStatus.isArmedOrDragging == false)
+    #expect(dropped.isApproachingLimit == false)
+
+    let pending = ContentState(
+      watchStatus: .droppedPendingPosition,
+      isMuted: false,
+      signalHealth: .uncertain,
+      distanceMeters: nil,
+      radiusMeters: 40.0,
+      gpsAccuracyMeters: nil,
+      lastFixDate: nil,
+      expiresAt: now
+    )
+    #expect(pending.watchStatus.isArmedOrDragging == false)
+    #expect(pending.isApproachingLimit == false)
+
     let approaching = ContentState(
       watchStatus: .armed,
       isMuted: false,
@@ -106,6 +132,7 @@ struct AnchorLiveActivityAttributesTests {
       lastFixDate: now,
       expiresAt: now
     )
+    #expect(approaching.watchStatus.isArmedOrDragging == true)
     #expect(approaching.isApproachingLimit == true)
 
     let dragging = ContentState(
@@ -118,6 +145,7 @@ struct AnchorLiveActivityAttributesTests {
       lastFixDate: now,
       expiresAt: now
     )
+    #expect(dragging.watchStatus.isArmedOrDragging == true)
     #expect(dragging.isApproachingLimit == false)
   }
 
@@ -224,6 +252,24 @@ struct AnchorLiveActivityAttributesTests {
 
     let decoded = try JSONDecoder().decode(ContentState.self, from: data)
     #expect(decoded == state)
+
+    // Verify round-trip encoding for `.dropped` and `.droppedPendingPosition` as well.
+    for unarmedStatus: ContentState.WatchStatus in [.dropped, .droppedPendingPosition] {
+      let unarmedState = ContentState(
+        watchStatus: unarmedStatus,
+        isMuted: false,
+        signalHealth: unarmedStatus == .dropped ? .nominal : .uncertain,
+        distanceMeters: unarmedStatus == .dropped ? 14.0 : nil,
+        radiusMeters: 35.0,
+        gpsAccuracyMeters: unarmedStatus == .dropped ? 4.0 : nil,
+        lastFixDate: unarmedStatus == .dropped ? now : nil,
+        expiresAt: now.addingTimeInterval(AnchorLiveActivityAttributes.activityDurationLimit)
+      )
+      let unarmedData = try JSONEncoder().encode(unarmedState)
+      #expect(unarmedData.count < 4096)
+      let unarmedDecoded = try JSONDecoder().decode(ContentState.self, from: unarmedData)
+      #expect(unarmedDecoded == unarmedState)
+    }
   }
 }
 

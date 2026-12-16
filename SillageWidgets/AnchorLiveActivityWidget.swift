@@ -94,17 +94,24 @@ private struct AnchorDynamicIslandCompactLeadingView: View {
   }
 
   var body: some View {
-    Image(systemName: AnchorLiveActivityPresentation.statusSymbolName(for: state))
-      .font(.system(.callout, weight: .semibold))
-      .foregroundStyle(palette.statusAccent)
-      .widgetAccentable()
-      .dynamicTypeSize(.large)
-      .accessibilityLabel(
-        Text(
-          AnchorLiveActivityPresentation.accessibilityStatusLabel(for: state),
-          bundle: .sillageLiveActivityShared
-        )
+    HStack(spacing: 2) {
+      Image(systemName: AnchorLiveActivityPresentation.statusSymbolName(for: state))
+        .font(.system(.callout, weight: .semibold))
+      if AnchorLiveActivityPresentation.showsAlarmOffIndicator(for: state) {
+        Image(systemName: "bell.slash.fill")
+          .font(.system(size: 9, weight: .semibold))
+      }
+    }
+    .foregroundStyle(palette.statusAccent)
+    .widgetAccentable()
+    .dynamicTypeSize(.large)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(
+      Text(
+        AnchorLiveActivityPresentation.accessibilityStatusLabel(for: state),
+        bundle: .sillageLiveActivityShared
       )
+    )
   }
 }
 
@@ -125,17 +132,23 @@ private struct AnchorDynamicIslandCompactTrailingView: View {
   }
 
   var body: some View {
-    // Omit thousands grouping so four-digit imperial values (e.g. "1600 ft") fit cleanly
-    // inside the compact Dynamic Island trailing pill without ellipsis truncation.
-    Text(AnchorLiveActivityFormatters.compactAnchorDistance(state.distance, locale: locale))
-      .font(.caption.weight(.semibold))
-      .monospacedDigit()
-      .foregroundStyle(palette.distanceForeground)
-      .lineLimit(1)
-      .minimumScaleFactor(0.6)
-      .allowsTightening(true)
-      .widgetAccentable(palette.severity != .nominal)
-      .dynamicTypeSize(.large)
+    Group {
+      if state.watchStatus == .droppedPendingPosition && state.distance == nil {
+        Text("GPS", bundle: .sillageLiveActivityShared)
+      } else {
+        // Omit thousands grouping so four-digit imperial values (e.g. "1600 ft") fit cleanly
+        // inside the compact Dynamic Island trailing pill without ellipsis truncation.
+        Text(AnchorLiveActivityFormatters.compactAnchorDistance(state.distance, locale: locale))
+      }
+    }
+    .font(.caption.weight(.semibold))
+    .monospacedDigit()
+    .foregroundStyle(palette.distanceForeground)
+    .lineLimit(1)
+    .minimumScaleFactor(0.6)
+    .allowsTightening(true)
+    .widgetAccentable(palette.severity != .nominal && palette.severity != .standby)
+    .dynamicTypeSize(.large)
   }
 }
 
@@ -155,6 +168,9 @@ private struct AnchorDynamicIslandMinimalView: View {
   }
 
   private var ringProgress: CGFloat {
+    guard state.watchStatus.isArmedOrDragging else {
+      return 0.0
+    }
     if state.watchStatus.isDragging {
       return 1.0
     }
@@ -166,8 +182,16 @@ private struct AnchorDynamicIslandMinimalView: View {
 
   var body: some View {
     ZStack {
-      Circle()
-        .stroke(palette.statusAccent.opacity(0.24), lineWidth: 2)
+      if state.watchStatus.isArmedOrDragging {
+        Circle()
+          .stroke(palette.statusAccent.opacity(0.24), lineWidth: 2)
+      } else {
+        Circle()
+          .stroke(
+            palette.statusAccent.opacity(0.55),
+            style: StrokeStyle(lineWidth: 1.75, lineCap: .round, dash: [2.5, 2.5])
+          )
+      }
 
       if ringProgress > 0 {
         Circle()
@@ -186,6 +210,7 @@ private struct AnchorDynamicIslandMinimalView: View {
     .padding(2)
     .widgetAccentable()
     .dynamicTypeSize(.large)
+    .accessibilityElement(children: .ignore)
     .accessibilityLabel(
       Text(
         AnchorLiveActivityPresentation.accessibilityStatusLabel(for: state),
@@ -228,6 +253,10 @@ private struct AnchorDynamicIslandExpandedLeadingView: View {
         Image(systemName: "bell.slash.fill")
           .font(.caption2)
           .accessibilityLabel(Text("Siren muted", bundle: .sillageLiveActivityShared))
+      } else if AnchorLiveActivityPresentation.showsAlarmOffIndicator(for: state) {
+        Image(systemName: "bell.slash.fill")
+          .font(.caption2)
+          .accessibilityLabel(Text("Alarm off", bundle: .sillageLiveActivityShared))
       }
     }
     .foregroundStyle(palette.statusAccent)
@@ -306,7 +335,11 @@ private struct AnchorDynamicIslandExpandedBottomView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       if isStale {
-        AnchorStaleBannerView(palette: palette, isCompact: true)
+        AnchorStaleBannerView(
+          watchStatus: state.watchStatus,
+          palette: palette,
+          isCompact: true
+        )
       }
 
       HStack(alignment: .center, spacing: 12) {
@@ -364,6 +397,34 @@ private extension AnchorLiveActivityAttributes {
 }
 
 private extension AnchorLiveActivityAttributes.ContentState {
+  static let previewDroppedPending = AnchorLiveActivityAttributes.ContentState(
+    watchStatus: .droppedPendingPosition,
+    isMuted: false,
+    signalHealth: .uncertain,
+    distanceMeters: nil,
+    radiusMeters: 35,
+    gpsAccuracyMeters: nil,
+    lastFixDate: nil,
+    expiresAt: Date(timeIntervalSince1970: 1_750_028_800)
+  )
+
+  static let previewDropped = AnchorLiveActivityAttributes.ContentState(
+    watchStatus: .dropped,
+    isMuted: false,
+    signalHealth: .nominal,
+    distanceMeters: 14,
+    radiusMeters: 35,
+    gpsAccuracyMeters: 4,
+    lastFixDate: Date(timeIntervalSince1970: 1_750_003_600),
+    expiresAt: Date(timeIntervalSince1970: 1_750_028_800),
+    vesselEastRatio: 0.28,
+    vesselNorthRatio: 0.28,
+    swingTrail: [
+      RadarPoint(eastRatio: 0.05, northRatio: 0.08),
+      RadarPoint(eastRatio: 0.18, northRatio: 0.20)
+    ]
+  )
+
   static let previewNominal = AnchorLiveActivityAttributes.ContentState(
     watchStatus: .armed,
     isMuted: false,
@@ -436,6 +497,8 @@ private extension AnchorLiveActivityAttributes.ContentState {
 #Preview("Lock Screen", as: .content, using: AnchorLiveActivityAttributes.previewAttributes) {
   AnchorLiveActivityWidget()
 } contentStates: {
+  AnchorLiveActivityAttributes.ContentState.previewDroppedPending
+  AnchorLiveActivityAttributes.ContentState.previewDropped
   AnchorLiveActivityAttributes.ContentState.previewNominal
   AnchorLiveActivityAttributes.ContentState.previewDragging
   AnchorLiveActivityAttributes.ContentState.previewDraggingMuted
@@ -445,6 +508,8 @@ private extension AnchorLiveActivityAttributes.ContentState {
 #Preview("Dynamic Island Compact", as: .dynamicIsland(.compact), using: AnchorLiveActivityAttributes.previewAttributes) {
   AnchorLiveActivityWidget()
 } contentStates: {
+  AnchorLiveActivityAttributes.ContentState.previewDroppedPending
+  AnchorLiveActivityAttributes.ContentState.previewDropped
   AnchorLiveActivityAttributes.ContentState.previewNominal
   AnchorLiveActivityAttributes.ContentState.previewDragging
   AnchorLiveActivityAttributes.ContentState.previewImperial
@@ -453,6 +518,8 @@ private extension AnchorLiveActivityAttributes.ContentState {
 #Preview("Dynamic Island Expanded", as: .dynamicIsland(.expanded), using: AnchorLiveActivityAttributes.previewAttributes) {
   AnchorLiveActivityWidget()
 } contentStates: {
+  AnchorLiveActivityAttributes.ContentState.previewDroppedPending
+  AnchorLiveActivityAttributes.ContentState.previewDropped
   AnchorLiveActivityAttributes.ContentState.previewNominal
   AnchorLiveActivityAttributes.ContentState.previewDragging
   AnchorLiveActivityAttributes.ContentState.previewDraggingMuted
@@ -461,6 +528,8 @@ private extension AnchorLiveActivityAttributes.ContentState {
 #Preview("Dynamic Island Minimal", as: .dynamicIsland(.minimal), using: AnchorLiveActivityAttributes.previewAttributes) {
   AnchorLiveActivityWidget()
 } contentStates: {
+  AnchorLiveActivityAttributes.ContentState.previewDroppedPending
+  AnchorLiveActivityAttributes.ContentState.previewDropped
   AnchorLiveActivityAttributes.ContentState.previewNominal
   AnchorLiveActivityAttributes.ContentState.previewDragging
 }
