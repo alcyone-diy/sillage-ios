@@ -16,14 +16,14 @@ import OSLog
 
 /// Why an active navigation command could not be started.
 public enum ActiveNavigationError: LocalizedError, Equatable, Sendable {
-  case routeInProgress
+  case navigationInProgress
   case routeNotFound
   case invalidStartIndex
 
   public var errorDescription: String? {
     switch self {
-    case .routeInProgress:
-      return String(localized: "A route is being sailed. Stop it before starting a Go To.")
+    case .navigationInProgress:
+      return String(localized: "A navigation is already in progress. Stop it before starting a new one.")
     case .routeNotFound:
       return String(localized: "Route not found in the database.")
     case .invalidStartIndex:
@@ -46,8 +46,8 @@ public enum ActiveRouteEvent: Sendable, Equatable {
 /// telemetry (`BTW`, `RNG`, `XTE`, `VMG`, `TTG`), positioning heartbeat, and route auto-advance.
 ///
 /// Exclusivity is structural via `activeNavigation: ActiveNavigation?`: a Go To and a route can
-/// never run at the same time, and starting a Go To while a route is active is refused unless the
-/// caller explicitly confirms replacement (`replacingActiveRoute: true`).
+/// never run at the same time, and starting a new Go To or route while another navigation is active
+/// is refused unless the caller explicitly confirms replacement (`replacingActiveNavigation: true`).
 @MainActor
 @Observable
 public final class ActiveNavigationService {
@@ -150,9 +150,9 @@ public final class ActiveNavigationService {
   @ObservationIgnored private var routeEventContinuations: [UUID: AsyncStream<ActiveRouteEvent>.Continuation] = [:]
   @ObservationIgnored private var databaseObservationTask: TaskCancellable?
   @ObservationIgnored private var instrumentObservationTask: TaskCancellable?
-  /// Single FIFO chain serializing every SQLite mutation (`setDestination`, `startRoute`, route progress writes,
-  /// and deferred Go To origin locks) so concurrent transitions and instrument ticks can never reorder writes.
-  /// Never cancelled directly and never propagates errors to subsequent queued writes.
+  /// Single FIFO chain serializing every SQLite mutation (`setDestination`, `stopGoTo`, `startRoute`, `stopRoute`,
+  /// route progress writes, and deferred Go To origin locks) so concurrent transitions and instrument ticks can never
+  /// reorder writes. Never cancelled directly and never propagates errors to subsequent queued writes.
   @ObservationIgnored private var persistenceTask: Task<Void, Never>?
   /// Incremented on every committed `activeNavigation` change so fire-and-forget route persistence tasks queued
   /// before a transition detect they are obsolete when their turn arrives in `persistenceTask`.
@@ -298,43 +298,23 @@ public final class ActiveNavigationService {
 
   // MARK: - Go To Commands
 
-  /// Activates point-to-point Go To navigation toward `waypointID`, or cancels an active Go To when `nil`.
+  /// Activates point-to-point Go To navigation toward `waypointID`.
   ///
   /// - Parameters:
-  ///   - waypointID: Destination waypoint identifier, or `nil` to cancel an active Go To.
-  ///   - replacingActiveRoute: Must be `true` (after explicit user confirmation) to replace a route being sailed;
-  ///     otherwise throws `ActiveNavigationError.routeInProgress`.
-  /// - Throws: `ActiveNavigationError.routeInProgress`, `WaypointError.notFound`, or a `GRDB.DatabaseError`.
+  ///   - waypointID: Destination waypoint identifier.
+  ///   - replacingActiveNavigation: Must be `true` (after explicit user confirmation) to replace an active route
+  ///     or a Go To toward a different waypoint; otherwise throws `ActiveNavigationError.navigationInProgress`.
+  /// - Throws: `ActiveNavigationError.navigationInProgress`, `WaypointError.notFound`, or a `GRDB.DatabaseError`.
   public func setDestination(
-    waypointID: String?,
-    replacingActiveRoute: Bool = false
+    waypointID: String,
+    replacingActiveNavigation: Bool = false
   ) async throws {
-    guard let waypointID else {
-      do {
-        try await enqueueSerializedOperation { [weak self] in
-          guard let self else { return }
-          // Cancelling Go To must never stop an active route.
-          if case .route = self.activeNavigation { return }
-
-          try await self.databaseManager.write { db in
-            _ = try ActiveNavigationRecord.deleteOne(db, key: ActiveNavigationRecord.singletonID)
-          }
-          self.setActiveNavigation(nil)
-          Logger.navigation.info("Active GoTo navigation cancelled.")
-        }
-      } catch {
-        Logger.navigation.error("Failed to cancel active GoTo navigation: \(error.localizedDescription, privacy: .public)")
-        throw error
-      }
-      return
-    }
-
     let activatedWaypoint: Waypoint?
     do {
       activatedWaypoint = try await enqueueSerializedOperation { [weak self] in
         guard let self else { return nil }
-        if case .route = self.activeNavigation, !replacingActiveRoute {
-          throw ActiveNavigationError.routeInProgress
+        if self.willReplaceNavigation(forGoTo: waypointID), !replacingActiveNavigation {
+          throw ActiveNavigationError.navigationInProgress
         }
 
         let snapshotState = self.resolveCurrentInstrumentState()
@@ -374,19 +354,50 @@ public final class ActiveNavigationService {
     }
   }
 
+  /// Cancels an active Go To leg. No-op when not navigating a Go To (never stops an active route).
+  public func stopGoTo() async throws {
+    do {
+      try await enqueueSerializedOperation { [weak self] in
+        guard let self else { return }
+        // Cancelling Go To must never stop an active route.
+        guard case .goTo = self.activeNavigation else { return }
+
+        try await self.databaseManager.write { db in
+          _ = try ActiveNavigationRecord.deleteOne(db, key: ActiveNavigationRecord.singletonID)
+        }
+        self.setActiveNavigation(nil)
+        Logger.navigation.info("Active GoTo navigation cancelled.")
+      }
+    } catch {
+      Logger.navigation.error("Failed to cancel active GoTo navigation: \(error.localizedDescription, privacy: .public)")
+      throw error
+    }
+  }
+
   // MARK: - Route Commands
 
   /// Starts sailing `routeID` toward the point at `startIndex` (in travel order), directly from the boat.
-  /// Atomically replaces any active route or Go To: the caller is responsible for asking the user first.
+  ///
+  /// - Parameters:
+  ///   - routeID: Identifier of the saved route to sail.
+  ///   - direction: Travel order along the route.
+  ///   - startIndex: Zero-based target point index in travel order.
+  ///   - replacingActiveNavigation: Must be `true` (after explicit user confirmation) to replace an active route
+  ///     or Go To leg; otherwise throws `ActiveNavigationError.navigationInProgress`.
+  /// - Throws: `ActiveNavigationError` or a `GRDB.DatabaseError`.
   public func startRoute(
     routeID: String,
     direction: RouteDirection,
-    startIndex: Int
+    startIndex: Int,
+    replacingActiveNavigation: Bool = false
   ) async throws {
     let activatedRoute: ResolvedActiveRoute?
     do {
       activatedRoute = try await enqueueSerializedOperation { [weak self] in
         guard let self else { return nil }
+        if self.isActive, !replacingActiveNavigation {
+          throw ActiveNavigationError.navigationInProgress
+        }
 
         let snapshotState = self.resolveCurrentInstrumentState()
         let initialOrigin = ActiveLegEvaluator.eligibleOriginCoordinate(from: snapshotState)
@@ -431,11 +442,23 @@ public final class ActiveNavigationService {
     }
   }
 
-  /// Ends the active route without any alert. No-op when not sailing a route.
-  public func stopRoute() {
-    guard case .route = activeNavigation else { return }
-    setActiveNavigation(nil, persistRouteChange: true)
-    Logger.navigation.info("Active route stopped.")
+  /// Ends the active route without any alert. No-op when not sailing a route (never stops an active Go To).
+  public func stopRoute() async throws {
+    do {
+      try await enqueueSerializedOperation { [weak self] in
+        guard let self else { return }
+        guard case .route = self.activeNavigation else { return }
+
+        try await self.databaseManager.write { db in
+          _ = try ActiveRouteRecord.deleteOne(db, key: ActiveRouteRecord.singletonID)
+        }
+        self.setActiveNavigation(nil, persistRouteChange: false)
+        Logger.navigation.info("Active route stopped.")
+      }
+    } catch {
+      Logger.navigation.error("Failed to stop active route: \(error.localizedDescription, privacy: .public)")
+      throw error
+    }
   }
 
   /// Skips to the next waypoint. `false` when not sailing a route or already on the last waypoint.
@@ -492,9 +515,9 @@ public final class ActiveNavigationService {
   /// Single entry point for every navigation state change: memory, generation counter, route edit lock,
   /// metrics reset and route persistence stay in step.
   ///
-  /// - Parameter persistRouteChange: `true` for in-place route progress changes (`nextWaypoint`, `stopRoute`, arrival,
-  ///   deferred boat origin lock); `false` when SQLite was already updated atomically (`startRoute`, `setDestination`)
-  ///   or during cold-start hydration.
+  /// - Parameter persistRouteChange: `true` for in-place route progress changes (`nextWaypoint`, arrival,
+  ///   invalid-route teardown, deferred boat origin lock); `false` when SQLite was already updated atomically
+  ///   (`startRoute`, `stopRoute`, `setDestination`, `stopGoTo`) or during cold-start hydration.
   private func setActiveNavigation(_ next: ActiveNavigation?, persistRouteChange: Bool = false) {
     if activeNavigation != next {
       navigationGeneration &+= 1
@@ -690,7 +713,7 @@ public final class ActiveNavigationService {
       guard let route = routeService.route(id: progress.routeID) else {
         // The route disappeared under us (deleted by another path): there is nothing left to steer by.
         Logger.navigation.warning("The active route no longer exists; stopping it.")
-        stopRoute()
+        clearInvalidActiveRoute()
         return
       }
 
@@ -701,7 +724,7 @@ public final class ActiveNavigationService {
       }
 
       guard let resolved = progress.resolved(in: route) else {
-        stopRoute()
+        clearInvalidActiveRoute()
         return
       }
 
@@ -744,6 +767,13 @@ public final class ActiveNavigationService {
       setActiveNavigation(nil, persistRouteChange: true)
       emitRouteEvent(.routeCompleted(routeName: routeName))
     }
+  }
+
+  /// Synchronous teardown used strictly inside instrument updates when the active route disappeared or became
+  /// unresolvable; user-initiated stops go through `stopRoute() async throws`.
+  private func clearInvalidActiveRoute() {
+    guard case .route = activeNavigation else { return }
+    setActiveNavigation(nil, persistRouteChange: true)
   }
 
   // MARK: - Stream Emission & Legacy Migration

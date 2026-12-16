@@ -532,22 +532,22 @@
         }
       }
     },
+    "A navigation is already in progress. Stop it before starting a new one." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une navigation est déjà en cours. Arrêtez-la avant d’en lancer une nouvelle."
+          }
+        }
+      }
+    },
     "A rapid pressure drop has been detected. Prepare for worsening conditions." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Une chute rapide de pression a été détectée. Préparez-vous à une dégradation des conditions."
-          }
-        }
-      }
-    },
-    "A route is being sailed. Stop it before starting a Go To." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Une route est en cours de navigation. Arrêtez-la avant de lancer « Aller vers »."
           }
         }
       }

@@ -207,7 +207,7 @@ struct ActiveNavigationServiceTests {
     try await service.setDestination(waypointID: target.id)
     #expect(recorder.requests == [true])
 
-    try await service.setDestination(waypointID: nil)
+    try await service.stopGoTo()
     #expect(recorder.requests == [true, false])
   }
 
@@ -481,7 +481,12 @@ struct ActiveNavigationServiceTests {
 
     // 3. Explicit route start also frames via the same activation stream
     chartVM.trackingMode = .northUp
-    try await activeNavigationService.startRoute(routeID: route.id, direction: .forward, startIndex: 0)
+    try await activeNavigationService.startRoute(
+      routeID: route.id,
+      direction: .forward,
+      startIndex: 0,
+      replacingActiveNavigation: true
+    )
     try await waitUntil { box.events.count == 2 }
 
     #expect(chartVM.trackingMode == .free)
@@ -628,10 +633,15 @@ struct ActiveNavigationServiceTests {
     #expect(harness.heartbeatRequests == [true])
 
     // Switching directly from Go To to a route keeps the heartbeat continuously requested without dropping it.
-    try await harness.service.startRoute(routeID: route.id, direction: .forward, startIndex: 0)
+    try await harness.service.startRoute(
+      routeID: route.id,
+      direction: .forward,
+      startIndex: 0,
+      replacingActiveNavigation: true
+    )
     #expect(harness.heartbeatRequests == [true])
 
-    harness.service.stopRoute()
+    try await harness.service.stopRoute()
     #expect(harness.heartbeatRequests == [true, false])
 
     await harness.tearDown()
@@ -741,10 +751,20 @@ struct ActiveNavigationServiceTests {
     // 1. Active Go To must remain intact in memory and SQLite when startRoute fails
     try await harness.service.setDestination(waypointID: waypoint.id)
     await #expect(throws: ActiveNavigationError.routeNotFound) {
-      try await harness.service.startRoute(routeID: "missing-route", direction: .forward, startIndex: 0)
+      try await harness.service.startRoute(
+        routeID: "missing-route",
+        direction: .forward,
+        startIndex: 0,
+        replacingActiveNavigation: true
+      )
     }
     await #expect(throws: ActiveNavigationError.invalidStartIndex) {
-      try await harness.service.startRoute(routeID: routeB.id, direction: .forward, startIndex: 5)
+      try await harness.service.startRoute(
+        routeID: routeB.id,
+        direction: .forward,
+        startIndex: 5,
+        replacingActiveNavigation: true
+      )
     }
     await harness.service.flushPersistence()
     #expect(harness.service.goToWaypointID == waypoint.id)
@@ -756,13 +776,28 @@ struct ActiveNavigationServiceTests {
     #expect(try await persistedRouteProgress(harness.db) == nil)
 
     // 2. Active route A must remain active, locked and persisted when starting route B fails (deleted or invalid index)
-    try await harness.service.startRoute(routeID: routeA.id, direction: .forward, startIndex: 1)
+    try await harness.service.startRoute(
+      routeID: routeA.id,
+      direction: .forward,
+      startIndex: 1,
+      replacingActiveNavigation: true
+    )
     await #expect(throws: ActiveNavigationError.invalidStartIndex) {
-      try await harness.service.startRoute(routeID: routeB.id, direction: .forward, startIndex: 5)
+      try await harness.service.startRoute(
+        routeID: routeB.id,
+        direction: .forward,
+        startIndex: 5,
+        replacingActiveNavigation: true
+      )
     }
     try await harness.routeService.deleteRoute(id: routeB.id)
     await #expect(throws: ActiveNavigationError.routeNotFound) {
-      try await harness.service.startRoute(routeID: routeB.id, direction: .forward, startIndex: 0)
+      try await harness.service.startRoute(
+        routeID: routeB.id,
+        direction: .forward,
+        startIndex: 0,
+        replacingActiveNavigation: true
+      )
     }
     await harness.service.flushPersistence()
     #expect(harness.service.activeRouteID == routeA.id)
@@ -788,7 +823,7 @@ struct ActiveNavigationServiceTests {
     // Kick off route -> Go To replacement without awaiting yet, then immediately fire a synchronous route mutation
     // that queues `enqueueRoutePersistence` while the replacement write is in flight.
     let replaceTask = Task { @MainActor in
-      try await harness.service.setDestination(waypointID: waypoint.id, replacingActiveRoute: true)
+      try await harness.service.setDestination(waypointID: waypoint.id, replacingActiveNavigation: true)
     }
     _ = harness.service.nextWaypoint()
 
@@ -803,6 +838,30 @@ struct ActiveNavigationServiceTests {
       try ActiveNavigationRecord.fetchOne(db, key: ActiveNavigationRecord.singletonID)
     }
     #expect(persistedGoTo?.waypoint_id == waypoint.id)
+
+    await harness.tearDown()
+  }
+
+  @Test("Interleaved route progress writes during stopRoute cannot resurrect ActiveRouteRecord")
+  func interleavedRouteWriteDoesNotResurrectRouteAfterStopRoute() async throws {
+    let harness = await Harness(db: try DatabaseManager.inMemory())
+    let route = try await makeRoute(in: harness)
+
+    try await harness.service.startRoute(routeID: route.id, direction: .forward, startIndex: 0)
+
+    // Kick off stopRoute without awaiting yet, then immediately fire a synchronous route mutation
+    // that queues `enqueueRoutePersistence` while the stop delete is in flight.
+    let stopTask = Task { @MainActor in
+      try await harness.service.stopRoute()
+    }
+    _ = harness.service.nextWaypoint()
+
+    try await stopTask.value
+    await harness.service.flushPersistence()
+
+    #expect(harness.service.activeRoute == nil)
+    #expect(harness.routeService.lockedRouteID == nil)
+    #expect(try await persistedRouteProgress(harness.db) == nil)
 
     await harness.tearDown()
   }
@@ -976,8 +1035,9 @@ struct ActiveNavigationServiceTests {
     #expect(harness.service.activeRoute?.direction == .backward)
     #expect(harness.service.resolvedRoute?.target.id == route.points[1].id)
 
-    harness.service.stopRoute()
+    try await harness.service.stopRoute()
     #expect(harness.service.activeRoute == nil)
+    #expect(try await persistedRouteProgress(harness.db) == nil)
     #expect(!harness.service.nextWaypoint())
     #expect(harness.routeEvents.isEmpty)
 
@@ -986,21 +1046,53 @@ struct ActiveNavigationServiceTests {
 
   // MARK: - Exclusivity & Route Lock
 
-  @Test("Only one navigation can be active; Go To cannot silently replace a route unless confirmed")
+  @Test("Only one navigation can be active; Go To and route commands require explicit replacement confirmation")
   func onlyOneNavigationAtATime() async throws {
     let harness = await Harness(db: try DatabaseManager.inMemory())
     let route = try await makeRoute(in: harness)
+    let secondRoute = try await harness.routeService.createRoute(
+      name: "Offshore",
+      points: Self.routeLongitudes.prefix(2).map {
+        RoutePoint(coordinate: CLLocationCoordinate2D(latitude: 46.2, longitude: $0))
+      }
+    )
     let waypointService = WaypointService(databaseManager: harness.db)
     let waypoint = Self.makeWaypoint(id: "wpt-1", name: "Phare", coordinate: CLLocationCoordinate2D(latitude: 46.1, longitude: -1.3))
+    let otherWaypoint = Self.makeWaypoint(id: "wpt-2", name: "Mouillage", coordinate: CLLocationCoordinate2D(latitude: 46.2, longitude: -1.4))
     try await waypointService.saveWaypoint(waypoint)
+    try await waypointService.saveWaypoint(otherWaypoint)
 
-    // 1. Start Go To
+    // 1. Start Go To; re-targeting the same waypoint is idempotent without the replacement flag
     try await harness.service.setDestination(waypointID: waypoint.id)
     #expect(harness.service.activeLeg != nil)
     #expect(harness.service.activeRoute == nil)
+    try await harness.service.setDestination(waypointID: waypoint.id)
+    #expect(harness.service.goToWaypointID == waypoint.id)
 
-    // 2. Starting a route atomically replaces Go To (and deletes active_navigation row)
-    try await harness.service.startRoute(routeID: route.id, direction: .forward, startIndex: 0)
+    // 2. Unconfirmed Go To toward another waypoint is refused while a Go To is active
+    await #expect(throws: ActiveNavigationError.navigationInProgress) {
+      try await harness.service.setDestination(waypointID: otherWaypoint.id)
+    }
+    #expect(harness.service.goToWaypointID == waypoint.id)
+
+    // 3. stopRoute() does NOT cancel an active Go To
+    try await harness.service.stopRoute()
+    #expect(harness.service.goToWaypointID == waypoint.id)
+
+    // 4. Unconfirmed route start is refused while a Go To is active
+    await #expect(throws: ActiveNavigationError.navigationInProgress) {
+      try await harness.service.startRoute(routeID: route.id, direction: .forward, startIndex: 0)
+    }
+    #expect(harness.service.goToWaypointID == waypoint.id)
+    #expect(harness.service.activeRoute == nil)
+
+    // 5. Confirmed route start atomically replaces Go To (and deletes active_navigation row)
+    try await harness.service.startRoute(
+      routeID: route.id,
+      direction: .forward,
+      startIndex: 0,
+      replacingActiveNavigation: true
+    )
     #expect(harness.service.activeLeg == nil)
     #expect(harness.service.activeRoute != nil)
     let persistedGoTo = try await harness.db.reader.read { db in
@@ -1008,30 +1100,64 @@ struct ActiveNavigationServiceTests {
     }
     #expect(persistedGoTo == nil)
 
-    // 3. Unconfirmed Go To is refused while a route is active
-    await #expect(throws: ActiveNavigationError.routeInProgress) {
+    // 6. Unconfirmed route start is refused while a route is active
+    await #expect(throws: ActiveNavigationError.navigationInProgress) {
+      try await harness.service.startRoute(routeID: secondRoute.id, direction: .backward, startIndex: 1)
+    }
+    #expect(harness.service.activeRouteID == route.id)
+    #expect(harness.service.activeRoute?.direction == .forward)
+
+    // 6b. Confirmed route-to-route replacement switches activeRouteID, lockedRouteID, and SQLite atomically
+    try await harness.service.startRoute(
+      routeID: secondRoute.id,
+      direction: .backward,
+      startIndex: 1,
+      replacingActiveNavigation: true
+    )
+    #expect(harness.service.activeRouteID == secondRoute.id)
+    #expect(harness.service.activeRoute?.direction == .backward)
+    #expect(harness.service.activeRoute?.targetIndex == 1)
+    #expect(harness.routeService.lockedRouteID == secondRoute.id)
+    let persistedSecondRoute = try await persistedRouteProgress(harness.db)
+    #expect(persistedSecondRoute?.routeID == secondRoute.id)
+    #expect(persistedSecondRoute?.targetIndex == 1)
+
+    // Switch back to primary route for the remaining checks
+    try await harness.service.startRoute(
+      routeID: route.id,
+      direction: .forward,
+      startIndex: 0,
+      replacingActiveNavigation: true
+    )
+
+    // 7. Unconfirmed Go To is refused while a route is active
+    await #expect(throws: ActiveNavigationError.navigationInProgress) {
       try await harness.service.setDestination(waypointID: waypoint.id)
     }
     #expect(harness.service.activeRoute != nil)
     #expect(harness.service.activeLeg == nil)
 
-    // 4. Cancelling Go To (nil) does NOT stop the active route
-    try await harness.service.setDestination(waypointID: nil)
+    // 8. stopGoTo() does NOT stop the active route
+    try await harness.service.stopGoTo()
     #expect(harness.service.activeRoute != nil)
 
-    // 5. Confirmed replacement toward a missing waypoint keeps the active route intact
+    // 9. Confirmed replacement toward a missing waypoint keeps the active route intact
     await #expect(throws: WaypointError.notFound) {
-      try await harness.service.setDestination(waypointID: "missing-wpt", replacingActiveRoute: true)
+      try await harness.service.setDestination(waypointID: "missing-wpt", replacingActiveNavigation: true)
     }
     #expect(harness.service.activeRoute?.routeID == route.id)
     #expect(harness.routeService.lockedRouteID == route.id)
 
-    // 6. Confirmed replacement toward an existing waypoint atomically switches from route to Go To
-    try await harness.service.setDestination(waypointID: waypoint.id, replacingActiveRoute: true)
+    // 10. Confirmed replacement toward an existing waypoint atomically switches from route to Go To
+    try await harness.service.setDestination(waypointID: waypoint.id, replacingActiveNavigation: true)
     #expect(harness.service.activeRoute == nil)
     #expect(harness.service.goToWaypointID == waypoint.id)
     #expect(harness.routeService.lockedRouteID == nil)
     #expect(try await persistedRouteProgress(harness.db) == nil)
+
+    // 11. Confirmed Go To replacement switches to another Go To waypoint
+    try await harness.service.setDestination(waypointID: otherWaypoint.id, replacingActiveNavigation: true)
+    #expect(harness.service.goToWaypointID == otherWaypoint.id)
 
     await harness.tearDown()
   }
@@ -1056,7 +1182,7 @@ struct ActiveNavigationServiceTests {
     // Renaming is not a geometry edit.
     try await harness.routeService.renameRoute(id: route.id, to: "Renamed")
 
-    harness.service.stopRoute()
+    try await harness.service.stopRoute()
     try await harness.routeService.replacePoints(routeID: route.id, with: route.points.reversed())
 
     await harness.tearDown()
@@ -1077,7 +1203,7 @@ struct ActiveNavigationServiceTests {
     try await harness.service.startRoute(routeID: route.id, direction: .forward, startIndex: 0)
     #expect(harness.routeService.isWaypointInLockedRoute(waypoint.id))
     #expect(!harness.routeService.isWaypointInLockedRoute("other"))
-    harness.service.stopRoute()
+    try await harness.service.stopRoute()
     #expect(!harness.routeService.isWaypointInLockedRoute(waypoint.id))
 
     await harness.tearDown()
@@ -1102,7 +1228,12 @@ struct ActiveNavigationServiceTests {
     #expect(harness.service.willReplaceNavigation(forGoTo: wp2.id))
 
     // Active route: any Go To replaces the route.
-    try await harness.service.startRoute(routeID: route.id, direction: .forward, startIndex: 0)
+    try await harness.service.startRoute(
+      routeID: route.id,
+      direction: .forward,
+      startIndex: 0,
+      replacingActiveNavigation: true
+    )
     #expect(harness.service.willReplaceNavigation(forGoTo: wp1.id))
     #expect(harness.service.willReplaceNavigation(forGoTo: wp2.id))
 

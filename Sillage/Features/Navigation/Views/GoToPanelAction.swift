@@ -25,35 +25,37 @@ struct GoToPanelAction {
       pendingWaypointID.wrappedValue = waypointID
       return nil
     }
-    return launchDestinationUpdate(
+    return launchDestinationStart(
       waypointID: waypointID,
-      replacingActiveRoute: false,
-      closePanelOnSuccess: true
+      replacingActiveNavigation: false
     )
   }
 
   @discardableResult
   func confirmReplace(waypointID: String) -> Task<Void, Never> {
-    launchDestinationUpdate(
+    launchDestinationStart(
       waypointID: waypointID,
-      replacingActiveRoute: true,
-      closePanelOnSuccess: true
+      replacingActiveNavigation: true
     )
   }
 
   @discardableResult
   func stop() -> Task<Void, Never> {
-    launchDestinationUpdate(
-      waypointID: nil,
-      replacingActiveRoute: false,
-      closePanelOnSuccess: false
-    )
+    let activeNavigationService = self.activeNavigationService
+    let onError = self.onError
+    return Task { @MainActor [weak activeNavigationService] in
+      guard let activeNavigationService else { return }
+      do {
+        try await activeNavigationService.stopGoTo()
+      } catch {
+        onError(error)
+      }
+    }
   }
 
-  private func launchDestinationUpdate(
-    waypointID: String?,
-    replacingActiveRoute: Bool,
-    closePanelOnSuccess: Bool
+  private func launchDestinationStart(
+    waypointID: String,
+    replacingActiveNavigation: Bool
   ) -> Task<Void, Never> {
     let activeNavigationService = self.activeNavigationService
     let panelManager = self.panelManager
@@ -64,11 +66,9 @@ struct GoToPanelAction {
         // Close the panel only after setDestination succeeds; otherwise the error alert is dismissed with the panel.
         try await activeNavigationService.setDestination(
           waypointID: waypointID,
-          replacingActiveRoute: replacingActiveRoute
+          replacingActiveNavigation: replacingActiveNavigation
         )
-        if closePanelOnSuccess {
-          panelManager?.closePanel()
-        }
+        panelManager?.closePanel()
       } catch {
         onError(error)
       }

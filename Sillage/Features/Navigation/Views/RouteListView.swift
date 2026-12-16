@@ -42,9 +42,7 @@ struct RouteListView: View {
             .marineListCell()
         } else {
           ForEach(routeService.currentRoutes) { route in
-            // Single source of truth for "being sailed": the service locks the route (no delete, no edit) for as long
-            // as it is the active one.
-            let isSailed = route.id == routeService.lockedRouteID
+            let isSailed = route.id == activeNavigationService.activeRouteID
 
             NavigationLink(value: PanelManagerViewModel.CommandDestination.routeDetail(route.id)) {
               RouteRowView(route: route, isSailed: isSailed)
@@ -135,7 +133,7 @@ struct RouteListView: View {
     }
     .alert("Stop Route?", isPresented: $showStopConfirmation) {
       Button("Stop Route", role: .destructive) {
-        activeNavigationService.stopRoute()
+        stopActiveRoute()
       }
       Button("Cancel", role: .cancel) { }
     } message: {
@@ -195,6 +193,17 @@ struct RouteListView: View {
     Task { [weak routeService] in
       do {
         try await routeService?.deleteRoute(id: route.id)
+      } catch {
+        activeError = error
+      }
+    }
+  }
+
+  private func stopActiveRoute() {
+    let activeNavigationService = self.activeNavigationService
+    Task { @MainActor [weak activeNavigationService] in
+      do {
+        try await activeNavigationService?.stopRoute()
       } catch {
         activeError = error
       }

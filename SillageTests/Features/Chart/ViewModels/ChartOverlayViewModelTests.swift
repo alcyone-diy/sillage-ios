@@ -335,7 +335,7 @@ final class ChartOverlayViewModelTests: XCTestCase {
     XCTAssertEqual(fixture.sut.bearingLineVisualState?.coordinates.last, point2.coordinate)
 
     // Stopping the active route clears both `activeTargetVisualState` and `activeRouteID`
-    fixture.activeNavigationService.stopRoute()
+    try await fixture.activeNavigationService.stopRoute()
     try await waitFor { fixture.sut.activeTargetVisualState == nil }
     XCTAssertNil(fixture.sut.activeRouteID)
   }

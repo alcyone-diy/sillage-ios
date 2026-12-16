@@ -134,7 +134,10 @@ struct RouteDetailView: View {
     .marineDetailList()
     .environment(\.editMode, $editMode)
     .marineScreenActions(screenActions, isBarPresented: !editMode.isEditing) {
-      RouteNavigationPrimaryAction(route: route)
+      let viewModel = self.viewModel
+      RouteNavigationPrimaryAction(route: route) { [weak viewModel] error in
+        viewModel?.activeError = error
+      }
     }
   }
 

@@ -24,6 +24,7 @@ struct RouteStartView: View {
   @State private var direction: RouteDirection = .forward
   @State private var startIndex = 0
   @State private var showReplaceConfirmation = false
+  @State private var isStarting = false
   @State private var startError: (any Error)?
 
   /// Starting here replaces whatever is being navigated (another route, or a Go To).
@@ -45,7 +46,7 @@ struct RouteStartView: View {
       isPresented: $showReplaceConfirmation,
       for: .route
     ) {
-      start()
+      start(replacingActiveNavigation: true)
     }
     .alert(
       "Error",
@@ -110,15 +111,17 @@ struct RouteStartView: View {
 
       Section {
         Button {
+          guard !isStarting else { return }
           if replacesCurrentNavigation {
             showReplaceConfirmation = true
           } else {
-            start()
+            start(replacingActiveNavigation: false)
           }
         } label: {
           Label("Start Route", systemImage: MarineIcon.start.rawValue)
             .marineFont(.body)
         }
+        .disabled(isStarting)
         .marineListCell()
       }
     }
@@ -127,7 +130,11 @@ struct RouteStartView: View {
     .environment(\.defaultMinListRowHeight, marineTheme.minTouchTarget)
   }
 
-  private func start() {
+  private func start(replacingActiveNavigation: Bool) {
+    // A wet-finger double tap before the first SQLite write completes must not queue a second start
+    // that would trip the service's `navigationInProgress` guard after the route is already active.
+    guard !isStarting else { return }
+    isStarting = true
     let activeNavigationService = self.activeNavigationService
     let panelManager = self.panelManager
     let routeID = self.routeID
@@ -136,9 +143,15 @@ struct RouteStartView: View {
     Task { @MainActor [weak activeNavigationService, weak panelManager] in
       guard let activeNavigationService else { return }
       do {
-        try await activeNavigationService.startRoute(routeID: routeID, direction: direction, startIndex: startIndex)
+        try await activeNavigationService.startRoute(
+          routeID: routeID,
+          direction: direction,
+          startIndex: startIndex,
+          replacingActiveNavigation: replacingActiveNavigation
+        )
         panelManager?.closePanel()
       } catch {
+        self.isStarting = false
         self.startError = error
       }
     }

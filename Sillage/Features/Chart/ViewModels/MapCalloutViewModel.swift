@@ -435,7 +435,7 @@ final class MapCalloutViewModel {
     await performDestinationToggle(
       waypointID: waypointID,
       isCurrentTarget: isCurrentTarget,
-      replacingActiveRoute: false,
+      replacingActiveNavigation: false,
       activeNavigationService: activeNavigationService
     )
   }
@@ -454,7 +454,7 @@ final class MapCalloutViewModel {
     await performDestinationToggle(
       waypointID: resolvedWaypointID,
       isCurrentTarget: false,
-      replacingActiveRoute: true,
+      replacingActiveNavigation: true,
       activeNavigationService: activeNavigationService
     )
   }
@@ -463,7 +463,7 @@ final class MapCalloutViewModel {
   func clearActiveDestination(activeNavigationService: ActiveNavigationService) async {
     do {
       Logger.navigation.info("Stopping Go To from map callout")
-      try await activeNavigationService.setDestination(waypointID: nil)
+      try await activeNavigationService.stopGoTo()
       dismiss()
     } catch {
       activeError = error
@@ -482,18 +482,18 @@ final class MapCalloutViewModel {
   private func performDestinationToggle(
     waypointID: String,
     isCurrentTarget: Bool,
-    replacingActiveRoute: Bool,
+    replacingActiveNavigation: Bool,
     activeNavigationService: ActiveNavigationService
   ) async {
     do {
       if isCurrentTarget {
         Logger.navigation.info("Stopping Go To waypoint ID: \(waypointID, privacy: .public)")
-        try await activeNavigationService.setDestination(waypointID: nil)
+        try await activeNavigationService.stopGoTo()
       } else {
         Logger.navigation.info("Setting destination waypoint ID: \(waypointID, privacy: .public)")
         try await activeNavigationService.setDestination(
           waypointID: waypointID,
-          replacingActiveRoute: replacingActiveRoute
+          replacingActiveNavigation: replacingActiveNavigation
         )
       }
       dismiss()

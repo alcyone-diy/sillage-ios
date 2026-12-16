@@ -15,13 +15,14 @@ import SwiftUI
 @MainActor
 struct RouteNavigationPrimaryAction: View {
   let route: Route
+  let onError: @MainActor (any Error) -> Void
 
   @Environment(ActiveNavigationService.self) private var activeNavigationService
 
   var body: some View {
     if let resolved = activeNavigationService.resolvedRoute, resolved.route.id == route.id {
       Button {
-        activeNavigationService.stopRoute()
+        stopActiveRoute()
       } label: {
         HStack {
           Image(marineIcon: .stop)
@@ -39,6 +40,18 @@ struct RouteNavigationPrimaryAction: View {
         }
       }
       .buttonStyle(MarineButtonStyle(.primary))
+    }
+  }
+
+  private func stopActiveRoute() {
+    let activeNavigationService = self.activeNavigationService
+    let onError = self.onError
+    Task { @MainActor [weak activeNavigationService] in
+      do {
+        try await activeNavigationService?.stopRoute()
+      } catch {
+        onError(error)
+      }
     }
   }
 }
@@ -64,7 +77,7 @@ struct RouteNavigationSection: View {
 
   @ViewBuilder
   private func activeControls(for resolved: ResolvedActiveRoute) -> some View {
-    let targetName = resolved.target.displayName(ordinal: resolved.progress.targetIndex + 1)
+    let targetName = resolved.target.displayName(ordinal: resolved.targetPosition)
 
     VStack(alignment: .leading, spacing: MarineTheme.Spacing.tiny) {
       Text("Heading to \(targetName)")
