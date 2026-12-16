@@ -316,6 +316,53 @@ struct ActiveNavigationServiceTests {
     #expect(emittedOnColdStart == false)
   }
 
+  @Test("Cold-start Go To with unlocked origin locks immediately when GPS is already .active and persists to SQLite")
+  func testColdStartUnlockedGoToOriginLocksOnActiveGPS() async throws {
+    let db = try DatabaseManager.inMemory()
+    let waypointService = WaypointService(databaseManager: db)
+    let routeService = RouteService(databaseManager: db)
+    let target = Self.makeWaypoint(id: "wpt-cold-unlock")
+    try await waypointService.saveWaypoint(target)
+
+    // Seed an active Go To leg persisted without a locked origin (e.g., activated indoors before relaunch).
+    try await db.write { dbConn in
+      let record = ActiveNavigationRecord(
+        waypoint_id: target.id,
+        originCoordinate: nil,
+        activatedAt: Date(timeIntervalSince1970: 1_700_000_000)
+      )
+      try record.save(dbConn)
+    }
+
+    let boatCoord = CLLocationCoordinate2D(latitude: 46.02, longitude: -1.18)
+    let activeState = Self.makeState(coordinate: boatCoord, gpsState: .active)
+    let (stream, _) = AsyncStream<InstrumentState>.makeStream()
+
+    let service = ActiveNavigationService(
+      databaseManager: db,
+      routeService: routeService,
+      currentInstrumentState: { activeState },
+      observeInstrumentState: { stream }
+    )
+
+    await service.start()
+    defer { service.stop() }
+
+    // Locked immediately in memory upon hydration without waiting for a new GPS emission.
+    #expect(service.activeLeg?.waypoint.id == target.id)
+    #expect(service.activeLeg?.originCoordinate == boatCoord)
+    let initialXTE = try #require(service.crossTrackError?.converted(to: .meters).value)
+    #expect(abs(initialXTE) < 0.01)
+
+    // Persisted through `persistenceTask`.
+    await service.flushPersistence()
+    let persisted = try await db.reader.read { dbConn in
+      try ActiveNavigationRecord.fetchOne(dbConn, key: ActiveNavigationRecord.singletonID)
+    }
+    #expect(persisted?.originCoordinate == boatCoord)
+    #expect(service.activeLeg?.originCoordinate == boatCoord)
+  }
+
   @Test("Deleting target waypoint in WaypointService cascade-clears ActiveNavigationService automatically")
   func testWaypointDeletionCascadesAndClearsActiveNavigation() async throws {
     let db = try DatabaseManager.inMemory()

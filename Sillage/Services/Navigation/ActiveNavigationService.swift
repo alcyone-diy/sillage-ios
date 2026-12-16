@@ -256,12 +256,7 @@ public final class ActiveNavigationService {
           Logger.navigation.warning("Discarding an active route progress that no longer matches its route.")
           enqueueRoutePersistence(nil, generation: navigationGeneration)
         }
-      } else if var hydratedLeg = persisted.goTo {
-        if hydratedLeg.originCoordinate == nil,
-           let validOrigin = ActiveLegEvaluator.eligibleOriginCoordinate(from: resolveCurrentInstrumentState()) {
-          try await persistLockedGoToOrigin(validOrigin, forWaypointID: hydratedLeg.waypoint.id)
-          hydratedLeg = hydratedLeg.withOrigin(validOrigin)
-        }
+      } else if let hydratedLeg = persisted.goTo {
         setActiveNavigation(.goTo(hydratedLeg))
         applyInstrumentState(resolveCurrentInstrumentState())
       }
@@ -361,27 +356,13 @@ public final class ActiveNavigationService {
           return navRecord.toDomain(waypoint: waypointRecord.toDomain())
         }
 
-        var resolvedLeg = persistedLeg
-        let postWriteState = self.resolveCurrentInstrumentState()
-        let lateOrigin: CLLocationCoordinate2D?
-        if resolvedLeg.originCoordinate == nil,
-           let eligible = ActiveLegEvaluator.eligibleOriginCoordinate(from: postWriteState) {
-          resolvedLeg = resolvedLeg.withOrigin(eligible)
-          lateOrigin = eligible
-        } else {
-          lateOrigin = nil
-        }
-
         // Update state (and bump `navigationGeneration`) inside the serialized task before returning,
         // so any queued fire-and-forget route write waiting on this task sees the new generation and skips.
-        self.setActiveNavigation(.goTo(resolvedLeg))
-        if let lateOrigin {
-          self.enqueueGoToOriginPersistence(lateOrigin, forWaypointID: waypointID)
-        }
-        self.applyInstrumentState(postWriteState)
+        self.setActiveNavigation(.goTo(persistedLeg))
+        self.applyInstrumentState(self.resolveCurrentInstrumentState())
 
-        Logger.navigation.info("Started GoTo navigation toward waypoint \(waypointID, privacy: .public) (originLocked=\(resolvedLeg.originCoordinate != nil, privacy: .public)).")
-        return resolvedLeg.waypoint
+        Logger.navigation.info("Started GoTo navigation toward waypoint \(waypointID, privacy: .public) (originLocked=\(self.activeLeg?.originCoordinate != nil, privacy: .public)).")
+        return persistedLeg.waypoint
       }
     } catch {
       Logger.navigation.error("Failed to start GoTo navigation toward waypoint \(waypointID, privacy: .public): \(error.localizedDescription, privacy: .public)")
@@ -593,36 +574,24 @@ public final class ActiveNavigationService {
         guard case .goTo(let current) = self.activeNavigation, current.waypoint.id == waypointID else { return }
       }
       do {
-        try await Self.writeLockedGoToOrigin(origin, forWaypointID: waypointID, in: databaseManager)
+        try await databaseManager.write { db in
+          try db.execute(
+            sql: """
+              UPDATE active_navigation
+              SET origin_latitude_deg = ?, origin_longitude_deg = ?
+              WHERE id = ? AND waypoint_id = ? AND origin_latitude_deg IS NULL
+              """,
+            arguments: [
+              origin.latitude,
+              origin.longitude,
+              ActiveNavigationRecord.singletonID,
+              waypointID
+            ]
+          )
+        }
       } catch {
         Logger.database.error("Failed to persist locked GoTo origin coordinate for waypoint \(waypointID, privacy: .public): \(error.localizedDescription, privacy: .public)")
       }
-    }
-  }
-
-  private func persistLockedGoToOrigin(_ origin: CLLocationCoordinate2D, forWaypointID waypointID: String) async throws {
-    try await Self.writeLockedGoToOrigin(origin, forWaypointID: waypointID, in: databaseManager)
-  }
-
-  private static func writeLockedGoToOrigin(
-    _ origin: CLLocationCoordinate2D,
-    forWaypointID waypointID: String,
-    in databaseManager: DatabaseManager
-  ) async throws {
-    try await databaseManager.write { db in
-      try db.execute(
-        sql: """
-          UPDATE active_navigation
-          SET origin_latitude_deg = ?, origin_longitude_deg = ?
-          WHERE id = ? AND waypoint_id = ? AND origin_latitude_deg IS NULL
-          """,
-        arguments: [
-          origin.latitude,
-          origin.longitude,
-          ActiveNavigationRecord.singletonID,
-          waypointID
-        ]
-      )
     }
   }
 
@@ -660,29 +629,22 @@ public final class ActiveNavigationService {
     // Never let a stale Go To DB snapshot overwrite or clear an active route.
     if case .route = activeNavigation { return }
 
-    let state = resolveCurrentInstrumentState()
-
     guard var leg = observedLeg else {
       guard case .goTo = activeNavigation else { return }
       setActiveNavigation(nil)
       return
     }
 
-    // Preserve an already-locked in-memory origin if the DB snapshot raced just ahead of `persistenceTask`,
-    // or lock immediately if `state` is currently `.active`.
-    if leg.originCoordinate == nil {
-      if let inMemoryLeg = self.activeLeg,
-         inMemoryLeg.waypoint.id == leg.waypoint.id,
-         let inMemoryOrigin = inMemoryLeg.originCoordinate {
-        leg = leg.withOrigin(inMemoryOrigin)
-      } else if let validOrigin = ActiveLegEvaluator.eligibleOriginCoordinate(from: state) {
-        leg = leg.withOrigin(validOrigin)
-        enqueueGoToOriginPersistence(validOrigin, forWaypointID: leg.waypoint.id)
-      }
+    // Preserve an already-locked in-memory origin if the DB snapshot raced just ahead of `persistenceTask`.
+    if leg.originCoordinate == nil,
+       let inMemoryLeg = self.activeLeg,
+       inMemoryLeg.waypoint.id == leg.waypoint.id,
+       let inMemoryOrigin = inMemoryLeg.originCoordinate {
+      leg = leg.withOrigin(inMemoryOrigin)
     }
 
     setActiveNavigation(.goTo(leg))
-    applyInstrumentState(state)
+    applyInstrumentState(resolveCurrentInstrumentState())
   }
 
   private func startInstrumentObservation() {
