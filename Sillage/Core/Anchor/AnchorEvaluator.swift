@@ -26,6 +26,16 @@ public enum AnchorEvaluationResult: Sendable, Equatable {
 public struct AnchorEvaluator: Sendable {
   public init() {}
 
+  /// Worst horizontal accuracy at which a fix is trusted for a watch of `radius` (half the radius).
+  public static func requiredAccuracy(for radius: Measurement<UnitLength>) -> Measurement<UnitLength> {
+    radius / 2.0
+  }
+
+  /// `true` when `accuracy` is a real value (> 0) within `requiredAccuracy(for:)`.
+  public static func isAccurateEnough(_ accuracy: Measurement<UnitLength>, for radius: Measurement<UnitLength>) -> Bool {
+    accuracy > Measurement(value: 0.0, unit: accuracy.unit) && accuracy <= requiredAccuracy(for: radius)
+  }
+
   /// Evaluates a new GPS fix against the active watch and current watch status.
   /// - Parameters:
   ///   - fix: The incoming domain GPS fix containing coordinates, SOG, COG, and horizontal accuracy.
@@ -49,7 +59,7 @@ public struct AnchorEvaluator: Sendable {
       return .maintainState
     }
 
-    let requiredAccuracy = watch.radius / 2.0
+    let requiredAccuracy = Self.requiredAccuracy(for: watch.radius)
     if fix.horizontalAccuracy > requiredAccuracy {
       if currentStatus == .armed {
         return .triggerAlarm(reason: .poorAccuracy(accuracy: fix.horizontalAccuracy, requiredAccuracy: requiredAccuracy))

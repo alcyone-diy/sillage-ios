@@ -443,6 +443,25 @@ final class AnchorServiceTests: XCTestCase {
       timestamp: Date()
     )
     
+    // Hysteresis: fewer consecutive fixes inside the circle than required keep the alarm active.
+    // Distinct timestamps so the wait below ends only once the last of these fixes has been processed.
+    var lastReturnTimestamp = returnFix.timestamp
+    for index in 1..<AnchorService.fixesInsideCircleToResolve {
+      lastReturnTimestamp = returnFix.timestamp.addingTimeInterval(Double(index) * 0.001)
+      mockGPS.simulateFix(NavigationFix(
+        coordinate: returnFixCoord,
+        horizontalAccuracy: returnFix.horizontalAccuracy,
+        courseOverGround: nil,
+        courseOverGroundAccuracy: nil,
+        speedOverGround: nil,
+        speedOverGroundAccuracy: nil,
+        timestamp: lastReturnTimestamp
+      ))
+    }
+    let expectedTimestamp = lastReturnTimestamp
+    try await waitFor { service.latestFix?.timestamp == expectedTimestamp }
+    XCTAssertEqual(service.status, .dragging)
+
     mockGPS.simulateFix(returnFix)
     try await waitFor { service.status == .armed }
     
@@ -457,6 +476,51 @@ final class AnchorServiceTests: XCTestCase {
     XCTAssertEqual(mockNotif.sentNotifications.count, 2) // Notification triggers again!
   }
   
+  func testAnchorService_hysteresis_fixOutsideResetsInsideCount() async throws {
+    let anchorCoord = CLLocationCoordinate2D(latitude: 45.0, longitude: -1.0)
+    service.arm(coordinate: anchorCoord, radius: Measurement(value: 50, unit: .meters))
+
+    func makeFix(latitude: Double, at offset: TimeInterval) -> NavigationFix {
+      NavigationFix(
+        coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: -1.0),
+        horizontalAccuracy: Measurement(value: 10.0, unit: .meters),
+        courseOverGround: nil,
+        courseOverGroundAccuracy: nil,
+        speedOverGround: nil,
+        speedOverGroundAccuracy: nil,
+        timestamp: Date().addingTimeInterval(offset)
+      )
+    }
+
+    var offset: TimeInterval = 0
+    func next() -> TimeInterval { offset += 0.001; return offset }
+
+    mockGPS.simulateFix(makeFix(latitude: 45.001, at: next())) // ~111 m: outside
+    try await waitFor { service.status == .dragging }
+
+    let required = AnchorService.fixesInsideCircleToResolve
+    for _ in 1..<required {
+      mockGPS.simulateFix(makeFix(latitude: 45.0001, at: next())) // ~11 m: inside
+    }
+    let outside = makeFix(latitude: 45.001, at: next())
+    mockGPS.simulateFix(outside)
+    try await waitFor { service.latestFix?.timestamp == outside.timestamp }
+    XCTAssertEqual(service.status, .dragging)
+
+    // The count restarted: one fewer than required still keeps the alarm.
+    var lastInside = makeFix(latitude: 45.0001, at: next())
+    for _ in 1..<required {
+      lastInside = makeFix(latitude: 45.0001, at: next())
+      mockGPS.simulateFix(lastInside)
+    }
+    let lastInsideTimestamp = lastInside.timestamp
+    try await waitFor { service.latestFix?.timestamp == lastInsideTimestamp }
+    XCTAssertEqual(service.status, .dragging)
+
+    mockGPS.simulateFix(makeFix(latitude: 45.0001, at: next()))
+    try await waitFor { service.status == .armed }
+  }
+
   func testAnchorService_disarmRevertsToDropped_clearRevertsToInactive() async throws {
     let anchorCoord = CLLocationCoordinate2D(latitude: 45.0, longitude: -1.0)
     
@@ -821,6 +885,39 @@ final class AnchorServiceTests: XCTestCase {
     XCTAssertEqual(service.activeWatch?.initialAccuracy?.value, 18.0)
   }
   
+  func testAnchorService_pendingDrop_inaccurateFix_staysPendingUntilAccurateFix() async throws {
+    mockGPS.lastKnownLocation = nil
+    // Radius 40 m -> fixes worse than 20 m must not place the anchor.
+    service.drop(coordinate: nil, radius: Measurement(value: 40, unit: .meters))
+
+    let inaccurateFix = NavigationFix(
+      coordinate: CLLocationCoordinate2D(latitude: 48.0, longitude: -3.0),
+      horizontalAccuracy: Measurement(value: 80.0, unit: .meters),
+      courseOverGround: nil,
+      courseOverGroundAccuracy: nil,
+      speedOverGround: nil,
+      speedOverGroundAccuracy: nil,
+      timestamp: Date()
+    )
+    mockGPS.simulateFix(inaccurateFix)
+    try await waitFor { service.gpsAccuracy?.value == 80.0 }
+    XCTAssertEqual(service.status, .droppedPendingPosition)
+    XCTAssertNil(service.activeWatch?.coordinate)
+
+    let accurateFix = NavigationFix(
+      coordinate: CLLocationCoordinate2D(latitude: 48.001, longitude: -3.0),
+      horizontalAccuracy: Measurement(value: 8.0, unit: .meters),
+      courseOverGround: nil,
+      courseOverGroundAccuracy: nil,
+      speedOverGround: nil,
+      speedOverGroundAccuracy: nil,
+      timestamp: Date()
+    )
+    mockGPS.simulateFix(accurateFix)
+    try await waitFor { service.status == .dropped }
+    XCTAssertEqual(service.activeWatch?.coordinate?.latitude, 48.001)
+  }
+
   func testAnchorService_dropWithDegradedAccuracy_persistsInitialAccuracy() async throws {
     let degradedFix = NavigationFix(
       coordinate: CLLocationCoordinate2D(latitude: 49.0, longitude: -4.0),
@@ -1218,7 +1315,9 @@ final class AnchorServiceTests: XCTestCase {
     XCTAssertTrue(debouncedService.isSensorDegraded)
 
     // 4. Reliable .active fix inside circle auto-resolves
-    mockGPS.locationContinuation?.yield(.active(makeFix(coordinate: anchorCoord, horizontalAccuracyMeters: 5.0)))
+    for _ in 0..<AnchorService.fixesInsideCircleToResolve {
+      mockGPS.locationContinuation?.yield(.active(makeFix(coordinate: anchorCoord, horizontalAccuracyMeters: 5.0)))
+    }
     try await waitFor { debouncedService.status == .armed }
     XCTAssertFalse(debouncedService.isSensorDegraded)
   }

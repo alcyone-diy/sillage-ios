@@ -291,9 +291,14 @@ final class AnchorService {
     radius: Measurement<UnitLength>,
     initialAccuracy: Measurement<UnitLength>? = nil
   ) {
+    // Intentionally accepts a degraded immediate fix (kept in `initialAccuracy` for the warning banner and manual
+    // adjustment): deferring the lock while the vessel backs down on its chain would place the anchor far from
+    // where it actually fell.
     let fixToUse = (coordinate != nil) ? nil : bestAvailableFix
     // A new pending wait must start its live-stream proof from scratch.
     pendingFixBaseline = nil
+    hasLoggedInaccuratePendingFix = false
+    consecutiveFixesInsideCircle = 0
     let resolvedCoordinate = coordinate ?? fixToUse?.coordinate
     let resolvedAccuracy = initialAccuracy ?? fixToUse?.horizontalAccuracy
     
@@ -362,6 +367,7 @@ final class AnchorService {
 
   func arm(coordinate: CLLocationCoordinate2D, radius: Measurement<UnitLength>) {
     Logger.anchor.info("⚓️ Arming anchor watch at (\(coordinate.latitude, privacy: .public), \(coordinate.longitude, privacy: .public)). Radius: \(radius.value, privacy: .public) \(radius.unit.symbol, privacy: .public)")
+    consecutiveFixesInsideCircle = 0
     
     let initialAcc = activeWatch?.initialAccuracy ?? gpsAccuracy
     let currentHistory = activeWatch?.swingHistory ?? []
@@ -392,6 +398,7 @@ final class AnchorService {
   
   func disarm() {
     Logger.anchor.info("⚓️ Disarming anchor watch (reverting to dropped state).")
+    consecutiveFixesInsideCircle = 0
     
     self.status = .dropped
     self.triggerReason = nil
@@ -412,6 +419,7 @@ final class AnchorService {
   /// Preserves an active `setupLocationToken` so foreground setup UI continues receiving GPS updates cleanly.
   func clear() {
     Logger.anchor.info("⚓️ Clearing anchor watch completely.")
+    consecutiveFixesInsideCircle = 0
     
     self.activeWatch = nil
     self.status = .inactive
@@ -627,6 +635,7 @@ final class AnchorService {
   
   /// GPS stream lost: forget the last position so it can neither be shown nor reused to place an anchor.
   private func handleLostFix() {
+    consecutiveFixesInsideCircle = 0
     discardLatestFix()
     if status == .armed {
       triggerAlarm(reason: .gpsSignalLost)
@@ -642,6 +651,7 @@ final class AnchorService {
   /// Once the debounce window elapses, subsequent `.degraded` fixes immediately evaluate accuracy thresholds
   /// (`.poorAccuracy` / `.gpsSignalLost`) while never auto-resolving an active `.dragging` alarm on degraded data.
   private func handleDegradedLocationFix(_ fix: NavigationFix) {
+    consecutiveFixesInsideCircle = 0
     processLocationFix(fix, evaluateAlarm: false, notify: false)
 
     guard status == .armed || status == .dragging else {
@@ -725,13 +735,29 @@ final class AnchorService {
   
   private let evaluator = AnchorEvaluator()
 
+  /// Consecutive good fixes inside the circle needed to auto-resolve a dragging alarm (~5 s at 1 Hz).
+  static let fixesInsideCircleToResolve = 5
+  private var consecutiveFixesInsideCircle = 0
+  /// Limits the "waiting for a more accurate fix" log to once per pending drop.
+  private var hasLoggedInaccuratePendingFix = false
+
   private func processLocationFix(_ fix: NavigationFix, evaluateAlarm: Bool = true, notify: Bool = true) {
     self.latestFix = fix
     self.gpsAccuracy = fix.horizontalAccuracy
     
     // Technical Design Choice: Auto-fulfill pending position drop on first incoming GPS fix
     // Stale or buffered fixes still feed `latestFix` (no silent filtering), but must never place the anchor.
-    if status == .droppedPendingPosition, let watch = activeWatch, canResolvePendingDrop(with: fix) {
+    // The accuracy check comes first: a pending drop placed from an 80 m cold-start fix would put the anchor (and
+    // the whole swing circle) off by that much. Unlike an immediate `drop()`, no fix existed at drop time anyway,
+    // so waiting for one the watch can trust costs little.
+    if status == .droppedPendingPosition, let watch = activeWatch,
+       !AnchorEvaluator.isAccurateEnough(fix.horizontalAccuracy, for: watch.radius) {
+      // Logged once per pending drop: the GPS can hover just above the threshold for minutes at 1 Hz.
+      if !hasLoggedInaccuratePendingFix {
+        hasLoggedInaccuratePendingFix = true
+        Logger.anchor.warning("⚓️ Pending drop waiting for a more accurate fix (\(fix.horizontalAccuracy.marineAnchorDistanceFormatted(), privacy: .public)).")
+      }
+    } else if status == .droppedPendingPosition, let watch = activeWatch, canResolvePendingDrop(with: fix) {
       let accuracyMeters = fix.horizontalAccuracy.converted(to: .meters).value
       Logger.anchor.info("⚓️ Acquired first GPS fix for pending anchor drop at (\(fix.coordinate.latitude, privacy: .public), \(fix.coordinate.longitude, privacy: .public)) with accuracy \(accuracyMeters, privacy: .public)m")
       
@@ -763,6 +789,12 @@ final class AnchorService {
         recordSwingPointIfNeeded(fix: fix)
       }
 
+      if case .autoResolveAlarm = evaluationResult {
+        consecutiveFixesInsideCircle += 1
+      } else {
+        consecutiveFixesInsideCircle = 0
+      }
+
       switch evaluationResult {
       case .maintainState:
         break
@@ -772,6 +804,11 @@ final class AnchorService {
         return
         
       case .autoResolveAlarm(let reason):
+        // Hysteresis: a dragging boat sitting on the radius would otherwise stop and restart the siren (and unmute
+        // it) on every GPS jitter. Only several consecutive fixes inside the circle resolve the alarm. This also
+        // applies on purpose to sensor alarms (`.poorAccuracy`, `.gpsSignalLost`) while GPS quality oscillates.
+        guard consecutiveFixesInsideCircle >= Self.fixesInsideCircleToResolve else { break }
+        consecutiveFixesInsideCircle = 0
         switch reason {
         case .vesselReturnedInCircle(let distance):
           Logger.anchor.info("⚓️ Vessel returned within anchor radius (\(Int(distance.value), privacy: .public)m). Auto-resolving alarm.")
@@ -871,6 +908,7 @@ final class AnchorService {
   private func triggerAlarm(reason: AnchorTriggerReason) {
     Logger.anchor.fault("🚨 ANCHOR ALARM TRIGGERED! Reason: \(String(describing: reason), privacy: .public)")
     
+    consecutiveFixesInsideCircle = 0
     cancelDegradedAlertTask()
     stopSignalWatchdog()
     if isSensorDegraded {
