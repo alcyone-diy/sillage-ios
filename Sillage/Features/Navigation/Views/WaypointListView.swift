@@ -111,22 +111,11 @@ struct WaypointListView: View {
     } message: { waypoint in
       Text(routeService.waypointDeletionMessage(forWaypointID: waypoint.id))
     }
-    .alert(
-      "Replace Current Navigation?",
-      isPresented: Binding(
-        get: { pendingGoToWaypointID != nil },
-        set: { if !$0 { pendingGoToWaypointID = nil } }
-      ),
-      presenting: pendingGoToWaypointID
+    .replaceNavigationConfirmation(
+      item: $pendingGoToWaypointID,
+      for: .goTo
     ) { waypointID in
-      Button("Replace", role: .destructive) {
-        requestDestination(waypointID: waypointID, replacingActiveRoute: true, closePanelOnSuccess: true)
-      }
-      Button("Cancel", role: .cancel) {
-        pendingGoToWaypointID = nil
-      }
-    } message: { _ in
-      Text("Starting Go To stops the navigation in progress.")
+      requestDestination(waypointID: waypointID, replacingActiveRoute: true, closePanelOnSuccess: true)
     }
     .alert(
       "Error",
@@ -306,24 +295,13 @@ struct WaypointDetailContainer: View {
     .task(id: LoadTaskTrigger(waypointID: waypointID, reloadTrigger: reloadTrigger)) {
       await loadData()
     }
-    .alert(
-      "Replace Current Navigation?",
-      isPresented: Binding(
-        get: { pendingGoToWaypointID != nil },
-        set: { if !$0 { pendingGoToWaypointID = nil } }
-      ),
-      presenting: pendingGoToWaypointID
+    .replaceNavigationConfirmation(
+      item: $pendingGoToWaypointID,
+      for: .goTo
     ) { pendingWaypointID in
-      Button("Replace", role: .destructive) {
-        if case .loaded(let viewModel) = state {
-          requestGoTo(waypointID: pendingWaypointID, replacingActiveRoute: true, viewModel: viewModel)
-        }
+      if case .loaded(let viewModel) = state {
+        requestGoTo(waypointID: pendingWaypointID, replacingActiveRoute: true, viewModel: viewModel)
       }
-      Button("Cancel", role: .cancel) {
-        pendingGoToWaypointID = nil
-      }
-    } message: { _ in
-      Text("Starting Go To stops the navigation in progress.")
     }
   }
 

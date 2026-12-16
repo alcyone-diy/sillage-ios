@@ -42,11 +42,11 @@ struct RouteStartView: View {
       }
     }
     .navigationBarTitleDisplayMode(.inline)
-    .alert("Replace Current Navigation?", isPresented: $showReplaceConfirmation) {
-      Button("Replace", role: .destructive) { start() }
-      Button("Cancel", role: .cancel) { }
-    } message: {
-      Text("Starting this route stops the navigation in progress.")
+    .replaceNavigationConfirmation(
+      isPresented: $showReplaceConfirmation,
+      for: .route
+    ) {
+      start()
     }
     .alert(
       "Error",

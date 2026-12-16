@@ -303,22 +303,11 @@ struct MapCalloutView: View {
       }
     }
     .containerBackground(marineTheme.colors.panelBackground, for: .navigation)
-    .alert(
-      "Replace Current Navigation?",
-      isPresented: Binding(
-        get: { calloutViewModel.pendingGoToWaypointID != nil },
-        set: { if !$0 { calloutViewModel.pendingGoToWaypointID = nil } }
-      ),
-      presenting: calloutViewModel.pendingGoToWaypointID
+    .replaceNavigationConfirmation(
+      item: $calloutViewModel.pendingGoToWaypointID,
+      for: .goTo
     ) { waypointID in
-      Button("Replace", role: .destructive) {
-        confirmReplaceDestination(waypointID: waypointID)
-      }
-      Button("Cancel", role: .cancel) {
-        calloutViewModel.pendingGoToWaypointID = nil
-      }
-    } message: { _ in
-      Text("Starting Go To stops the navigation in progress.")
+      confirmReplaceDestination(waypointID: waypointID)
     }
     .alert(
       "Error",
