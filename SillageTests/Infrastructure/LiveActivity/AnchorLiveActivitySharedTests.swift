@@ -86,8 +86,39 @@ struct AnchorLiveActivityAttributesTests {
     #expect(state.gpsAccuracy == Measurement(value: 4.0, unit: .meters))
     let ratio = try #require(state.accuracyRadiusRatio)
     #expect(abs(ratio - 0.1) < 1e-9)
+    let distanceRatio = try #require(state.distanceRadiusRatio)
+    #expect(abs(distanceRatio - 0.45) < 1e-9)
+    #expect(state.isApproachingLimit == false)
     #expect(state.vesselPoint == RadarPoint(eastRatio: 0.3, northRatio: -0.2))
     #expect(state.canSilenceAlarm == false)
+  }
+
+  @Test("isApproachingLimit triggers at >= 75% radius only while armed (not dragging)")
+  func approachingLimitThreshold() {
+    let now = Date(timeIntervalSince1970: 1_750_000_000)
+    let approaching = ContentState(
+      watchStatus: .armed,
+      isMuted: false,
+      signalHealth: .nominal,
+      distanceMeters: 30.0,
+      radiusMeters: 40.0,
+      gpsAccuracyMeters: 4.0,
+      lastFixDate: now,
+      expiresAt: now
+    )
+    #expect(approaching.isApproachingLimit == true)
+
+    let dragging = ContentState(
+      watchStatus: .dragging(reason: .distanceExceeded),
+      isMuted: false,
+      signalHealth: .nominal,
+      distanceMeters: 45.0,
+      radiusMeters: 40.0,
+      gpsAccuracyMeters: 4.0,
+      lastFixDate: now,
+      expiresAt: now
+    )
+    #expect(dragging.isApproachingLimit == false)
   }
 
   @Test("ContentState returns nil for invalid measurements and normalizes negative zero")
@@ -110,6 +141,8 @@ struct AnchorLiveActivityAttributesTests {
     #expect(invalid.radius == nil)
     #expect(invalid.gpsAccuracy == nil)
     #expect(invalid.accuracyRadiusRatio == nil)
+    #expect(invalid.distanceRadiusRatio == nil)
+    #expect(invalid.isApproachingLimit == false)
     #expect(invalid.vesselPoint == nil)
 
     let negZero = ContentState(
@@ -187,6 +220,7 @@ struct AnchorLiveActivityAttributesTests {
 
     let jsonString = try #require(String(data: data, encoding: .utf8))
     #expect(!jsonString.contains("accuracyRadiusRatio"))
+    #expect(!jsonString.contains("distanceRadiusRatio"))
 
     let decoded = try JSONDecoder().decode(ContentState.self, from: data)
     #expect(decoded == state)
@@ -209,6 +243,42 @@ struct AnchorLiveActivityFormattersTests {
     let usFormatted = AnchorLiveActivityFormatters.anchorDistance(distance, locale: usLocale)
     #expect(usFormatted.contains("115"))
     #expect(usFormatted.contains("ft"))
+  }
+
+  @Test("compactAnchorDistance omits grouping separators so 1600 ft fits Dynamic Island compact")
+  func compactImperialFormatting() {
+    let maxImperialRadius = Measurement<UnitLength>(value: 1600, unit: .feet)
+    let compact = AnchorLiveActivityFormatters.compactAnchorDistance(
+      maxImperialRadius,
+      locale: usLocale
+    )
+    #expect(compact == "1600 ft")
+
+    let compactMetric = AnchorLiveActivityFormatters.compactAnchorDistance(
+      Measurement(value: 1200, unit: .meters),
+      locale: metricLocale
+    )
+    // In `fr_FR`, `\u{202F}` separates the number from `"m"`; verifying the `"1200"` prefix
+    // directly confirms that no thousands grouping separator was inserted inside the digits.
+    #expect(compactMetric.hasPrefix("1200"))
+    #expect(compactMetric.hasSuffix("m"))
+  }
+
+  @Test("fixTime formats static 24-hour HH:mm across locales")
+  func fixTimeFormatting() throws {
+    let utc = try #require(TimeZone(secondsFromGMT: 0))
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = utc
+
+    let morningDate = try #require(
+      calendar.date(from: DateComponents(year: 2026, month: 6, day: 15, hour: 3, minute: 7))
+    )
+    #expect(AnchorLiveActivityFormatters.fixTime(morningDate, timeZone: utc, calendar: calendar) == "03:07")
+
+    let nightDate = try #require(
+      calendar.date(from: DateComponents(year: 2026, month: 6, day: 15, hour: 23, minute: 45))
+    )
+    #expect(AnchorLiveActivityFormatters.fixTime(nightDate, timeZone: utc, calendar: calendar) == "23:45")
   }
 
   @Test("Handles nil, negative, non-finite, and negative zero safely")

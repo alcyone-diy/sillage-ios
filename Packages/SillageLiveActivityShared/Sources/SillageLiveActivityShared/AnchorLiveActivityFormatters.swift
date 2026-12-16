@@ -24,6 +24,38 @@ public enum AnchorLiveActivityFormatters {
     _ measurement: Measurement<UnitLength>?,
     locale: Locale = .autoupdatingCurrent
   ) -> String {
+    formatAnchorDistance(measurement, locale: locale, omitsGrouping: false)
+  }
+
+  /// Compact variant omitting thousands grouping separators (e.g., `"1600 ft"` instead of
+  /// `"1,600 ft"`) so four-digit imperial distances fit inside tight Dynamic Island compact slots.
+  public static func compactAnchorDistance(
+    _ measurement: Measurement<UnitLength>?,
+    locale: Locale = .autoupdatingCurrent
+  ) -> String {
+    formatAnchorDistance(measurement, locale: locale, omitsGrouping: true)
+  }
+
+  /// Formats a GNSS fix timestamp as a static 24-hour marine clock (`"HH:mm"`, e.g. `"03:14"`).
+  /// Used during calm watch and Always-On Display so the Live Activity does not wake every second.
+  public static func fixTime(
+    _ date: Date,
+    timeZone: TimeZone = .autoupdatingCurrent,
+    calendar: Calendar = .autoupdatingCurrent
+  ) -> String {
+    let style = Date.VerbatimFormatStyle(
+      format: "\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)",
+      timeZone: timeZone,
+      calendar: calendar
+    )
+    return date.formatted(style)
+  }
+
+  private static func formatAnchorDistance(
+    _ measurement: Measurement<UnitLength>?,
+    locale: Locale,
+    omitsGrouping: Bool
+  ) -> String {
     guard let measurement else {
       return "—"
     }
@@ -35,11 +67,14 @@ public enum AnchorLiveActivityFormatters {
     let normalized = meters == 0 ? Measurement<UnitLength>(value: 0, unit: .meters) : measurement
     let isMetric = locale.measurementSystem == .metric
     let targetUnit: UnitLength = isMetric ? .meters : .feet
+    let numberStyle: FloatingPointFormatStyle<Double> = omitsGrouping
+      ? .number.precision(.fractionLength(0)).grouping(.never)
+      : .number.precision(.fractionLength(0))
     return normalized.converted(to: targetUnit).formatted(
       .measurement(
         width: .abbreviated,
         usage: .asProvided,
-        numberFormatStyle: .number.precision(.fractionLength(0))
+        numberFormatStyle: numberStyle
       ).locale(locale)
     )
   }

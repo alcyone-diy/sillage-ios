@@ -11,6 +11,26 @@
         }
       }
     },
+    "Anchor dragging" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chasse au mouillage"
+          }
+        }
+      }
+    },
+    "Anchor watch" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veille de mouillage"
+          }
+        }
+      }
+    },
     "DRAGGING" : {
       "localizations" : {
         "fr" : {
@@ -31,12 +51,92 @@
         }
       }
     },
+    "Debug simulation" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simulation debug"
+          }
+        }
+      }
+    },
+    "Display paused" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affichage figé"
+          }
+        }
+      }
+    },
     "Display paused — open Sillage (watch active)" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Affichage figé — ouvrez Sillage (surveillance active)"
+          }
+        }
+      }
+    },
+    "GPS degraded" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPS dégradé"
+          }
+        }
+      }
+    },
+    "GPS signal lost" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signal GPS perdu"
+          }
+        }
+      }
+    },
+    "GPS waiting" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPS en attente"
+          }
+        }
+      }
+    },
+    "Near limit" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proche limite"
+          }
+        }
+      }
+    },
+    "Outside safety radius" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hors du rayon de sécurité"
+          }
+        }
+      }
+    },
+    "Poor GPS accuracy" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Précision GPS insuffisante"
           }
         }
       }
@@ -67,6 +167,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Coupe la sirène de chasse au mouillage sans ouvrir Sillage."
+          }
+        }
+      }
+    },
+    "Siren muted" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sirène coupée"
           }
         }
       }

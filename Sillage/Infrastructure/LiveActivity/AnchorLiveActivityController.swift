@@ -44,7 +44,7 @@ final class AnchorLiveActivityController {
   static let renewalThreshold: TimeInterval = 7.5 * 3600
 
   /// Distance-to-radius ratio triggering an immediate attention-zone update on entry.
-  static let attentionEnterRadiusFraction: Double = 0.75
+  static let attentionEnterRadiusFraction: Double = AnchorLiveActivityAttributes.attentionRadiusFraction
 
   /// Hysteresis exit ratio: vessel must retreat below 65% of radius before the attention-zone
   /// latch resets, preventing 1 Hz GPS jitter around 75% from exhausting ActivityKit's budget.

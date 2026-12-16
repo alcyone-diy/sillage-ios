@@ -25,6 +25,10 @@ public struct AnchorLiveActivityAttributes: ActivityAttributes, Sendable {
   /// clamps the vessel marker to the perimeter with a directional indicator.
   public static let defaultRadarClampRatio: Double = 1.5
 
+  /// Distance-to-radius fraction (`75% R`) marking the caution zone before the drag limit.
+  /// Aligned with `AnchorLiveActivityController.attentionEnterRadiusFraction`.
+  public static let attentionRadiusFraction: Double = 0.75
+
   /// Identifier managed by the controller per armed session; kept stable across
   /// radius edits and manual anchor adjustments.
   public let sessionId: UUID
@@ -216,6 +220,30 @@ public struct AnchorLiveActivityAttributes: ActivityAttributes, Sendable {
         return nil
       }
       return Measurement(value: gpsAccuracyMeters == 0 ? 0 : gpsAccuracyMeters, unit: .meters)
+    }
+
+    /// Distance normalized by `radiusMeters` (`distance / radius`) for progress rings and
+    /// attention-zone styling. Computed on read so UI layers never extract raw `.value` scalars
+    /// and the ActivityKit payload stays compact.
+    public var distanceRadiusRatio: Double? {
+      guard let distanceMeters,
+            distanceMeters.isFinite,
+            distanceMeters >= 0,
+            radiusMeters.isFinite,
+            radiusMeters > 0 else {
+        return nil
+      }
+      let ratio = (distanceMeters == 0 ? 0 : distanceMeters) / radiusMeters
+      return ratio.isFinite ? ratio : nil
+    }
+
+    /// Returns `true` when the vessel is still armed (not yet dragging) but within the
+    /// outer caution band (`>= 75%` of the swing radius).
+    public var isApproachingLimit: Bool {
+      guard !watchStatus.isDragging, let ratio = distanceRadiusRatio else {
+        return false
+      }
+      return ratio >= AnchorLiveActivityAttributes.attentionRadiusFraction
     }
 
     /// GPS horizontal accuracy normalized by `radiusMeters` (`gpsAccuracy / radius`) for the

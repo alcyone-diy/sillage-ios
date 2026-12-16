@@ -15,82 +15,453 @@ import SillageLiveActivityShared
 import SwiftUI
 import WidgetKit
 
-/// Anchor watch Live Activity widget.
-/// Full marine night palette, vector mini-radar, Always-On, and Apple Watch layouts
-/// are implemented in Phase 1.5; this scaffold validates target linkage and intent wiring.
+/// Anchor watch Live Activity widget supporting Lock Screen, StandBy, Dynamic Island
+/// (Compact, Minimal, Expanded), Always-On Display, and Apple Watch Smart Stack (`.small`).
 struct AnchorLiveActivityWidget: Widget {
   var body: some WidgetConfiguration {
     let deepLinkURL = AnchorLiveActivityDeepLink.anchorURL()
     return ActivityConfiguration(for: AnchorLiveActivityAttributes.self) { context in
-      AnchorLiveActivityPlaceholderView(state: context.state)
-        .widgetURL(deepLinkURL)
+      AnchorLiveActivityLockScreenView(
+        state: context.state,
+        isStale: context.isStale
+      )
+      .widgetURL(deepLinkURL)
+      .activityBackgroundTint(AnchorLiveActivityPalette.backgroundTint(for: context.state))
+      .activitySystemActionForegroundColor(AnchorLiveActivityPalette.systemActionForeground)
     } dynamicIsland: { context in
-      DynamicIsland {
+      let keylinePalette = AnchorLiveActivityPalette(
+        severity: AnchorLiveActivitySeverity.resolve(for: context.state, isStale: context.isStale),
+        renderingMode: .fullColor,
+        isLuminanceReduced: false
+      )
+      return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
-          Image(systemName: context.state.watchStatus.isDragging ? "exclamationmark.triangle.fill" : "anchor")
+          AnchorDynamicIslandExpandedLeadingView(
+            state: context.state,
+            isStale: context.isStale
+          )
         }
         DynamicIslandExpandedRegion(.trailing) {
-          AnchorCompactDistanceView(distance: context.state.distance)
+          AnchorDynamicIslandExpandedTrailingView(
+            state: context.state,
+            isStale: context.isStale
+          )
         }
         DynamicIslandExpandedRegion(.bottom) {
-          if context.state.canSilenceAlarm {
-            Button(intent: SilenceAnchorAlarmIntent()) {
-              Text("Silence Siren", bundle: .sillageLiveActivityShared)
-            }
-          }
+          AnchorDynamicIslandExpandedBottomView(
+            state: context.state,
+            isStale: context.isStale
+          )
         }
       } compactLeading: {
-        Image(systemName: context.state.watchStatus.isDragging ? "exclamationmark.triangle.fill" : "anchor")
+        AnchorDynamicIslandCompactLeadingView(
+          state: context.state,
+          isStale: context.isStale
+        )
       } compactTrailing: {
-        AnchorCompactDistanceView(distance: context.state.distance)
+        AnchorDynamicIslandCompactTrailingView(
+          state: context.state,
+          isStale: context.isStale
+        )
       } minimal: {
-        Image(systemName: context.state.watchStatus.isDragging ? "exclamationmark.triangle.fill" : "anchor")
+        AnchorDynamicIslandMinimalView(
+          state: context.state,
+          isStale: context.isStale
+        )
       }
+      .keylineTint(keylinePalette.statusAccent)
       .widgetURL(deepLinkURL)
     }
+    .supplementalActivityFamilies([.small])
   }
 }
 
-private struct AnchorCompactDistanceView: View {
-  let distance: Measurement<UnitLength>?
-  @Environment(\.locale) private var locale
+// MARK: - Dynamic Island Compact & Minimal
 
-  var body: some View {
-    Text(AnchorLiveActivityFormatters.anchorDistance(distance, locale: locale))
-      .monospacedDigit()
-  }
-}
-
-private struct AnchorLiveActivityPlaceholderView: View {
+private struct AnchorDynamicIslandCompactLeadingView: View {
   let state: AnchorLiveActivityAttributes.ContentState
-  @Environment(\.locale) private var locale
+  let isStale: Bool
+
+  @Environment(\.isLuminanceReduced) private var isLuminanceReduced
+  @Environment(\.widgetRenderingMode) private var renderingMode
+
+  private var palette: AnchorLiveActivityPalette {
+    AnchorLiveActivityPalette(
+      severity: AnchorLiveActivitySeverity.resolve(for: state, isStale: isStale),
+      renderingMode: renderingMode,
+      isLuminanceReduced: isLuminanceReduced
+    )
+  }
 
   var body: some View {
-    HStack {
-      Text(statusTitle, bundle: .sillageLiveActivityShared)
-        .font(.headline)
-      Spacer()
-      Text(
-        AnchorLiveActivityFormatters.distanceOverRadius(
-          distance: state.distance,
-          radius: state.radius,
-          locale: locale
+    Image(systemName: AnchorLiveActivityPresentation.statusSymbolName(for: state))
+      .font(.system(.callout, weight: .semibold))
+      .foregroundStyle(palette.statusAccent)
+      .widgetAccentable()
+      .dynamicTypeSize(.large)
+      .accessibilityLabel(
+        Text(
+          AnchorLiveActivityPresentation.accessibilityStatusLabel(for: state),
+          bundle: .sillageLiveActivityShared
         )
       )
-      .monospacedDigit()
-      if state.canSilenceAlarm {
-        Button(intent: SilenceAnchorAlarmIntent()) {
-          Text("Silence Siren", bundle: .sillageLiveActivityShared)
-        }
-      }
-    }
-    .padding()
-  }
-
-  private var statusTitle: LocalizedStringKey {
-    if state.watchStatus.isDragging {
-      return state.isMuted ? "DRAGGING — Siren muted" : "DRAGGING"
-    }
-    return "ANCHOR WATCH"
   }
 }
+
+private struct AnchorDynamicIslandCompactTrailingView: View {
+  let state: AnchorLiveActivityAttributes.ContentState
+  let isStale: Bool
+
+  @Environment(\.locale) private var locale
+  @Environment(\.isLuminanceReduced) private var isLuminanceReduced
+  @Environment(\.widgetRenderingMode) private var renderingMode
+
+  private var palette: AnchorLiveActivityPalette {
+    AnchorLiveActivityPalette(
+      severity: AnchorLiveActivitySeverity.resolve(for: state, isStale: isStale),
+      renderingMode: renderingMode,
+      isLuminanceReduced: isLuminanceReduced
+    )
+  }
+
+  var body: some View {
+    // Omit thousands grouping so four-digit imperial values (e.g. "1600 ft") fit cleanly
+    // inside the compact Dynamic Island trailing pill without ellipsis truncation.
+    Text(AnchorLiveActivityFormatters.compactAnchorDistance(state.distance, locale: locale))
+      .font(.caption.weight(.semibold))
+      .monospacedDigit()
+      .foregroundStyle(palette.distanceForeground)
+      .lineLimit(1)
+      .minimumScaleFactor(0.6)
+      .allowsTightening(true)
+      .widgetAccentable(palette.severity != .nominal)
+      .dynamicTypeSize(.large)
+  }
+}
+
+private struct AnchorDynamicIslandMinimalView: View {
+  let state: AnchorLiveActivityAttributes.ContentState
+  let isStale: Bool
+
+  @Environment(\.isLuminanceReduced) private var isLuminanceReduced
+  @Environment(\.widgetRenderingMode) private var renderingMode
+
+  private var palette: AnchorLiveActivityPalette {
+    AnchorLiveActivityPalette(
+      severity: AnchorLiveActivitySeverity.resolve(for: state, isStale: isStale),
+      renderingMode: renderingMode,
+      isLuminanceReduced: isLuminanceReduced
+    )
+  }
+
+  private var ringProgress: CGFloat {
+    if state.watchStatus.isDragging {
+      return 1.0
+    }
+    guard let ratio = state.distanceRadiusRatio else {
+      return 0.0
+    }
+    return CGFloat(min(max(ratio, 0.0), 1.0))
+  }
+
+  var body: some View {
+    ZStack {
+      Circle()
+        .stroke(palette.statusAccent.opacity(0.24), lineWidth: 2)
+
+      if ringProgress > 0 {
+        Circle()
+          .trim(from: 0, to: ringProgress)
+          .stroke(
+            palette.statusAccent,
+            style: StrokeStyle(lineWidth: 2, lineCap: .round)
+          )
+          .rotationEffect(.degrees(-90))
+      }
+
+      Image(systemName: AnchorLiveActivityPresentation.statusSymbolName(for: state))
+        .font(.system(size: 10, weight: .bold))
+        .foregroundStyle(palette.statusAccent)
+    }
+    .padding(2)
+    .widgetAccentable()
+    .dynamicTypeSize(.large)
+    .accessibilityLabel(
+      Text(
+        AnchorLiveActivityPresentation.accessibilityStatusLabel(for: state),
+        bundle: .sillageLiveActivityShared
+      )
+    )
+  }
+}
+
+// MARK: - Dynamic Island Expanded
+
+private struct AnchorDynamicIslandExpandedLeadingView: View {
+  let state: AnchorLiveActivityAttributes.ContentState
+  let isStale: Bool
+
+  @Environment(\.isLuminanceReduced) private var isLuminanceReduced
+  @Environment(\.widgetRenderingMode) private var renderingMode
+
+  private var palette: AnchorLiveActivityPalette {
+    AnchorLiveActivityPalette(
+      severity: AnchorLiveActivitySeverity.resolve(for: state, isStale: isStale),
+      renderingMode: renderingMode,
+      isLuminanceReduced: isLuminanceReduced
+    )
+  }
+
+  var body: some View {
+    HStack(spacing: 5) {
+      Image(systemName: AnchorLiveActivityPresentation.statusSymbolName(for: state))
+        .font(.caption.weight(.bold))
+      Text(
+        AnchorLiveActivityPresentation.expandedStatusTitle(for: state),
+        bundle: .sillageLiveActivityShared
+      )
+      .font(.caption.weight(.bold))
+      .lineLimit(1)
+      .minimumScaleFactor(0.75)
+
+      if state.watchStatus.isDragging && state.isMuted {
+        Image(systemName: "bell.slash.fill")
+          .font(.caption2)
+          .accessibilityLabel(Text("Siren muted", bundle: .sillageLiveActivityShared))
+      }
+    }
+    .foregroundStyle(palette.statusAccent)
+    .widgetAccentable()
+    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+  }
+}
+
+private struct AnchorDynamicIslandExpandedTrailingView: View {
+  let state: AnchorLiveActivityAttributes.ContentState
+  let isStale: Bool
+
+  @Environment(\.locale) private var locale
+  @Environment(\.isLuminanceReduced) private var isLuminanceReduced
+  @Environment(\.widgetRenderingMode) private var renderingMode
+
+  private var palette: AnchorLiveActivityPalette {
+    AnchorLiveActivityPalette(
+      severity: AnchorLiveActivitySeverity.resolve(for: state, isStale: isStale),
+      renderingMode: renderingMode,
+      isLuminanceReduced: isLuminanceReduced
+    )
+  }
+
+  private var showsRelativeFixTimer: Bool {
+    state.lastFixDate != nil && state.signalHealth == .uncertain && !isStale && !isLuminanceReduced
+  }
+
+  var body: some View {
+    HStack(spacing: 6) {
+      // Hide GPS accuracy while the live relative timer is active so the narrow Dynamic Island
+      // trailing region (~110 pt) never collides or truncates the ticking counter.
+      if !showsRelativeFixTimer,
+         let accuracyText = AnchorLiveActivityFormatters.gpsAccuracy(state.gpsAccuracy, locale: locale) {
+        Text(accuracyText)
+          .font(.caption2.weight(.semibold))
+          .monospacedDigit()
+          .foregroundStyle(palette.secondaryText)
+          .lineLimit(1)
+          .fixedSize(horizontal: true, vertical: false)
+      }
+
+      if let lastFixDate = state.lastFixDate {
+        AnchorFixTimestampView(
+          date: lastFixDate,
+          signalHealth: state.signalHealth,
+          isStale: isStale,
+          isLuminanceReduced: isLuminanceReduced,
+          palette: palette
+        )
+      }
+    }
+    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+  }
+}
+
+private struct AnchorDynamicIslandExpandedBottomView: View {
+  let state: AnchorLiveActivityAttributes.ContentState
+  let isStale: Bool
+
+  @Environment(\.isLuminanceReduced) private var isLuminanceReduced
+  @Environment(\.widgetRenderingMode) private var renderingMode
+
+  private var palette: AnchorLiveActivityPalette {
+    AnchorLiveActivityPalette(
+      severity: AnchorLiveActivitySeverity.resolve(for: state, isStale: isStale),
+      renderingMode: renderingMode,
+      isLuminanceReduced: isLuminanceReduced
+    )
+  }
+
+  private var radarSize: CGFloat {
+    isStale && state.canSilenceAlarm ? 56 : 64
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      if isStale {
+        AnchorStaleBannerView(palette: palette, isCompact: true)
+      }
+
+      HStack(alignment: .center, spacing: 12) {
+        AnchorMiniRadarView(
+          state: state,
+          palette: palette,
+          isSimplified: isLuminanceReduced
+        )
+        .frame(width: radarSize, height: radarSize)
+
+        VStack(alignment: .leading, spacing: 4) {
+          AnchorDistanceOverRadiusText(
+            state: state,
+            palette: palette,
+            primaryFont: .title3.weight(.bold),
+            secondaryFont: .footnote.weight(.semibold)
+          )
+
+          expandedStatusDetail
+
+          if state.canSilenceAlarm {
+            AnchorSilenceSirenButton(palette: palette, isCompact: true, minHeight: 34)
+          }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+    }
+    .padding(.top, 2)
+    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+  }
+
+  @ViewBuilder
+  private var expandedStatusDetail: some View {
+    // Muted state is already surfaced via `bell.slash.fill` in `.leading`, leaving this full
+    // row dedicated to the drag reason or GPS health status without truncation.
+    if let secondaryStatus = AnchorLiveActivityPresentation.secondaryStatusText(for: state) {
+      Text(secondaryStatus, bundle: .sillageLiveActivityShared)
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(palette.statusAccent)
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .widgetAccentable()
+    }
+  }
+}
+
+// MARK: - Xcode Previews
+
+#if DEBUG
+private extension AnchorLiveActivityAttributes {
+  static let previewAttributes = AnchorLiveActivityAttributes(
+    sessionId: UUID(),
+    startedAt: Date(timeIntervalSince1970: 1_750_000_000)
+  )
+}
+
+private extension AnchorLiveActivityAttributes.ContentState {
+  static let previewNominal = AnchorLiveActivityAttributes.ContentState(
+    watchStatus: .armed,
+    isMuted: false,
+    signalHealth: .nominal,
+    distanceMeters: 18,
+    radiusMeters: 35,
+    gpsAccuracyMeters: 4,
+    lastFixDate: Date(timeIntervalSince1970: 1_750_003_600),
+    expiresAt: Date(timeIntervalSince1970: 1_750_028_800),
+    vesselEastRatio: 0.38,
+    vesselNorthRatio: 0.34,
+    swingTrail: [
+      RadarPoint(eastRatio: -0.22, northRatio: 0.41),
+      RadarPoint(eastRatio: -0.05, northRatio: 0.48),
+      RadarPoint(eastRatio: 0.16, northRatio: 0.45),
+      RadarPoint(eastRatio: 0.31, northRatio: 0.39)
+    ]
+  )
+
+  static let previewDragging = AnchorLiveActivityAttributes.ContentState(
+    watchStatus: .dragging(reason: .distanceExceeded),
+    isMuted: false,
+    signalHealth: .nominal,
+    distanceMeters: 62,
+    radiusMeters: 35,
+    gpsAccuracyMeters: 5,
+    lastFixDate: Date(timeIntervalSince1970: 1_750_003_600),
+    expiresAt: Date(timeIntervalSince1970: 1_750_028_800),
+    vesselEastRatio: 1.45,
+    vesselNorthRatio: -1.10,
+    swingTrail: [
+      RadarPoint(eastRatio: 0.25, northRatio: -0.15),
+      RadarPoint(eastRatio: 0.58, northRatio: -0.40),
+      RadarPoint(eastRatio: 0.92, northRatio: -0.68),
+      RadarPoint(eastRatio: 1.20, northRatio: -0.92)
+    ]
+  )
+
+  static let previewDraggingMuted = AnchorLiveActivityAttributes.ContentState(
+    watchStatus: .dragging(reason: .distanceExceeded),
+    isMuted: true,
+    signalHealth: .nominal,
+    distanceMeters: 44,
+    radiusMeters: 35,
+    gpsAccuracyMeters: 4,
+    lastFixDate: Date(timeIntervalSince1970: 1_750_003_600),
+    expiresAt: Date(timeIntervalSince1970: 1_750_028_800),
+    vesselEastRatio: 1.05,
+    vesselNorthRatio: 0.72,
+    swingTrail: [
+      RadarPoint(eastRatio: 0.35, northRatio: 0.25),
+      RadarPoint(eastRatio: 0.72, northRatio: 0.50)
+    ]
+  )
+
+  static let previewImperial = AnchorLiveActivityAttributes.ContentState(
+    watchStatus: .armed,
+    isMuted: false,
+    signalHealth: .uncertain,
+    distanceMeters: 488, // ~1601 ft
+    radiusMeters: 500,
+    gpsAccuracyMeters: 6,
+    lastFixDate: Date().addingTimeInterval(-25),
+    expiresAt: Date().addingTimeInterval(AnchorLiveActivityAttributes.activityDurationLimit),
+    vesselEastRatio: -0.70,
+    vesselNorthRatio: 0.68
+  )
+}
+
+#Preview("Lock Screen", as: .content, using: AnchorLiveActivityAttributes.previewAttributes) {
+  AnchorLiveActivityWidget()
+} contentStates: {
+  AnchorLiveActivityAttributes.ContentState.previewNominal
+  AnchorLiveActivityAttributes.ContentState.previewDragging
+  AnchorLiveActivityAttributes.ContentState.previewDraggingMuted
+  AnchorLiveActivityAttributes.ContentState.previewImperial
+}
+
+#Preview("Dynamic Island Compact", as: .dynamicIsland(.compact), using: AnchorLiveActivityAttributes.previewAttributes) {
+  AnchorLiveActivityWidget()
+} contentStates: {
+  AnchorLiveActivityAttributes.ContentState.previewNominal
+  AnchorLiveActivityAttributes.ContentState.previewDragging
+  AnchorLiveActivityAttributes.ContentState.previewImperial
+}
+
+#Preview("Dynamic Island Expanded", as: .dynamicIsland(.expanded), using: AnchorLiveActivityAttributes.previewAttributes) {
+  AnchorLiveActivityWidget()
+} contentStates: {
+  AnchorLiveActivityAttributes.ContentState.previewNominal
+  AnchorLiveActivityAttributes.ContentState.previewDragging
+  AnchorLiveActivityAttributes.ContentState.previewDraggingMuted
+}
+
+#Preview("Dynamic Island Minimal", as: .dynamicIsland(.minimal), using: AnchorLiveActivityAttributes.previewAttributes) {
+  AnchorLiveActivityWidget()
+} contentStates: {
+  AnchorLiveActivityAttributes.ContentState.previewNominal
+  AnchorLiveActivityAttributes.ContentState.previewDragging
+}
+#endif
