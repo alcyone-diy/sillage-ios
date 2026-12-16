@@ -241,6 +241,10 @@ public final class ActiveNavigationService {
         if routeService.route(id: persistedRoute.routeID).flatMap({ persistedRoute.resolved(in: $0) }) != nil {
           setActiveNavigation(.route(persistedRoute), persistRouteChange: false)
           applyInstrumentState(resolveCurrentInstrumentState())
+        } else if !routeService.hasLoadedRoutes {
+          // Routes could not be read (transient database error): we cannot tell a deleted route from an unread one,
+          // so keep the persisted progress for the next launch instead of erasing it. It is not activated either.
+          Logger.navigation.error("Routes not loaded: keeping the persisted active route without activating it.")
         } else {
           // The route or the point no longer exists: a dangling progress must never steer the boat.
           Logger.navigation.warning("Discarding an active route progress that no longer matches its route.")

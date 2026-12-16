@@ -809,6 +809,34 @@ struct ActiveNavigationServiceTests {
     await harness.tearDown()
   }
 
+  @Test("A persisted route progress is kept, not activated, when routes cannot be read at startup")
+  func routeProgressKeptWhenRoutesFailToLoad() async throws {
+    let db = try DatabaseManager.inMemory()
+    let setup = await Harness(db: db)
+    let route = try await makeRoute(in: setup)
+    await setup.tearDown()
+
+    try await db.write { [routeID = route.id] db in
+      try db.execute(
+        sql: """
+          INSERT INTO active_route (id, route_id, direction, target_index, origin_mode, activated_at_unix)
+          VALUES (1, ?, 'forward', 0, 'planned', 0)
+          """,
+        arguments: [routeID]
+      )
+      // Makes the route observation's first read fail, as a transient database error would.
+      try db.execute(sql: "ALTER TABLE route_point RENAME TO route_point_unavailable")
+    }
+
+    let harness = await Harness(db: db)
+    await harness.service.flushPersistence()
+    #expect(harness.routeService.hasLoadedRoutes == false)
+    #expect(harness.service.activeRoute == nil)
+    #expect(try await persistedRouteProgress(db) != nil)
+
+    await harness.tearDown()
+  }
+
   // MARK: - Route Auto-Advance & Manual Commands
 
   @Test("Reaching a waypoint advances to the next one, alerts, and measures XTE on the planned line")

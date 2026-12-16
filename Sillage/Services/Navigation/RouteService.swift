@@ -40,6 +40,11 @@ public final class RouteService {
   @ObservationIgnored private var isObserving = false
   /// Bumped on every observation delivery; lets a database re-read detect that the observation overtook it.
   @ObservationIgnored private var deliveryCount = 0
+  /// `true` once `currentRoutes` reflects the database (an observation delivery or a successful reload); reset by
+  /// `stop()`. An empty list before that (failed first read) must not be taken as "the route was deleted".
+  /// Kept separate from `deliveryCount`, which only counts observation deliveries to detect races in
+  /// `reloadFromDatabase()` and must not be bumped elsewhere.
+  public private(set) var hasLoadedRoutes = false
   /// Callers waiting for the next observation delivery, keyed so that a delivery and a timeout racing each other can
   /// never resume the same continuation twice (whoever removes the entry first is the only one allowed to resume it).
   @ObservationIgnored private var deliveryWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
@@ -95,6 +100,7 @@ public final class RouteService {
     observationTask?.cancel()
     observationTask = nil
     isStarted = false
+    hasLoadedRoutes = false
     observationDidEnd()
   }
 
@@ -347,6 +353,7 @@ public final class RouteService {
 
   private func receive(_ routes: [Route]) {
     currentRoutes = routes
+    hasLoadedRoutes = true
     deliveryCount &+= 1
     resumeAllWaiters()
   }
@@ -371,6 +378,7 @@ public final class RouteService {
       let fresh = try await databaseManager.reader.read { db in try RouteRecord.fetchDomainRoutes(db) }
       guard deliveryCount == deliveriesBefore else { return }
       currentRoutes = fresh
+      hasLoadedRoutes = true
     } catch {
       Logger.database.error("Failed to reload routes: \(error.localizedDescription, privacy: .public)")
     }
