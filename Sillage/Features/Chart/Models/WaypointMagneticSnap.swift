@@ -115,13 +115,11 @@ enum WaypointMagneticSnap {
   ///
   /// Waypoints are inserted before route points so that when a route point is linked to (or coincident with) a visible
   /// saved waypoint, the saved waypoint wins and preserves its waypoint actions in the chart callout.
-  /// When `isGoToTargetRoutePoint` is `true`, `goToWaypoint` represents the active route's target point rather than a
-  /// saved Go To waypoint and is skipped so it is never misclassified as `.waypoint` (the active route's points are
-  /// emitted from `routes` instead).
+  /// Only `.goToWaypoint` active targets are emitted as `.waypoint` candidates; `.routePoint` targets are skipped
+  /// because the active route's points are emitted from `routes` as `.routePoint` candidates instead.
   static func makeCandidates(
     visibleWaypoints: [WaypointVisualState],
-    goToWaypoint: WaypointVisualState?,
-    isGoToTargetRoutePoint: Bool = false,
+    activeTarget: ActiveTargetVisualState?,
     routes: [Route] = [],
     activeRouteID: String? = nil,
     draftWaypointID: String?,
@@ -147,8 +145,7 @@ enum WaypointMagneticSnap {
       )
     }
 
-    if !isGoToTargetRoutePoint,
-       let goTo = goToWaypoint,
+    if case .goToWaypoint(let goTo) = activeTarget,
        !goTo.isDraft,
        goTo.id != draftWaypointID,
        isCoordinateNearVisibleBounds(goTo.coordinate, southWest: southWest, northEast: northEast) {

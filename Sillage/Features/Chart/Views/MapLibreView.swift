@@ -171,7 +171,7 @@ struct MapLibreView: UIViewRepresentable {
       measureState: chartViewModel.measureToolViewModel.state,
       measureActivePin: chartViewModel.measureToolViewModel.activePin,
       visibleWaypoints: overlayViewModel.visibleWaypointVisualStates,
-      goToWaypoint: overlayViewModel.goToWaypointVisualState,
+      goToWaypoint: overlayViewModel.activeTargetVisualState?.visualState,
       anchor: overlayViewModel.anchorVisualState,
       headingVector: overlayViewModel.headingVectorData,
       vessel: overlayViewModel.vesselVisualState,
@@ -180,7 +180,7 @@ struct MapLibreView: UIViewRepresentable {
       routes: RouteVisualState.makeStates(
         routes: routeService.currentRoutes,
         draftPoints: chartViewModel.routeBuilderViewModel.isActive ? chartViewModel.routeBuilderViewModel.points : [],
-        activeRouteID: routeService.lockedRouteID
+        activeRouteID: overlayViewModel.activeRouteID
       )
     )
   }
@@ -387,8 +387,8 @@ struct MapLibreView: UIViewRepresentable {
     }
 
     /// - Parameters:
-    ///   - includeGoToTarget: `false` for placing route points so an active route target never attracts a placement
-    ///     crosshair.
+    ///   - includeGoToTarget: `false` for placing route points so a hidden Go To waypoint target does not attract a
+    ///     placement crosshair (active route points are already excluded by type in `WaypointMagneticSnap`).
     ///   - includeDisplayedRoutePoints: `true` for the callout / point information reticle and the measure tool, so
     ///     both snap magnetically to every point of displayed routes in addition to waypoints; `false` for route point
     ///     placement, which only links to saved visible waypoints.
@@ -398,11 +398,10 @@ struct MapLibreView: UIViewRepresentable {
       includeDisplayedRoutePoints: Bool = true
     ) -> [WaypointSnapCandidate] {
       let visibleBounds = mapView.visibleCoordinateBounds
-      let activeRouteID = parent.routeService.lockedRouteID
+      let activeRouteID = parent.overlayViewModel.activeRouteID
       return WaypointMagneticSnap.makeCandidates(
         visibleWaypoints: parent.overlayViewModel.visibleWaypointVisualStates,
-        goToWaypoint: includeGoToTarget ? parent.overlayViewModel.goToWaypointVisualState : nil,
-        isGoToTargetRoutePoint: parent.overlayViewModel.isGoToTargetRoutePoint,
+        activeTarget: includeGoToTarget ? parent.overlayViewModel.activeTargetVisualState : nil,
         routes: includeDisplayedRoutePoints ? parent.routeService.currentRoutes : [],
         activeRouteID: includeDisplayedRoutePoints ? activeRouteID : nil,
         draftWaypointID: parent.overlayViewModel.draftWaypointID,

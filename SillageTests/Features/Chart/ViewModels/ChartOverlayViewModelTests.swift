@@ -255,8 +255,13 @@ final class ChartOverlayViewModelTests: XCTestCase {
     try await fixture.waypointService.saveWaypoint(waypoint)
     try await fixture.activeNavigationService.setDestination(waypointID: waypoint.id)
 
-    try await waitFor { fixture.sut.goToWaypointVisualState?.id == waypoint.id }
-    XCTAssertFalse(fixture.sut.isGoToTargetRoutePoint)
+    try await waitFor { fixture.sut.activeTargetVisualState?.visualState.id == waypoint.id }
+    guard case .goToWaypoint(let goToState) = fixture.sut.activeTargetVisualState else {
+      XCTFail("Expected .goToWaypoint active target")
+      return
+    }
+    XCTAssertEqual(goToState.id, waypoint.id)
+    XCTAssertNil(fixture.sut.activeRouteID)
     XCTAssertNil(fixture.sut.bearingLineVisualState, "No bearing line without a live vessel fix")
 
     let boatCoord = CLLocationCoordinate2D(latitude: 46.10, longitude: -1.10)
@@ -306,25 +311,33 @@ final class ChartOverlayViewModelTests: XCTestCase {
     try await waitFor { fixture.routeService.currentRoutes.contains(where: { $0.id == route.id }) }
 
     try await fixture.activeNavigationService.startRoute(routeID: route.id, direction: .forward, startIndex: 0)
-    try await waitFor { fixture.sut.goToWaypointVisualState?.id == point1.id }
+    try await waitFor { fixture.sut.activeTargetVisualState?.visualState.id == point1.id }
 
-    XCTAssertEqual(fixture.sut.goToWaypointVisualState?.name, "Buoy A")
-    XCTAssertTrue(fixture.sut.isGoToTargetRoutePoint)
-    XCTAssertEqual(fixture.sut.goToWaypointVisualState?.colorHex, route.validDisplayColorHex)
+    guard case .routePoint(let target1) = fixture.sut.activeTargetVisualState else {
+      XCTFail("Expected .routePoint active target")
+      return
+    }
+    XCTAssertEqual(target1.name, "Buoy A")
+    XCTAssertEqual(target1.colorHex, route.validDisplayColorHex)
+    XCTAssertEqual(fixture.sut.activeRouteID, route.id)
     XCTAssertEqual(fixture.sut.bearingLineVisualState?.colorHex, route.validDisplayColorHex)
     XCTAssertEqual(fixture.sut.bearingLineVisualState?.coordinates.last, point1.coordinate)
 
-    // Advancing to the next waypoint updates the projected GoTo target and bearing line
+    // Advancing to the next waypoint updates the projected route target and bearing line
     XCTAssertTrue(fixture.activeNavigationService.nextWaypoint())
-    try await waitFor { fixture.sut.goToWaypointVisualState?.id == point2.id }
-    XCTAssertEqual(fixture.sut.goToWaypointVisualState?.name, "Buoy B")
-    XCTAssertTrue(fixture.sut.isGoToTargetRoutePoint)
+    try await waitFor { fixture.sut.activeTargetVisualState?.visualState.id == point2.id }
+    guard case .routePoint(let target2) = fixture.sut.activeTargetVisualState else {
+      XCTFail("Expected .routePoint active target after advancing")
+      return
+    }
+    XCTAssertEqual(target2.name, "Buoy B")
+    XCTAssertEqual(fixture.sut.activeRouteID, route.id)
     XCTAssertEqual(fixture.sut.bearingLineVisualState?.coordinates.last, point2.coordinate)
 
-    // Stopping the active route clears both `goToWaypointVisualState` and `isGoToTargetRoutePoint`
+    // Stopping the active route clears both `activeTargetVisualState` and `activeRouteID`
     fixture.activeNavigationService.stopRoute()
-    try await waitFor { fixture.sut.goToWaypointVisualState == nil }
-    XCTAssertFalse(fixture.sut.isGoToTargetRoutePoint)
+    try await waitFor { fixture.sut.activeTargetVisualState == nil }
+    XCTAssertNil(fixture.sut.activeRouteID)
   }
 
   // MARK: - Anchor Projection & 3 m Vessel Throttle

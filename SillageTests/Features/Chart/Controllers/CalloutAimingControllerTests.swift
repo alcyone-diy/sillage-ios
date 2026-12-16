@@ -238,7 +238,7 @@ struct CalloutAimingControllerTests {
     // Viewport crossing the ±180° antimeridian (SW lon +179.0° > NE lon -179.0°)
     let candidates = WaypointMagneticSnap.makeCandidates(
       visibleWaypoints: [wpVisible, wpDraft, wpGoToWest],
-      goToWaypoint: wpGoToWest, // duplicate of wpGoToWest in visibleWaypoints -> must be deduplicated
+      activeTarget: .goToWaypoint(wpGoToWest), // duplicate of wpGoToWest in visibleWaypoints -> must be deduplicated
       draftWaypointID: nil,
       southWest: CLLocationCoordinate2D(latitude: -18.5, longitude: 179.0),
       northEast: CLLocationCoordinate2D(latitude: -17.0, longitude: -179.0),
@@ -303,7 +303,7 @@ struct CalloutAimingControllerTests {
 
     let candidates = WaypointMagneticSnap.makeCandidates(
       visibleWaypoints: [visibleWP],
-      goToWaypoint: goToWP,
+      activeTarget: .goToWaypoint(goToWP),
       routes: [visibleRoute, hiddenActiveRoute, hiddenInactiveRoute],
       activeRouteID: hiddenActiveRoute.id,
       draftWaypointID: nil,
@@ -346,8 +346,7 @@ struct CalloutAimingControllerTests {
 
     let candidates = WaypointMagneticSnap.makeCandidates(
       visibleWaypoints: [],
-      goToWaypoint: staleGoToRouteTarget,
-      isGoToTargetRoutePoint: true,
+      activeTarget: .routePoint(staleGoToRouteTarget),
       routes: [activeRoute],
       activeRouteID: activeRoute.id,
       draftWaypointID: nil,

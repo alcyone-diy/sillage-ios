@@ -457,7 +457,7 @@ struct ActiveNavigationServiceTests {
     defer { overlayVM.stop() }
 
     // 1. Cold start: visual state is hydrated, but trackingMode (.courseUp) is preserved!
-    #expect(overlayVM.goToWaypointVisualState?.id == target.id)
+    #expect(overlayVM.activeTargetVisualState?.visualState.id == target.id)
     #expect(chartVM.trackingMode == .courseUp)
 
     // 2. Explicit user GoTo activation at runtime: switches trackingMode to .free and emits camera move event

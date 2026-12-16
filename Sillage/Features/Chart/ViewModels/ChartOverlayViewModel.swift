@@ -31,11 +31,12 @@ final class ChartOverlayViewModel {
   private(set) var vesselVisualState: VesselVisualState?
   private(set) var headingVectorData: HeadingVectorData?
   private(set) var gpsAccuracyVisualState: GpsAccuracyVisualState?
-  private(set) var goToWaypointVisualState: WaypointVisualState?
-  /// `true` when `goToWaypointVisualState` represents the target point of an active route rather than a saved Go To
-  /// waypoint. Updated atomically alongside `goToWaypointVisualState` so snap-candidate building never observes a
-  /// stale route target as a saved waypoint during route teardown.
-  private(set) var isGoToTargetRoutePoint: Bool = false
+  /// Active navigation target projected for the chart (marker, bearing line, and magnetic snapping),
+  /// distinguishing saved Go To waypoints from active route points by type.
+  private(set) var activeTargetVisualState: ActiveTargetVisualState?
+  /// Identifier of the route currently being sailed, projected from `ActiveNavigationService` so
+  /// `MapLibreView` observes only route activation changes rather than every route progress mutation.
+  private(set) var activeRouteID: String?
   private(set) var visibleWaypointVisualStates: [WaypointVisualState] = []
   private(set) var draftWaypointID: String?
   private(set) var bearingLineVisualState: BearingLineVisualState?
@@ -124,7 +125,7 @@ final class ChartOverlayViewModel {
     } onChange: { [weak self] in
       Task { @MainActor [weak self] in
         guard let self, self.isStarted, self.observationGeneration == generation else { return }
-        self.syncActiveGoToVisualState()
+        self.syncActiveTargetVisualState()
         self.observeActiveNavigation(generation: generation)
       }
     }
@@ -148,26 +149,26 @@ final class ChartOverlayViewModel {
     }
   }
 
-  private func syncActiveGoToVisualState() {
+  private func syncActiveTargetVisualState() {
     // Both Go To and active route targets share the same visual path (marker + bearing line from the boat).
-    let nextGoTo: WaypointVisualState?
-    let nextIsRouteTarget: Bool
+    let nextTarget: ActiveTargetVisualState?
+    let nextActiveRouteID: String?
     switch activeNavigationService.activeNavigation {
-    case .route:
-      nextGoTo = activeNavigationService.resolvedRoute.map { routeTargetVisualState(for: $0) }
-      nextIsRouteTarget = nextGoTo != nil
+    case .route(let progress):
+      nextActiveRouteID = progress.routeID
+      nextTarget = activeNavigationService.resolvedRoute.map { .routePoint(routeTargetVisualState(for: $0)) }
     case .goTo(let leg):
-      nextGoTo = resolvedVisualState(for: leg.waypoint)
-      nextIsRouteTarget = false
+      nextActiveRouteID = nil
+      nextTarget = .goToWaypoint(resolvedVisualState(for: leg.waypoint))
     case nil:
-      nextGoTo = nil
-      nextIsRouteTarget = false
+      nextActiveRouteID = nil
+      nextTarget = nil
     }
-    if goToWaypointVisualState != nextGoTo {
-      goToWaypointVisualState = nextGoTo
+    if activeTargetVisualState != nextTarget {
+      activeTargetVisualState = nextTarget
     }
-    if isGoToTargetRoutePoint != nextIsRouteTarget {
-      isGoToTargetRoutePoint = nextIsRouteTarget
+    if activeRouteID != nextActiveRouteID {
+      activeRouteID = nextActiveRouteID
     }
     updateBearingLine(state: instrumentDampingService.state)
   }
@@ -236,7 +237,7 @@ final class ChartOverlayViewModel {
     if draftWaypointID != nextDraftID {
       draftWaypointID = nextDraftID
     }
-    syncActiveGoToVisualState()
+    syncActiveTargetVisualState()
   }
 
   // MARK: - Anchor Projection
@@ -396,10 +397,10 @@ final class ChartOverlayViewModel {
   private func updateBearingLine(state: InstrumentState?) {
     let nextState: BearingLineVisualState?
     if let current = state?.liveCoordinate,
-       let waypoint = goToWaypointVisualState?.coordinate {
+       let target = activeTargetVisualState?.visualState {
       nextState = BearingLineVisualState(
-        coordinates: [current, waypoint],
-        colorHex: goToWaypointVisualState?.colorHex
+        coordinates: [current, target.coordinate],
+        colorHex: target.colorHex
       )
     } else {
       nextState = nil

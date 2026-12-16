@@ -307,7 +307,7 @@ final class WaypointMagneticSnapTests: XCTestCase {
 
     let candidates = WaypointMagneticSnap.makeCandidates(
       visibleWaypoints: [visibleWP],
-      goToWaypoint: nil,
+      activeTarget: nil,
       routes: [route],
       activeRouteID: nil,
       draftWaypointID: nil,

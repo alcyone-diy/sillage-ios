@@ -34,6 +34,21 @@ public struct WaypointVisualState: Equatable, Sendable, Identifiable {
   }
 }
 
+/// Visual state of the vessel's active navigation target on the chart — either a saved Go To waypoint
+/// or the target point of an active route being sailed.
+public enum ActiveTargetVisualState: Equatable, Sendable {
+  case goToWaypoint(WaypointVisualState)
+  case routePoint(WaypointVisualState)
+
+  /// Underlying marker visual state shared by the chart renderer and bearing line.
+  public var visualState: WaypointVisualState {
+    switch self {
+    case .goToWaypoint(let state), .routePoint(let state):
+      return state
+    }
+  }
+}
+
 /// Represents the visual coordinates and style for a navigation bearing line to a target waypoint.
 public struct BearingLineVisualState: Equatable, Sendable {
   public let coordinates: [CLLocationCoordinate2D]

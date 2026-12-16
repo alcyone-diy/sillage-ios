@@ -728,11 +728,11 @@ final class WaypointTests: XCTestCase {
     
     // Allow background ValueObservation to populate service.currentWaypoints and ChartOverlayViewModel
     for _ in 0..<50 {
-      if overlayVM.goToWaypointVisualState != nil { break }
+      if overlayVM.activeTargetVisualState != nil { break }
       try await Task.sleep(for: .milliseconds(20))
     }
     
-    let initialGoTo = try XCTUnwrap(overlayVM.goToWaypointVisualState)
+    let initialGoTo = try XCTUnwrap(overlayVM.activeTargetVisualState?.visualState)
     XCTAssertEqual(initialGoTo.coordinate.latitude, 46.16, accuracy: 0.0001)
     XCTAssertEqual(initialGoTo.coordinate.longitude, -1.15, accuracy: 0.0001)
     
@@ -755,24 +755,24 @@ final class WaypointTests: XCTestCase {
     
     let adjustedCoord = CLLocationCoordinate2D(latitude: 47.50, longitude: -2.80)
     cameraVM.confirmWaypointPositionAdjustment(to: adjustedCoord)
-    try await waitFor { overlayVM.goToWaypointVisualState?.coordinate.latitude == 47.50 }
+    try await waitFor { overlayVM.activeTargetVisualState?.visualState.coordinate.latitude == 47.50 }
     
-    let previewGoTo = try XCTUnwrap(overlayVM.goToWaypointVisualState)
+    let previewGoTo = try XCTUnwrap(overlayVM.activeTargetVisualState?.visualState)
     XCTAssertEqual(previewGoTo.coordinate.latitude, 47.50, accuracy: 0.0001)
     XCTAssertEqual(previewGoTo.coordinate.longitude, -2.80, accuracy: 0.0001)
     XCTAssertEqual(appVM.activeWaypointDetailViewModel?.editingWaypointID, waypoint.id)
     
     vm.revert()
-    try await waitFor { overlayVM.goToWaypointVisualState?.coordinate.latitude == 46.16 }
+    try await waitFor { overlayVM.activeTargetVisualState?.visualState.coordinate.latitude == 46.16 }
     
-    let revertedGoTo = try XCTUnwrap(overlayVM.goToWaypointVisualState)
+    let revertedGoTo = try XCTUnwrap(overlayVM.activeTargetVisualState?.visualState)
     XCTAssertEqual(revertedGoTo.coordinate.latitude, 46.16, accuracy: 0.0001)
     XCTAssertEqual(revertedGoTo.coordinate.longitude, -1.15, accuracy: 0.0001)
     XCTAssertEqual(appVM.activeWaypointDetailViewModel?.editingWaypointID, waypoint.id)
 
     appVM.activeWaypointDetailViewModel = nil
-    try await waitFor { overlayVM.goToWaypointVisualState?.coordinate.latitude == 46.16 }
-    let restoredGoTo = try XCTUnwrap(overlayVM.goToWaypointVisualState)
+    try await waitFor { overlayVM.activeTargetVisualState?.visualState.coordinate.latitude == 46.16 }
+    let restoredGoTo = try XCTUnwrap(overlayVM.activeTargetVisualState?.visualState)
     XCTAssertEqual(restoredGoTo.coordinate.latitude, 46.16, accuracy: 0.0001)
     XCTAssertNil(appVM.activeWaypointDetailViewModel)
   }
