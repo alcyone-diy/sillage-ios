@@ -1,17 +1,8 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "ANCHOR WATCH" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "VEILLE MOUILLAGE"
-          }
-        }
-      }
-    },
     "Anchor dragging" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -22,6 +13,7 @@
       }
     },
     "Anchor watch" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -31,27 +23,19 @@
         }
       }
     },
-    "DRAGGING" : {
+    "ANCHOR WATCH" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "CHASSE"
-          }
-        }
-      }
-    },
-    "DRAGGING — Siren muted" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CHASSE — Sirène coupée"
+            "value" : "VEILLE MOUILLAGE"
           }
         }
       }
     },
     "Debug simulation" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -62,6 +46,7 @@
       }
     },
     "Display paused" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -72,6 +57,7 @@
       }
     },
     "Display paused — open Sillage (watch active)" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -81,7 +67,30 @@
         }
       }
     },
+    "DRAGGING" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CHASSE"
+          }
+        }
+      }
+    },
+    "DRAGGING — Siren muted" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CHASSE — Sirène coupée"
+          }
+        }
+      }
+    },
     "GPS degraded" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -92,6 +101,7 @@
       }
     },
     "GPS signal lost" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -102,6 +112,7 @@
       }
     },
     "GPS waiting" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -112,6 +123,7 @@
       }
     },
     "Near limit" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -122,6 +134,7 @@
       }
     },
     "Outside safety radius" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -132,6 +145,7 @@
       }
     },
     "Poor GPS accuracy" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -152,6 +166,7 @@
       }
     },
     "Silence Siren" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -172,6 +187,7 @@
       }
     },
     "Siren muted" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
