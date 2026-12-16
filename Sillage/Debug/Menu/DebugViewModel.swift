@@ -61,34 +61,31 @@ final class DebugViewModel {
   
   func scheduleDebugAnchorNotification(
     permissionService: PermissionServiceProtocol,
-    notificationService: NotificationService,
     anchorService: AnchorService
   ) async throws {
     let granted = await permissionService.requestCriticalNotificationAuthorization()
     guard granted else {
       throw NotificationError.permissionDenied
     }
-    
+    // Best-effort AlarmKit permission request (iOS 26+) so locking the phone during the 5 s
+    // countdown exercises the real production AlarmKit full-screen path.
+    _ = await permissionService.requestAlarmAuthorization()
+
     anchorService.alarmAudioService.prepareAudioSession()
-    
-    try await notificationService.sendCriticalNotification(
-      title: "⚓️ DRAGGING ANCHOR! (Debug)",
-      body: "Vessel is out of the safe zone (42m / 30m max).",
-      identifier: NotificationIntent.anchorDragging.rawValue,
-      delay: 5.0
-    )
-    
+
     Task { @MainActor [weak anchorService] in
       let bgToken = BackgroundTaskRunner.acquireToken(name: "DebugAnchorAlarm")
       defer {
         bgToken.invalidate()
       }
-      
+
       do {
-        try await Task.sleep(nanoseconds: 5_000_000_000)
+        try await Task.sleep(for: .seconds(5))
         guard let anchorService = anchorService else { return }
+        // Route strictly through `simulateDebugDragging()` -> `AnchorAlertOrchestrator` so
+        // foreground uses in-app siren + notification while locked iOS 26+ uses AlarmKit without
+        // firing a duplicate notification or a competing AVAudioEngine siren.
         anchorService.simulateDebugDragging()
-        anchorService.alarmAudioService.startSiren()
       } catch {
         Logger.anchor.info("Debug anchor alarm task cancelled: \(error.localizedDescription, privacy: .public)")
       }

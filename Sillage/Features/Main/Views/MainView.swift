@@ -575,20 +575,7 @@ struct ContentView: View {
     }
     .onChange(of: appViewModel.pendingNotificationIntent, initial: true) { _, intent in
       guard let intent else { return }
-      switch intent {
-      case .barometerDrop:
-        if panelManagerViewModel.commandPath.last != .baroAlarm {
-          panelManagerViewModel.commandPath.append(.baroAlarm)
-        }
-        panelManagerViewModel.openPanel(.command)
-      case .anchorWatch, .anchorDragging, .anchorGPSDegraded:
-        if panelManagerViewModel.commandPath.last != .anchorAlarm {
-          panelManagerViewModel.commandPath.append(.anchorAlarm)
-        }
-        panelManagerViewModel.openPanel(.command)
-      case .anchorActionSilence, .appTerminated:
-        break
-      }
+      panelManagerViewModel.dispatchNotificationIntent(intent)
       appViewModel.pendingNotificationIntent = nil
     }
     .task {

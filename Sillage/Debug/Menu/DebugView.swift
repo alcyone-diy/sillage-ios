@@ -376,7 +376,6 @@ struct DebugView: View {
               do {
                 try await viewModel.scheduleDebugAnchorNotification(
                   permissionService: permissionService,
-                  notificationService: container.notificationService,
                   anchorService: container.anchorService
                 )
 

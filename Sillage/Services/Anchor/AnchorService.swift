@@ -725,9 +725,10 @@ final class AnchorService {
 
   private func scheduleDegradedAlertTask() {
     let delay = degradedAlertDelay
+    let clock = self.clock
     cancelDegradedAlertTask()
-    degradedAlertTask = Task { [weak self] in
-      try? await Task.sleep(for: delay)
+    degradedAlertTask = Task { @MainActor [weak self] in
+      try? await clock.sleep(for: delay)
       guard let self = self,
             !Task.isCancelled,
             self.isSensorDegraded,

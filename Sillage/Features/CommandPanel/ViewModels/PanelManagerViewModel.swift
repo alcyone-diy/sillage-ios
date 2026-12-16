@@ -107,6 +107,18 @@ public final class PanelManagerViewModel {
     openCommandDestination(.routeDetail(routeID))
   }
 
+  /// Dispatches an incoming notification or deep-link intent to its matching command destination.
+  func dispatchNotificationIntent(_ intent: NotificationIntent) {
+    switch intent {
+    case .barometerDrop:
+      openCommandDestination(.baroAlarm)
+    case .anchorWatch, .anchorDragging, .anchorGPSDegraded:
+      openCommandDestination(.anchorAlarm)
+    case .anchorActionSilence, .appTerminated:
+      break
+    }
+  }
+
   /// Closes any active panel and resets the UI path state after the dismiss animation completes.
   public func closePanel() {
     isSuspended = false

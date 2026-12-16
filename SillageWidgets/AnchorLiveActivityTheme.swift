@@ -12,39 +12,6 @@ import SillageLiveActivityShared
 import SwiftUI
 import WidgetKit
 
-/// Visual urgency tier driving Live Activity night-OLED tokens across iPhone, StandBy, and Watch.
-enum AnchorLiveActivitySeverity: Equatable, Sendable {
-  /// Anchor dropped with healthy GPS while the drag alarm is still off (neutral slate).
-  case standby
-  /// Alarm armed and vessel well inside the safety circle (sea cyan).
-  case nominal
-  case caution
-  case critical
-
-  static func resolve(
-    for state: AnchorLiveActivityAttributes.ContentState,
-    isStale: Bool
-  ) -> AnchorLiveActivitySeverity {
-    // Dragging stays critical even when the siren is muted or the display is stale so
-    // an active drag alarm can never be visually downgraded.
-    if state.watchStatus.isDragging {
-      return .critical
-    }
-    // Pending initial GPS lock always highlights in caution amber so the skipper immediately
-    // sees why the anchor coordinate has not locked yet.
-    if state.watchStatus == .droppedPendingPosition {
-      return .caution
-    }
-    if isStale || state.signalHealth != .nominal || state.isApproachingLimit {
-      return .caution
-    }
-    if state.watchStatus == .dropped {
-      return .standby
-    }
-    return .nominal
-  }
-}
-
 /// Dedicated marine night-OLED palette for `SillageWidgets`.
 ///
 /// Intentionally separate from `MarineTheme.dayColors.anchorArmed` (`#2C3E50`), which
