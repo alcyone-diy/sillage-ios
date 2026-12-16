@@ -42,6 +42,14 @@ final class AnchorLiveActivityCommandHandler: AnchorLiveActivityCommandHandling 
       Logger.anchor.error("⚓️ SilenceAnchorAlarmIntent ignored: AppEnvironment is no longer available.")
       return
     }
+    // Signal before awaiting bootstrap so `.ready` consumes the silence deterministically
+    // without scheduling a phantom resumed AlarmKit alarm or siren blip during cold launch.
+    switch environment.state {
+    case .uninitialized, .bootstrapping:
+      environment.markPendingAnchorSilenceCommand()
+    case .ready, .error:
+      break
+    }
     guard let container = await environment.waitUntilReady() else {
       Logger.anchor.error("⚓️ SilenceAnchorAlarmIntent could not silence alarm: AppEnvironment did not reach ready state.")
       return
@@ -52,8 +60,10 @@ final class AnchorLiveActivityCommandHandler: AnchorLiveActivityCommandHandling 
       await container.anchorLiveActivityController.synchronizeCurrentState()
       return
     }
-    Logger.anchor.info("⚓️ SilenceAnchorAlarmIntent silencing anchor alarm.")
-    container.anchorService.silenceAlarm()
+    if !container.anchorService.isMuted {
+      Logger.anchor.info("⚓️ SilenceAnchorAlarmIntent silencing anchor alarm.")
+      container.anchorService.silenceAlarm()
+    }
     // Await the ActivityKit update before returning from `perform()` so iOS does not suspend the
     // background process while the Silence button is still shown on the Lock Screen.
     await container.anchorLiveActivityController.synchronizeCurrentState()

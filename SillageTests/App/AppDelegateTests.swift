@@ -298,8 +298,12 @@ final class AppDelegateTests: XCTestCase {
       return
     }
 
-    XCTAssertEqual(mockAudio.startSirenCallCount, 1, "Cold launch in persisted .dragging must resume the siren")
-    XCTAssertEqual(mockAudio.stopSirenCallCount, 1, "SilenceAnchorAlarmIntent must stop the resumed siren once ready")
+    XCTAssertEqual(
+      mockAudio.startSirenCallCount,
+      0,
+      "Cold launch triggered by SilenceAnchorAlarmIntent must consume the pending silence at .ready instead of starting a phantom resumed alarm"
+    )
+    XCTAssertEqual(mockAudio.stopSirenCallCount, 1, "Consuming the pending cold-launch silence must defensively stop any residual alerts")
     XCTAssertFalse(mockAudio.isPlaying)
     XCTAssertTrue(container.anchorService.isMuted)
     XCTAssertEqual(container.anchorService.status, .dragging, "Silencing the siren must never clear the active dragging status")
@@ -320,6 +324,107 @@ final class AppDelegateTests: XCTestCase {
       "Buffered pre-silence snapshots must not emit duplicate or regressed updates after perform() returns"
     )
     XCTAssertEqual(mockLiveActivityClient.updates.last?.contentState.isMuted, true)
+  }
+
+  func testSilenceAnchorAlarmIntent_onColdLaunch_whenIntentTaskCancelled_stillConsumesPendingSilence() async throws {
+    let draggingWatch = AnchorWatch(
+      coordinate: CLLocationCoordinate2D(latitude: 46.1378, longitude: -1.1792),
+      radius: Measurement(value: 35, unit: .meters)
+    )
+    let persistedDraggingSession = AnchorSessionData(
+      activeWatch: draggingWatch,
+      status: .dragging,
+      triggerReason: .distanceExceeded(
+        distance: Measurement(value: 45, unit: .meters),
+        radius: Measurement(value: 35, unit: .meters)
+      )
+    )
+    let mockAudio = MockAlarmAudioService()
+    var overrides = try makeFixtureOverrides()
+    overrides.useAnchorStateStore(MockAppEnvironmentAnchorStateStore(initialSession: persistedDraggingSession))
+    overrides.alarmAudioService = mockAudio
+
+    let coldEnv = AppEnvironment(overrides: overrides)
+    let delegate = AppDelegate(environment: coldEnv)
+    delegate.registerLiveActivityCommandHandler()
+
+    // Intent arrives before bootstrap, then its Task is cancelled before `.ready`.
+    let intentTask = Task {
+      _ = try await SilenceAnchorAlarmIntent().perform()
+    }
+    try await waitFor(timeout: .seconds(2)) { coldEnv.readyWaiterCount == 1 }
+    intentTask.cancel()
+    _ = try? await intentTask.value
+
+    await delegate.bootstrapEnvironmentAndDrainNotifications()
+
+    guard case .ready(let container) = coldEnv.state else {
+      XCTFail("Expected environment to reach .ready")
+      return
+    }
+
+    // Safety invariant: pending silence is still consumed deterministically at `.ready`,
+    // never leaving `status == .dragging && !isMuted` silently un-alerted.
+    XCTAssertEqual(mockAudio.startSirenCallCount, 0)
+    XCTAssertEqual(mockAudio.stopSirenCallCount, 1)
+    XCTAssertTrue(container.anchorService.isMuted)
+    XCTAssertEqual(container.anchorService.status, .dragging)
+  }
+
+  func testColdLaunchInPersistedDragging_withoutPendingSilence_resumesAlertAndStartsOrchestrator() async throws {
+    @MainActor
+    final class SpyOrchestrator: AnchorAlertOrchestrating {
+      var startCallCount = 0
+      var triggerPayloads: [AnchorDraggingAlertPayload] = []
+      var stopCallCount = 0
+      var externalStopCallback: (@MainActor @Sendable () -> Void)?
+
+      func start(onSystemAlarmStoppedByUser: @escaping @MainActor @Sendable () -> Void) {
+        startCallCount += 1
+        externalStopCallback = onSystemAlarmStoppedByUser
+      }
+      func prepareForWatch() {}
+      func triggerDraggingAlert(_ payload: AnchorDraggingAlertPayload) {
+        triggerPayloads.append(payload)
+      }
+      func stopAllAlerts(clearNotifications: Bool) {
+        stopCallCount += 1
+      }
+    }
+
+    let draggingWatch = AnchorWatch(
+      coordinate: CLLocationCoordinate2D(latitude: 46.1378, longitude: -1.1792),
+      radius: Measurement(value: 35, unit: .meters)
+    )
+    let persistedDraggingSession = AnchorSessionData(
+      activeWatch: draggingWatch,
+      status: .dragging,
+      triggerReason: .gpsSignalLost
+    )
+    let spyOrchestrator = SpyOrchestrator()
+    var overrides = try makeFixtureOverrides()
+    overrides.useAnchorStateStore(MockAppEnvironmentAnchorStateStore(initialSession: persistedDraggingSession))
+    overrides.anchorAlertOrchestrator = spyOrchestrator
+
+    let coldEnv = AppEnvironment(overrides: overrides)
+    let delegate = AppDelegate(environment: coldEnv)
+    await delegate.bootstrapEnvironmentAndDrainNotifications()
+
+    guard case .ready(let container) = coldEnv.state else {
+      XCTFail("Expected environment to reach .ready")
+      return
+    }
+
+    XCTAssertEqual(spyOrchestrator.startCallCount, 1, "Protocol-level orchestrator.start must run without concrete downcast")
+    XCTAssertEqual(spyOrchestrator.triggerPayloads.count, 1)
+    XCTAssertEqual(spyOrchestrator.triggerPayloads.first?.isResumed, true)
+    XCTAssertEqual(spyOrchestrator.triggerPayloads.first?.reason, .gpsSignalLost)
+    XCTAssertFalse(container.anchorService.isMuted)
+
+    // External stop callback wired via protocol silences AnchorService cleanly.
+    spyOrchestrator.externalStopCallback?()
+    XCTAssertTrue(container.anchorService.isMuted)
+    XCTAssertEqual(spyOrchestrator.stopCallCount, 1)
   }
 
   func testSilenceAnchorAlarmIntent_whenArmed_doesNotPreMuteAndRefreshesLiveActivity() async throws {

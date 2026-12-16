@@ -22,6 +22,11 @@ final class AnchorService {
   private let backgroundMonitoringService: BackgroundMonitoringService
   private let stateStore: AnchorStateStoreProtocol
   public let alarmAudioService: any AlarmAudioServiceProtocol
+  private let alertOrchestrator: any AnchorAlertOrchestrating
+  private let deferDraggingAlertResume: Bool
+  /// Tracks whether `resumeWatch()` actually deferred a persisted `.dragging` alert during bootstrap,
+  /// preventing `resumeDraggingAlertIfNeeded()` from double-triggering if a fresh drag occurred mid-bootstrap.
+  private var hasPendingDeferredDraggingAlert = false
   
   private enum DegradedPhase {
     case none
@@ -218,6 +223,8 @@ final class AnchorService {
     backgroundMonitoringService: BackgroundMonitoringService,
     alarmAudioService: any AlarmAudioServiceProtocol,
     stateStore: AnchorStateStoreProtocol,
+    alertOrchestrator: (any AnchorAlertOrchestrating)? = nil,
+    deferDraggingAlertResume: Bool = false,
     degradedAlertDelay: Duration = .seconds(2),
     signalSilenceTimeout: Duration = AnchorService.defaultSignalSilenceTimeout,
     signalUncertainAfter: Duration = AnchorService.defaultSignalUncertainAfter,
@@ -232,6 +239,11 @@ final class AnchorService {
     self.backgroundMonitoringService = backgroundMonitoringService
     self.alarmAudioService = alarmAudioService
     self.stateStore = stateStore
+    self.alertOrchestrator = alertOrchestrator ?? FallbackInAppAnchorAlertOrchestrator(
+      alarmAudioService: alarmAudioService,
+      notificationService: notificationService
+    )
+    self.deferDraggingAlertResume = deferDraggingAlertResume
     self.degradedAlertDelay = degradedAlertDelay
     self.signalSilenceTimeout = signalSilenceTimeout
     self.signalUncertainAfter = signalUncertainAfter
@@ -319,6 +331,7 @@ final class AnchorService {
     
     self.triggerReason = nil
     self.isMuted = false
+    self.hasPendingDeferredDraggingAlert = false
     resetDegradedState()
     persistState()
     
@@ -381,18 +394,23 @@ final class AnchorService {
     self.status = .armed
     self.triggerReason = nil
     self.isMuted = false
+    self.hasPendingDeferredDraggingAlert = false
     resetDegradedState()
     persistState()
     
     Task { [weak self] in
-      _ = await self?.permissionService.requestCriticalNotificationAuthorization()
+      let notificationGranted = await self?.permissionService.requestCriticalNotificationAuthorization() ?? false
+      // Avoid firing the AlarmKit prompt while iOS is opening System Settings for denied notifications.
+      guard notificationGranted else { return }
+      // Best-effort AlarmKit permission request (iOS 26+): never blocks arming if denied or unsupported.
+      _ = await self?.permissionService.requestAlarmAuthorization()
     }
     
     ensureListeningToGPS()
     startMonitoringSession()
     lastWatchdogFixTimestamp = nil
     restartSignalWatchdog()
-    alarmAudioService.prepareAudioSession()
+    alertOrchestrator.prepareForWatch()
     notifyStateChange()
   }
   
@@ -403,12 +421,12 @@ final class AnchorService {
     self.status = .dropped
     self.triggerReason = nil
     self.isMuted = false
+    self.hasPendingDeferredDraggingAlert = false
     resetDegradedState()
     stopSignalWatchdog()
     persistState()
     
-    alarmAudioService.stopSiren()
-    notificationService.clearAllNotifications()
+    alertOrchestrator.stopAllAlerts()
     // Release `.unfiltered` immediately on disarm while preserving the 1 m `.dropped` monitoring
     // session so distance, swing history, and the Live Activity remain live until `clear()`.
     if activeWatch != nil {
@@ -431,14 +449,14 @@ final class AnchorService {
     self.status = .inactive
     self.triggerReason = nil
     self.isMuted = false
+    self.hasPendingDeferredDraggingAlert = false
     resetDegradedState()
     stopSignalWatchdog()
     persistState()
     self.currentDistance = nil
     self.pendingFixBaseline = nil
 
-    alarmAudioService.stopSiren()
-    notificationService.clearAllNotifications()
+    alertOrchestrator.stopAllAlerts()
     monitoringToken?.invalidate()
     monitoringToken = nil
 
@@ -458,16 +476,16 @@ final class AnchorService {
     // CRITICAL MARINE SAFETY: Never arm a hidden pre-mute outside `.dragging`.
     // A late Lock Screen or notification silence tap after auto-resolution or re-arming would
     // otherwise silence the next real drag alarm with no visible muted indicator.
-    // Still stop any residual siren defensively without setting `isMuted`.
+    // Still stop any residual siren or system alarm defensively without setting `isMuted`.
     guard status == .dragging else {
-      Logger.anchor.info("⚓️ Ignoring silenceAlarm() while status is \(String(describing: self.status), privacy: .public); ensuring siren is stopped without muting.")
-      alarmAudioService.stopSiren()
+      Logger.anchor.info("⚓️ Ignoring silenceAlarm() while status is \(String(describing: self.status), privacy: .public); ensuring alerts are stopped without muting.")
+      alertOrchestrator.stopAllAlerts(clearNotifications: false)
       return
     }
     Logger.anchor.info("⚓️ Silencing anchor alarm notifications.")
     isMuted = true
-    alarmAudioService.stopSiren()
-    notificationService.clearAllNotifications()
+    hasPendingDeferredDraggingAlert = false
+    alertOrchestrator.stopAllAlerts()
     notifyStateChange()
   }
 
@@ -477,19 +495,33 @@ final class AnchorService {
     notifyStateChange()
   }
   
+  /// Triggers a deferred persisted `.dragging` alert once `AppEnvironment` finishes bootstrapping
+  /// and confirms no cold-launch `SilenceAnchorAlarmIntent` is pending.
+  func resumeDraggingAlertIfNeeded() {
+    guard hasPendingDeferredDraggingAlert else { return }
+    hasPendingDeferredDraggingAlert = false
+    guard status == .dragging, !isMuted else { return }
+    alertOrchestrator.triggerDraggingAlert(makeAlertPayload(for: triggerReason, isResumed: true))
+  }
+
   private func resumeWatch() {
     Logger.anchor.info("⚓️ Resuming anchor watch from persisted state.")
     startMonitoringSession()
     switch status {
     case .armed:
-      alarmAudioService.prepareAudioSession()
+      alertOrchestrator.prepareForWatch()
       // A relaunch gets a fresh silence window to obtain its first fix.
       restartSignalWatchdog()
     case .dragging:
       // `AnchorEvaluator` only emits `.triggerAlarm` on transitions out of `.armed`;
-      // relaunching directly into persisted `.dragging` must explicitly restart the siren.
+      // relaunching directly into persisted `.dragging` must explicitly restart the active alert channel
+      // unless bootstrap defers activation to `resumeDraggingAlertIfNeeded()`.
       if !isMuted {
-        alarmAudioService.startSiren()
+        if deferDraggingAlertResume {
+          hasPendingDeferredDraggingAlert = true
+        } else {
+          alertOrchestrator.triggerDraggingAlert(makeAlertPayload(for: triggerReason, isResumed: true))
+        }
       }
     case .inactive, .droppedPendingPosition, .dropped:
       break
@@ -831,8 +863,8 @@ final class AnchorService {
           status = .armed
           triggerReason = nil
           isMuted = false
-          alarmAudioService.stopSiren()
-          notificationService.clearAllNotifications()
+          hasPendingDeferredDraggingAlert = false
+          alertOrchestrator.stopAllAlerts()
           persistState()
           restartSignalWatchdog()
         }
@@ -921,6 +953,27 @@ final class AnchorService {
     }
   }
 
+  private func makeAlertPayload(
+    for reason: AnchorTriggerReason?,
+    isResumed: Bool
+  ) -> AnchorDraggingAlertPayload {
+    let content: (title: String, body: String)
+    if let reason {
+      content = notificationContent(for: reason)
+    } else {
+      content = (
+        title: String(localized: "⚓️ DRAGGING ANCHOR!"),
+        body: String(localized: "Anchor alarm active.")
+      )
+    }
+    return AnchorDraggingAlertPayload(
+      reason: reason,
+      notificationTitle: content.title,
+      notificationBody: content.body,
+      isResumed: isResumed
+    )
+  }
+
   private func triggerAlarm(reason: AnchorTriggerReason) {
     Logger.anchor.fault("🚨 ANCHOR ALARM TRIGGERED! Reason: \(String(describing: reason), privacy: .public)")
     
@@ -932,23 +985,11 @@ final class AnchorService {
     }
     self.triggerReason = reason
     self.status = .dragging
+    self.hasPendingDeferredDraggingAlert = false
     persistState()
     
     if !isMuted {
-      alarmAudioService.startSiren()
-      let content = notificationContent(for: reason)
-      Task { @MainActor [weak self] in
-        guard let self = self else { return }
-        do {
-          try await self.notificationService.sendCriticalNotification(
-            title: content.title,
-            body: content.body,
-            identifier: NotificationIntent.anchorDragging.rawValue
-          )
-        } catch {
-          Logger.anchor.error("Failed to schedule anchor dragging critical notification: \(error.localizedDescription, privacy: .public)")
-        }
-      }
+      alertOrchestrator.triggerDraggingAlert(makeAlertPayload(for: reason, isResumed: false))
     }
     
     notifyStateChange()
@@ -982,5 +1023,66 @@ private extension Duration {
   /// Seconds as a `TimeInterval`, to compare monotonic elapsed time with `Date` differences.
   var totalSeconds: TimeInterval {
     TimeInterval(components.seconds) + TimeInterval(components.attoseconds) / 1e18
+  }
+}
+
+/// Pure-Swift fallback orchestrator used when `AnchorService` is instantiated directly without
+/// an explicit infrastructure orchestrator (e.g. legacy unit tests). Keeps `Services/Anchor/`
+/// 100% agnostic of `AlarmKit` and `UIKit`.
+@MainActor
+private final class FallbackInAppAnchorAlertOrchestrator: AnchorAlertOrchestrating {
+  private let alarmAudioService: any AlarmAudioServiceProtocol
+  private let notificationService: any NotificationService
+  private var alertGeneration: UInt64 = 0
+  nonisolated(unsafe) private var notificationTask: Task<Void, Never>?
+
+  init(
+    alarmAudioService: any AlarmAudioServiceProtocol,
+    notificationService: any NotificationService
+  ) {
+    self.alarmAudioService = alarmAudioService
+    self.notificationService = notificationService
+  }
+
+  deinit {
+    notificationTask?.cancel()
+  }
+
+  func prepareForWatch() {
+    alarmAudioService.prepareAudioSession()
+  }
+
+  func triggerDraggingAlert(_ payload: AnchorDraggingAlertPayload) {
+    alertGeneration &+= 1
+    let generation = alertGeneration
+    notificationTask?.cancel()
+    notificationTask = nil
+
+    alarmAudioService.startSiren()
+    guard !payload.isResumed else { return }
+
+    let notificationService = self.notificationService
+    notificationTask = Task { @MainActor [weak self] in
+      guard self?.alertGeneration == generation, !Task.isCancelled else { return }
+      do {
+        try await notificationService.sendCriticalNotification(
+          title: payload.notificationTitle,
+          body: payload.notificationBody,
+          identifier: NotificationIntent.anchorDragging.rawValue
+        )
+      } catch {
+        Logger.anchor.error("Failed to schedule anchor dragging critical notification: \(error.localizedDescription, privacy: .public)")
+      }
+    }
+  }
+
+  func stopAllAlerts(clearNotifications: Bool) {
+    alertGeneration &+= 1
+    notificationTask?.cancel()
+    notificationTask = nil
+    alarmAudioService.stopSiren()
+    if clearNotifications {
+      notificationService.clearAllNotifications()
+    }
   }
 }

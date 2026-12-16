@@ -58,6 +58,8 @@ final class AppEnvironment {
   private var geoGarageOfflineCoordinator: GeoGarageOfflineCoordinator?
   @ObservationIgnored
   private var readyWaiters: [UUID: CheckedContinuation<AppContainer?, Never>] = [:]
+  @ObservationIgnored
+  private var hasPendingAnchorSilenceCommand: Bool = false
 
   // MARK: - Private Bootstrap Assembly Types
 
@@ -156,6 +158,13 @@ final class AppEnvironment {
   /// Number of callers currently suspended in `waitUntilReady()`; exposed for deterministic tests.
   var readyWaiterCount: Int {
     readyWaiters.count
+  }
+
+  /// Marks that a cold-launch `SilenceAnchorAlarmIntent` arrived before bootstrap completed.
+  /// Consumed deterministically when reaching `.ready` so persisted `.dragging` never schedules
+  /// a phantom resumed AlarmKit alarm or siren blip ahead of the user's Stop action.
+  func markPendingAnchorSilenceCommand() {
+    hasPendingAnchorSilenceCommand = true
   }
 
   /// Awaits until `AppEnvironment` finishes bootstrapping and reaches `.ready`, returning its
@@ -278,6 +287,7 @@ final class AppEnvironment {
     } catch {
       Logger.system.error("❌ AppEnvironment bootstrap failed: \(error.localizedDescription, privacy: .public)")
       didFailWhileProtectedDataUnavailable = !self.isProtectedDataAvailable()
+      hasPendingAnchorSilenceCommand = false
       state = .error(error)
       resumeReadyWaiters(with: nil)
       if let pendingHandler = self.pendingBackgroundSessionCompletion {
@@ -350,12 +360,14 @@ final class AppEnvironment {
     self.needsProtectedDataHydration = migrationStatus == .deferredForProtectedData
       || geoGarage.requiresProtectedDataHydration
 
-    let anchorService = await makeAnchorService(
+    let anchorBundle = await makeAnchorService(
       overrides: overrides,
       navServices: navServices,
       preferencesService: preferencesService,
       debugContext: debugContext
     )
+    let anchorService = anchorBundle.anchorService
+    let anchorAlertOrchestrator = anchorBundle.anchorAlertOrchestrator
     let anchorLiveActivityController = makeAnchorLiveActivityController(
       anchorService: anchorService,
       overrides: overrides,
@@ -499,6 +511,7 @@ final class AppEnvironment {
       geoGarageDownloadService: geoGarage.downloadService,
       geoGarageOfflineTileProvider: geoGarage.offlineTileProvider,
       anchorService: anchorService,
+      anchorAlertOrchestrator: anchorAlertOrchestrator,
       anchorLiveActivityController: anchorLiveActivityController,
       kinematicsService: navServices.kinematicsService,
       appViewModel: appViewModel,
@@ -529,11 +542,37 @@ final class AppEnvironment {
     Logger.system.info("✅ AppEnvironment bootstrap complete. Transitioning to ready.")
     state = .ready(container)
     self.bootstrapOverrides = nil
-    // Start after `state = .ready(container)` with zero suspension points in between so
-    // `SillageApp`'s `scenePhase == .active` foreground hook can never miss initial reconciliation.
+    // Start external stop observation BEFORE resuming or silencing persisted alerts.
+    container.anchorAlertOrchestrator.start { [weak anchorService = container.anchorService] in
+      guard let anchorService,
+            anchorService.status == .dragging,
+            !anchorService.isMuted else {
+        return
+      }
+      anchorService.silenceAlarm()
+    }
+
+    // Consume any cold-launch `SilenceAnchorAlarmIntent` deterministically at `.ready` instead of
+    // merely skipping alert resumption: even if the intent's Task was cancelled before waking,
+    // the user's Stop is honored (`isMuted = true`, residual system alarms stopped) and we never
+    // leave `status == .dragging && !isMuted` silently un-alerted.
+    let hadPendingSilence = self.hasPendingAnchorSilenceCommand
+    self.hasPendingAnchorSilenceCommand = false
+    if hadPendingSilence {
+      if container.anchorService.status == .dragging {
+        Logger.anchor.info("⚓️ Consuming pending cold-launch SilenceAnchorAlarmIntent before resuming alerts.")
+        container.anchorService.silenceAlarm()
+      } else {
+        container.anchorAlertOrchestrator.stopAllAlerts(clearNotifications: false)
+      }
+    } else {
+      container.anchorService.resumeDraggingAlertIfNeeded()
+    }
+
+    // Start after silence consumption with zero suspension points in between so
+    // `SillageApp`'s `scenePhase == .active` foreground hook can never miss initial reconciliation
+    // and Live Activity reconciliation immediately reflects `isMuted == true` on cold-launch Stop.
     container.anchorLiveActivityController.start()
-    // Resume `waitUntilReady()` callers after `anchorLiveActivityController.start()` so a cold-launch
-    // `SilenceAnchorAlarmIntent` immediately reflects `isMuted = true` back to the Live Activity.
     resumeReadyWaiters(with: container)
 
     if !self.needsProtectedDataHydration {
@@ -584,9 +623,24 @@ final class AppEnvironment {
 
     let barometricHistoryStore = BarometricHistoryStore(databaseManager: baroDatabaseManager)
     let notificationService = LocalNotificationService()
+    let alarmAuthorizationProvider: any AlarmAuthorizationProviding
+    if let overrideProvider = overrides.alarmAuthorizationProvider {
+      alarmAuthorizationProvider = overrideProvider
+    } else {
+      #if DEBUG
+      if debugContext.scenario?.shotRequest != nil {
+        alarmAuthorizationProvider = NoOpAlarmAuthorizationProvider()
+      } else {
+        alarmAuthorizationProvider = SystemAlarmAuthorizationProvider()
+      }
+      #else
+      alarmAuthorizationProvider = SystemAlarmAuthorizationProvider()
+      #endif
+    }
     let permissionService = PermissionService(
       positioningService: positioningService,
-      notificationService: notificationService
+      notificationService: notificationService,
+      alarmAuthorizationProvider: alarmAuthorizationProvider
     )
 
     #if DEBUG
@@ -744,11 +798,36 @@ final class AppEnvironment {
     navServices: NavigationAndSensorServices,
     preferencesService: PreferencesService,
     debugContext: DebugBootstrapContext
-  ) async -> AnchorService {
+  ) async -> (anchorService: AnchorService, anchorAlertOrchestrator: any AnchorAlertOrchestrating) {
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(
       positioningService: navServices.positioningService
     )
     let alarmAudioService = overrides.alarmAudioService ?? AlarmAudioService()
+    let anchorAlertOrchestrator: any AnchorAlertOrchestrating
+    if let overrideOrchestrator = overrides.anchorAlertOrchestrator {
+      anchorAlertOrchestrator = overrideOrchestrator
+    } else {
+      let systemAlarmClient: any AnchorSystemAlarmClientProtocol
+      if let overrideClient = overrides.anchorSystemAlarmClient {
+        systemAlarmClient = overrideClient
+      } else {
+        #if DEBUG
+        if debugContext.scenario?.shotRequest != nil {
+          systemAlarmClient = NoOpAnchorSystemAlarmClient()
+        } else {
+          systemAlarmClient = AlarmKitAnchorSystemAlarmClient()
+        }
+        #else
+        systemAlarmClient = AlarmKitAnchorSystemAlarmClient()
+        #endif
+      }
+      anchorAlertOrchestrator = AnchorAlertOrchestrator(
+        alarmAudioService: alarmAudioService,
+        notificationService: navServices.notificationService,
+        systemAlarmClient: systemAlarmClient
+      )
+    }
+
     let anchorStateStore: any AnchorStateStoreProtocol
     if let loaderOverride = overrides.anchorStateStoreLoader {
       anchorStateStore = await loaderOverride()
@@ -764,15 +843,18 @@ final class AppEnvironment {
       #endif
     }
 
-    return AnchorService(
+    let anchorService = AnchorService(
       positioningService: navServices.positioningService,
       preferencesService: preferencesService,
       notificationService: navServices.notificationService,
       permissionService: navServices.permissionService,
       backgroundMonitoringService: backgroundMonitoringService,
       alarmAudioService: alarmAudioService,
-      stateStore: anchorStateStore
+      stateStore: anchorStateStore,
+      alertOrchestrator: anchorAlertOrchestrator,
+      deferDraggingAlertResume: true
     )
+    return (anchorService: anchorService, anchorAlertOrchestrator: anchorAlertOrchestrator)
   }
 
   private func makeAnchorLiveActivityController(

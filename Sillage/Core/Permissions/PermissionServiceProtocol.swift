@@ -26,17 +26,27 @@ public enum NotificationAlertCapabilityStatus: Sendable, Equatable {
   case enabled
 }
 
+/// Authorization state for system full-screen alarms (`AlarmKit` on iOS 26+).
+public enum AlarmAuthorizationStatus: Sendable, Equatable {
+  case unsupported
+  case notDetermined
+  case authorized
+  case denied
+}
+
 @MainActor
 public protocol PermissionServiceProtocol: AnyObject {
   var locationStatus: PermissionStatus { get }
   var notificationStatus: PermissionStatus { get }
   var criticalAlertStatus: NotificationAlertCapabilityStatus { get }
   var timeSensitiveStatus: NotificationAlertCapabilityStatus { get }
+  var alarmStatus: AlarmAuthorizationStatus { get }
   var motionStatus: PermissionStatus { get }
 
   func requestLocationAuthorization() async
   func requestNotificationAuthorization() async -> Bool
   func requestCriticalNotificationAuthorization() async -> Bool
+  func requestAlarmAuthorization() async -> Bool
   func requestMotionAuthorization() async
   func openSystemSettings()
 }

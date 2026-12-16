@@ -87,10 +87,11 @@ public struct AnchorAlarmView: View {
   }
   
   // MARK: - 1. HEADER (Alerts)
-  private enum NotificationCapabilityWarning {
+  enum NotificationCapabilityWarning: Equatable {
     case notificationsDenied
     case timeSensitiveDisabled
     case criticalAlertsDisabled
+    case systemAlarmsDisabled
 
     var message: LocalizedStringKey {
       switch self {
@@ -100,6 +101,8 @@ public struct AnchorAlarmView: View {
         return "Time Sensitive alerts are disabled. Focus modes may silence anchor alarms."
       case .criticalAlertsDisabled:
         return "Critical alerts are disabled. Anchor alarms will not bypass silent mode."
+      case .systemAlarmsDisabled:
+        return "System alarms are disabled. Anchor alarms will not bypass silent mode."
       }
     }
 
@@ -109,20 +112,44 @@ public struct AnchorAlarmView: View {
   }
 
   private var notificationCapabilityWarning: NotificationCapabilityWarning? {
-    guard viewModel.state != .setup else { return nil }
-    if permissionService.notificationStatus == .denied {
+    Self.resolveNotificationCapabilityWarning(
+      state: viewModel.state,
+      notificationStatus: permissionService.notificationStatus,
+      criticalAlertStatus: permissionService.criticalAlertStatus,
+      timeSensitiveStatus: permissionService.timeSensitiveStatus,
+      alarmStatus: permissionService.alarmStatus
+    )
+  }
+
+  static func resolveNotificationCapabilityWarning(
+    state: AnchorPresentationState,
+    notificationStatus: PermissionStatus,
+    criticalAlertStatus: NotificationAlertCapabilityStatus,
+    timeSensitiveStatus: NotificationAlertCapabilityStatus,
+    alarmStatus: AlarmAuthorizationStatus
+  ) -> NotificationCapabilityWarning? {
+    guard state != .setup else { return nil }
+    if notificationStatus == .denied {
       return .notificationsDenied
     }
-    guard permissionService.notificationStatus == .authorized,
-          permissionService.criticalAlertStatus != .enabled else {
+    // AlarmKit (iOS 26+) bypasses Silent Mode and Focus modes with a full-screen system alarm,
+    // so suppress Critical Alert / Time Sensitive warnings when AlarmKit is authorized.
+    guard notificationStatus == .authorized,
+          criticalAlertStatus != .enabled,
+          alarmStatus != .authorized else {
       return nil
     }
     // Only warn for user-actionable Settings states; `.notSupported` (e.g. unapproved Critical Alerts entitlement)
     // cannot be fixed in Settings and would otherwise create permanent alarm fatigue for all users.
-    if permissionService.timeSensitiveStatus == .disabled {
+    // On iOS 26+, enabling System Alarms (`AlarmKit`) bypasses both Silent Mode and Focus modes in one step,
+    // so prioritize `.systemAlarmsDisabled` ahead of `.timeSensitiveDisabled`.
+    if alarmStatus == .denied {
+      return .systemAlarmsDisabled
+    }
+    if timeSensitiveStatus == .disabled {
       return .timeSensitiveDisabled
     }
-    if permissionService.criticalAlertStatus == .disabled {
+    if criticalAlertStatus == .disabled {
       return .criticalAlertsDisabled
     }
     return nil

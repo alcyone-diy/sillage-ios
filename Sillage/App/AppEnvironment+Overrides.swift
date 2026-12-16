@@ -27,6 +27,9 @@ extension AppEnvironment {
     var databaseManagerFactory: (@Sendable () throws -> DatabaseManager)? = nil
     var anchorStateStoreLoader: (@Sendable () async -> any AnchorStateStoreProtocol)? = nil
     var alarmAudioService: (any AlarmAudioServiceProtocol)? = nil
+    var alarmAuthorizationProvider: (any AlarmAuthorizationProviding)? = nil
+    var anchorSystemAlarmClient: (any AnchorSystemAlarmClientProtocol)? = nil
+    var anchorAlertOrchestrator: (any AnchorAlertOrchestrating)? = nil
     var anchorLiveActivityClient: (any AnchorLiveActivityClientProtocol)? = nil
     var positioningService: (any PositioningService)? = nil
     var chartDownloaderSessionConfiguration: URLSessionConfiguration? = nil

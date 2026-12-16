@@ -802,6 +802,16 @@
         }
       }
     },
+    "Anchor alarm active." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alarme de mouillage active."
+          }
+        }
+      }
+    },
     "Anchor Alerts" : {
       "localizations" : {
         "fr" : {
@@ -6269,6 +6279,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Système"
+          }
+        }
+      }
+    },
+    "System alarms are disabled. Anchor alarms will not bypass silent mode." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les alarmes système sont désactivées. Les alarmes de mouillage ne contourneront pas le mode silencieux."
           }
         }
       }

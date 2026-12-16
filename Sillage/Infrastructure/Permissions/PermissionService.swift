@@ -29,14 +29,17 @@ final class PermissionService: PermissionServiceProtocol {
     public private(set) var notificationStatus: PermissionStatus = .unknown
     public private(set) var criticalAlertStatus: NotificationAlertCapabilityStatus = .unknown
     public private(set) var timeSensitiveStatus: NotificationAlertCapabilityStatus = .unknown
+    public private(set) var alarmStatus: AlarmAuthorizationStatus = .unsupported
     public private(set) var motionStatus: PermissionStatus = .unknown
     
     private let positioningService: PositioningService
     private let notificationService: NotificationService
     private let authorizationProvider: any NotificationAuthorizationProviding
+    private let alarmAuthorizationProvider: any AlarmAuthorizationProviding
     
     private var isRequestingLocation = false
     private var isRequestingNotification = false
+    private var isRequestingAlarm = false
     private var hasAttemptedCriticalAlertRequest = false
     #if DEBUG
     private var isForcedAuthorizedForScreenshots = false
@@ -46,18 +49,23 @@ final class PermissionService: PermissionServiceProtocol {
     nonisolated(unsafe) private var locationObservationTask: Task<Void, Never>?
     @ObservationIgnored
     nonisolated(unsafe) private var lifecycleObservationTask: Task<Void, Never>?
+    @ObservationIgnored
+    nonisolated(unsafe) private var alarmObservationTask: Task<Void, Never>?
     
     init(
       positioningService: PositioningService,
       notificationService: NotificationService,
-      authorizationProvider: any NotificationAuthorizationProviding = SystemNotificationAuthorizationProvider()
+      authorizationProvider: any NotificationAuthorizationProviding = SystemNotificationAuthorizationProvider(),
+      alarmAuthorizationProvider: any AlarmAuthorizationProviding = SystemAlarmAuthorizationProvider()
     ) {
         self.positioningService = positioningService
         self.notificationService = notificationService
         self.authorizationProvider = authorizationProvider
+        self.alarmAuthorizationProvider = alarmAuthorizationProvider
         
         // Sync initialization for statuses that don't require async
         refreshMotionStatus()
+        refreshAlarmStatus()
         updateLocationStatus(from: positioningService.currentAuthorizationStatus)
         
         Task { [weak self] in
@@ -65,12 +73,14 @@ final class PermissionService: PermissionServiceProtocol {
         }
         
         observeLocationStatus()
+        observeAlarmStatus()
         observeAppLifecycle()
     }
     
     deinit {
         locationObservationTask?.cancel()
         lifecycleObservationTask?.cancel()
+        alarmObservationTask?.cancel()
     }
     
     private func observeAppLifecycle() {
@@ -83,7 +93,28 @@ final class PermissionService: PermissionServiceProtocol {
     
     private func checkInitialStatuses() async {
         refreshMotionStatus()
+        refreshAlarmStatus()
         await refreshNotificationStatuses()
+    }
+
+    private func refreshAlarmStatus() {
+        #if DEBUG
+        if isForcedAuthorizedForScreenshots { return }
+        #endif
+        self.alarmStatus = alarmAuthorizationProvider.currentAuthorizationStatus
+    }
+
+    private func observeAlarmStatus() {
+        let stream = alarmAuthorizationProvider.authorizationUpdates()
+        alarmObservationTask = Task { @MainActor [weak self] in
+            for await status in stream {
+                guard !Task.isCancelled, let self else { break }
+                #if DEBUG
+                if self.isForcedAuthorizedForScreenshots { continue }
+                #endif
+                self.alarmStatus = status
+            }
+        }
     }
 
     private func refreshMotionStatus() {
@@ -276,6 +307,41 @@ final class PermissionService: PermissionServiceProtocol {
         }
     }
     
+    /// Requests `AlarmKit` authorization on iOS 26+ when still `.notDetermined`.
+    /// Never opens System Settings automatically and never blocks arming if denied or unsupported.
+    public func requestAlarmAuthorization() async -> Bool {
+        guard !isRequestingAlarm else { return false }
+
+        refreshAlarmStatus()
+        switch alarmStatus {
+        case .authorized:
+            return true
+        case .unsupported, .denied:
+            return false
+        case .notDetermined:
+            break
+        }
+
+        isRequestingAlarm = true
+        defer { isRequestingAlarm = false }
+
+        do {
+            let updatedStatus = try await alarmAuthorizationProvider.requestAuthorization()
+            self.alarmStatus = updatedStatus
+            if updatedStatus == .authorized {
+                Logger.system.info("User granted AlarmKit system alarm permissions.")
+                return true
+            } else {
+                Logger.system.warning("AlarmKit system alarm permission not granted (status: \(String(describing: updatedStatus), privacy: .public)).")
+                return false
+            }
+        } catch {
+            Logger.system.error("Failed to request AlarmKit authorization: \(error.localizedDescription, privacy: .public)")
+            refreshAlarmStatus()
+            return self.alarmStatus == .authorized
+        }
+    }
+
     @ObservationIgnored
     private var motionActivityManager: CMMotionActivityManager?
     
@@ -321,9 +387,15 @@ final class PermissionService: PermissionServiceProtocol {
         guard gps || baro else { return }
         isForcedAuthorizedForScreenshots = true
         lifecycleObservationTask?.cancel()
+        alarmObservationTask?.cancel()
         self.notificationStatus = .authorized
         self.criticalAlertStatus = .enabled
         self.timeSensitiveStatus = .enabled
+        if #available(iOS 26.0, *) {
+            self.alarmStatus = .authorized
+        } else {
+            self.alarmStatus = .unsupported
+        }
         if gps {
             locationObservationTask?.cancel()
             self.locationStatus = .authorized

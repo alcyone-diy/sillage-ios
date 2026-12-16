@@ -196,6 +196,7 @@ final class MockPermissionService: PermissionServiceProtocol {
     var notificationStatus: PermissionStatus = .unknown
     var criticalAlertStatus: NotificationAlertCapabilityStatus = .unknown
     var timeSensitiveStatus: NotificationAlertCapabilityStatus = .unknown
+    var alarmStatus: AlarmAuthorizationStatus = .unsupported
     var motionStatus: PermissionStatus = .unknown
     
     var requestLocationAuthorizationCalled = false
@@ -211,6 +212,13 @@ final class MockPermissionService: PermissionServiceProtocol {
     var requestCriticalNotificationAuthorizationResult = true
     func requestCriticalNotificationAuthorization() async -> Bool {
         return requestCriticalNotificationAuthorizationResult
+    }
+
+    var requestAlarmAuthorizationCallCount = 0
+    var requestAlarmAuthorizationResult = false
+    func requestAlarmAuthorization() async -> Bool {
+        requestAlarmAuthorizationCallCount += 1
+        return requestAlarmAuthorizationResult
     }
     
     var openSystemSettingsCalled = false
