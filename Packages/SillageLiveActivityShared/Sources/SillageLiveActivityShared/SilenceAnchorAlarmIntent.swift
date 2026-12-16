@@ -46,7 +46,7 @@ public enum AnchorLiveActivityCommandBridge {
   }
 }
 
-/// Exposes `AppIntents` declared in `SillageLiveActivityShared` to the host app and widget extension.
+/// Exposes `AppIntents` declared in `SillageLiveActivityShared` to the host app.
 public struct SillageLiveActivitySharedIntentsPackage: AppIntentsPackage {}
 
 /// Interactive Lock Screen / Dynamic Island intent that silences the active anchor drag siren
