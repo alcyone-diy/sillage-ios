@@ -51,7 +51,7 @@
 
 /* Begin PBXFileReference section */
 		020ACF262F6C9E66002C5C1B /* Alcyone Sillage.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Alcyone Sillage.app"; sourceTree = BUILT_PRODUCTS_DIR; };
-		020ACFC02F6F699B002C5C1B /* LaRochelle_Test.gpx */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = LaRochelle_Test.gpx; sourceTree = "<group>"; };
+		020ACFC02F6F699B002C5C1B /* LaRochelle_Anchorage.gpx */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = LaRochelle_Anchorage.gpx; sourceTree = "<group>"; };
 		020D21E82FC2B58F00101B1B /* SillageTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SillageTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		1D1F25430CE99BC84D383856 /* Secrets.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = Secrets.xcconfig; sourceTree = "<group>"; };
 		A1C000012F9A000100000006 /* SillageWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = SillageWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -134,7 +134,7 @@
 		020ACF1D2F6C9E66002C5C1B = {
 			isa = PBXGroup;
 			children = (
-				020ACFC02F6F699B002C5C1B /* LaRochelle_Test.gpx */,
+				020ACFC02F6F699B002C5C1B /* LaRochelle_Anchorage.gpx */,
 				020ACF282F6C9E66002C5C1B /* Sillage */,
 				A1C000012F9A000100000008 /* SillageWidgets */,
 				020D21E92FC2B58F00101B1B /* SillageTests */,

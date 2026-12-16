@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Alcyone Sillage">
+  <!-- Closed 8 m radius anchor-swing loop off La Rochelle (~16 m max diameter, 80 s cycle).
+       Using multiple timestamped <wpt> elements makes Xcode Simulate Location loop continuously
+       at ~1 Hz so the anchor GNSS silence watchdog stays nominal regardless of drop timing. -->
+  <wpt lat="46.150072" lon="-1.180000">
+    <name>La Rochelle Anchor Swing</name>
+    <time>2026-01-01T00:00:00Z</time>
+  </wpt>
+  <wpt lat="46.150066" lon="-1.179960">
+    <time>2026-01-01T00:00:05Z</time>
+  </wpt>
+  <wpt lat="46.150051" lon="-1.179927">
+    <time>2026-01-01T00:00:10Z</time>
+  </wpt>
+  <wpt lat="46.150028" lon="-1.179904">
+    <time>2026-01-01T00:00:15Z</time>
+  </wpt>
+  <wpt lat="46.150000" lon="-1.179896">
+    <time>2026-01-01T00:00:20Z</time>
+  </wpt>
+  <wpt lat="46.149972" lon="-1.179904">
+    <time>2026-01-01T00:00:25Z</time>
+  </wpt>
+  <wpt lat="46.149949" lon="-1.179927">
+    <time>2026-01-01T00:00:30Z</time>
+  </wpt>
+  <wpt lat="46.149934" lon="-1.179960">
+    <time>2026-01-01T00:00:35Z</time>
+  </wpt>
+  <wpt lat="46.149928" lon="-1.180000">
+    <time>2026-01-01T00:00:40Z</time>
+  </wpt>
+  <wpt lat="46.149934" lon="-1.180040">
+    <time>2026-01-01T00:00:45Z</time>
+  </wpt>
+  <wpt lat="46.149949" lon="-1.180073">
+    <time>2026-01-01T00:00:50Z</time>
+  </wpt>
+  <wpt lat="46.149972" lon="-1.180096">
+    <time>2026-01-01T00:00:55Z</time>
+  </wpt>
+  <wpt lat="46.150000" lon="-1.180104">
+    <time>2026-01-01T00:01:00Z</time>
+  </wpt>
+  <wpt lat="46.150028" lon="-1.180096">
+    <time>2026-01-01T00:01:05Z</time>
+  </wpt>
+  <wpt lat="46.150051" lon="-1.180073">
+    <time>2026-01-01T00:01:10Z</time>
+  </wpt>
+  <wpt lat="46.150066" lon="-1.180040">
+    <time>2026-01-01T00:01:15Z</time>
+  </wpt>
+  <wpt lat="46.150072" lon="-1.180000">
+    <time>2026-01-01T00:01:20Z</time>
+  </wpt>
+</gpx>
