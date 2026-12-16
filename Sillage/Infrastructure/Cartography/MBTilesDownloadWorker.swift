@@ -169,6 +169,8 @@ public actor MBTilesDownloadWorker {
       }
 
       // 4. Bounded Concurrency TaskGroup (Strictly 2 concurrent operations)
+      // No retry here: `TileFetchPipeline` owns retry/backoff; retrying again would multiply attempts and break
+      // the tile server's rate limits (429).
       var buffer: [BufferedTile] = []
       buffer.reserveCapacity(batchSize)
 

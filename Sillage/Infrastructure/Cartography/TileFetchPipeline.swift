@@ -28,5 +28,7 @@ nonisolated public protocol TileFetchPipeline: Sendable {
   ///   - y: Slippy row index (North to South).
   /// - Returns: Encoded binary tile data (PNG, PBF, etc.), or `nil` if the tile has no content and can be omitted.
   /// - Throws: An error if an unrecoverable network failure or rate limit occurs.
+  ///   The pipeline owns the retry/backoff policy (it knows which HTTP errors are transient: 429/5xx/network vs
+  ///   permanent 4xx) and throws only once its attempts are exhausted. Callers must not retry on top of it.
   func fetchTileData(zoom: Int, x: Int, y: Int) async throws -> Data?
 }
