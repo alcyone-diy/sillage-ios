@@ -264,7 +264,9 @@ public final class TrackRecordingService {
     let service = self.positioningService
     self.locationUpdateToken = service.requestLocationUpdates()
     self.backgroundLocationToken = service.requestBackgroundLocation()
-    service.requestDistanceFilter(Measurement(value: 5, unit: .meters), for: "TrackRecording")
+    // Unfiltered until the first fix, as in `startRecording`: a stationary vessel (anchor, mooring) would
+    // otherwise never get a fix through a 5 m filter and the track would stay in "waiting for fix" forever.
+    service.requestDistanceFilter(.unfiltered, for: "TrackRecording")
     
     startFlushTimer()
     
@@ -378,7 +380,8 @@ public final class TrackRecordingService {
     // Acquire both orthogonal leases so GPS updates stay active independently of other consumers.
     locationUpdateToken = service.requestLocationUpdates()
     backgroundLocationToken = service.requestBackgroundLocation()
-    service.requestDistanceFilter(Measurement(value: 5, unit: .meters), for: "TrackRecording")
+    // Unfiltered until the first fix (relaxed in `processLocationUpdate`), see `resumeRecording`.
+    service.requestDistanceFilter(.unfiltered, for: "TrackRecording")
     startFlushTimer()
     subscribeToLocationUpdates()
     
@@ -400,6 +403,8 @@ public final class TrackRecordingService {
           if state == .recording {
             telemetry.pause()
             state = .waitingForFix
+            // Same reason as `resumeRecording`: the next fix must arrive even if the vessel is stationary.
+            service.requestDistanceFilter(.unfiltered, for: "TrackRecording")
             persistenceWriter?.flushAsync(telemetryUpdate: buildTelemetryUpdate())
             unflushedPointCount = 0
             Logger.database.info("Track segment closed due to lost signal. Waiting for fix...")

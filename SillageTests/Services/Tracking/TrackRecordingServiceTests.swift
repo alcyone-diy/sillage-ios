@@ -285,6 +285,9 @@ struct TrackRecordingServiceTests {
     service.resumeRecording()
     #expect(service.state == .waitingForFix)
     #expect(mockPositioning.requestBackgroundLocationCallCount == initialTokenCount + 1)
+    // Unfiltered until the first fix so a stationary vessel still gets one (the return to 5 m on the first fix is
+    // covered by `testTrackRecording_RestoresDistanceFilter_OnFirstFix`).
+    #expect(mockPositioning.requestedDistanceFilters["TrackRecording"] == .unfiltered)
   }
   
   @Test("Stop recording without fix")
@@ -413,6 +416,7 @@ struct TrackRecordingServiceTests {
     mockPositioning.emitLost(error: DummyError())
     
     try await waitUntil { service.state == .waitingForFix }
+    #expect(mockPositioning.requestedDistanceFilters["TrackRecording"] == .unfiltered)
     
     // Emit another active fix
     let fix2 = createNavigationFix(latitude: 45.1, longitude: -1.1)
@@ -598,7 +602,7 @@ struct TrackRecordingServiceTests {
     #expect(service.state == .waitingForFix)
     #expect(mockPositioning.requestLocationUpdatesCallCount == 1)
     #expect(mockPositioning.requestBackgroundLocationCallCount == 1)
-    #expect(mockPositioning.requestedDistanceFilters["TrackRecording"] == .distance(Measurement(value: 5, unit: .meters)))
+    #expect(mockPositioning.requestedDistanceFilters["TrackRecording"] == .unfiltered)
 
     let resumedFix = createNavigationFix(latitude: 45.001, longitude: -1.001, timestamp: Date())
     mockPositioning.emit(fix: resumedFix)
