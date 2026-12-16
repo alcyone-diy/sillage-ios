@@ -1,0 +1,338 @@
+//
+//  AnchorLiveActivitySharedTests.swift
+//  Alcyone Sillage
+//
+//  Created by Alcyone on 2026-12-16.
+//  Copyright © 2026 Alcyone.
+//  This file is released under the MIT License.
+//  See LICENSE file in the project root for full license information.
+//
+
+import AppIntents
+import Foundation
+import SillageLiveActivityShared
+import Testing
+
+@Suite("AnchorLiveActivityAttributes & RadarPoint")
+struct AnchorLiveActivityAttributesTests {
+  typealias ContentState = AnchorLiveActivityAttributes.ContentState
+  typealias RadarPoint = ContentState.RadarPoint
+
+  @Test("RadarPoint.clamped preserves in-bounds points and direction")
+  func radarPointInBounds() throws {
+    let point = RadarPoint(eastRatio: 0.6, northRatio: 0.8)
+    let clamped = try #require(point.clamped(maxRadiusRatio: 1.5))
+
+    #expect(clamped.isClamped == false)
+    #expect(clamped.point == point)
+    let direction = try #require(clamped.unitDirection)
+    #expect(abs(direction.eastRatio - 0.6) < 1e-9)
+    #expect(abs(direction.northRatio - 0.8) < 1e-9)
+  }
+
+  @Test("RadarPoint.clamped clamps out-of-bounds points radially while preserving bearing")
+  func radarPointClamped() throws {
+    let point = RadarPoint(eastRatio: 3.0, northRatio: 4.0) // magnitude 5.0
+    let clamped = try #require(point.clamped(maxRadiusRatio: 1.5))
+
+    #expect(clamped.isClamped == true)
+    #expect(abs(clamped.point.eastRatio - 0.9) < 1e-9)
+    #expect(abs(clamped.point.northRatio - 1.2) < 1e-9)
+    let direction = try #require(clamped.unitDirection)
+    #expect(abs(direction.eastRatio - 0.6) < 1e-9)
+    #expect(abs(direction.northRatio - 0.8) < 1e-9)
+  }
+
+  @Test("RadarPoint.clamped handles origin and normalizes negative zero")
+  func radarPointOrigin() throws {
+    let origin = RadarPoint(eastRatio: -0.0, northRatio: 0.0)
+    let clamped = try #require(origin.clamped())
+
+    #expect(clamped.isClamped == false)
+    #expect(clamped.unitDirection == nil)
+    #expect(clamped.point.eastRatio == 0)
+    #expect(clamped.point.eastRatio.sign == .plus)
+    #expect(clamped.point.northRatio == 0)
+  }
+
+  @Test("RadarPoint.clamped returns nil for invalid coordinates or radius (safety: never default to anchor center)")
+  func radarPointInvalidReturnsNil() {
+    #expect(RadarPoint(eastRatio: .nan, northRatio: 0.2).clamped() == nil)
+    #expect(RadarPoint(eastRatio: 0.2, northRatio: .infinity).clamped() == nil)
+    #expect(RadarPoint(eastRatio: -.infinity, northRatio: 0.0).clamped() == nil)
+    #expect(RadarPoint(eastRatio: 0.5, northRatio: 0.5).clamped(maxRadiusRatio: 0) == nil)
+    #expect(RadarPoint(eastRatio: 0.5, northRatio: 0.5).clamped(maxRadiusRatio: -1.5) == nil)
+    #expect(RadarPoint(eastRatio: 0.5, northRatio: 0.5).clamped(maxRadiusRatio: .nan) == nil)
+  }
+
+  @Test("ContentState typed Measurement accessors and derived accuracyRadiusRatio")
+  func contentStateValidMeasurements() throws {
+    let now = Date(timeIntervalSince1970: 1_750_000_000)
+    let state = ContentState(
+      watchStatus: .armed,
+      isMuted: false,
+      signalHealth: .nominal,
+      distanceMeters: 18.0,
+      radiusMeters: 40.0,
+      gpsAccuracyMeters: 4.0,
+      lastFixDate: now,
+      expiresAt: now.addingTimeInterval(AnchorLiveActivityAttributes.activityDurationLimit),
+      vesselEastRatio: 0.3,
+      vesselNorthRatio: -0.2
+    )
+
+    #expect(state.distance == Measurement(value: 18.0, unit: .meters))
+    #expect(state.radius == Measurement(value: 40.0, unit: .meters))
+    #expect(state.gpsAccuracy == Measurement(value: 4.0, unit: .meters))
+    let ratio = try #require(state.accuracyRadiusRatio)
+    #expect(abs(ratio - 0.1) < 1e-9)
+    #expect(state.vesselPoint == RadarPoint(eastRatio: 0.3, northRatio: -0.2))
+    #expect(state.canSilenceAlarm == false)
+  }
+
+  @Test("ContentState returns nil for invalid measurements and normalizes negative zero")
+  func contentStateInvalidMeasurements() {
+    let now = Date(timeIntervalSince1970: 1_750_000_000)
+    let invalid = ContentState(
+      watchStatus: .armed,
+      isMuted: false,
+      signalHealth: .degraded,
+      distanceMeters: .nan,
+      radiusMeters: 0,
+      gpsAccuracyMeters: -5,
+      lastFixDate: nil,
+      expiresAt: now,
+      vesselEastRatio: .infinity,
+      vesselNorthRatio: 0.1
+    )
+
+    #expect(invalid.distance == nil)
+    #expect(invalid.radius == nil)
+    #expect(invalid.gpsAccuracy == nil)
+    #expect(invalid.accuracyRadiusRatio == nil)
+    #expect(invalid.vesselPoint == nil)
+
+    let negZero = ContentState(
+      watchStatus: .armed,
+      isMuted: false,
+      signalHealth: .nominal,
+      distanceMeters: -0.0,
+      radiusMeters: 30,
+      gpsAccuracyMeters: -0.0,
+      lastFixDate: now,
+      expiresAt: now
+    )
+    #expect(negZero.distance?.value == 0)
+    #expect(negZero.distance?.value.sign == .plus)
+    #expect(negZero.gpsAccuracy?.value == 0)
+    #expect(negZero.gpsAccuracy?.value.sign == .plus)
+  }
+
+  @Test("watchStatus remains dragging when siren is muted while canSilenceAlarm turns false")
+  func watchStatusOrthogonalToMuted() {
+    let now = Date(timeIntervalSince1970: 1_750_000_000)
+    let unmutedDragging = ContentState(
+      watchStatus: .dragging(reason: .distanceExceeded),
+      isMuted: false,
+      signalHealth: .nominal,
+      distanceMeters: 42,
+      radiusMeters: 35,
+      gpsAccuracyMeters: 4,
+      lastFixDate: now,
+      expiresAt: now
+    )
+    #expect(unmutedDragging.watchStatus.isDragging == true)
+    #expect(unmutedDragging.watchStatus.dragReason == .distanceExceeded)
+    #expect(unmutedDragging.canSilenceAlarm == true)
+
+    let mutedDragging = ContentState(
+      watchStatus: .dragging(reason: .distanceExceeded),
+      isMuted: true,
+      signalHealth: .nominal,
+      distanceMeters: 42,
+      radiusMeters: 35,
+      gpsAccuracyMeters: 4,
+      lastFixDate: now,
+      expiresAt: now
+    )
+    #expect(mutedDragging.watchStatus.isDragging == true)
+    #expect(mutedDragging.canSilenceAlarm == false)
+  }
+
+  @Test("Encoded ContentState with 16 swingTrail points round-trips well below ActivityKit 4 KB cap")
+  func payloadRoundTripAndSizeBudget() throws {
+    let now = Date(timeIntervalSince1970: 1_750_000_000)
+    let trail = (0..<16).map { index in
+      RadarPoint(
+        eastRatio: Double(index) * 0.051234,
+        northRatio: -Double(index) * 0.043219
+      )
+    }
+    let state = ContentState(
+      watchStatus: .dragging(reason: .distanceExceeded),
+      isMuted: false,
+      signalHealth: .uncertain,
+      distanceMeters: 52.4,
+      radiusMeters: 35.0,
+      gpsAccuracyMeters: 6.5,
+      lastFixDate: now,
+      expiresAt: now.addingTimeInterval(AnchorLiveActivityAttributes.activityDurationLimit),
+      vesselEastRatio: 1.15,
+      vesselNorthRatio: -0.95,
+      swingTrail: trail
+    )
+
+    let data = try JSONEncoder().encode(state)
+    #expect(data.count < 4096)
+
+    let jsonString = try #require(String(data: data, encoding: .utf8))
+    #expect(!jsonString.contains("accuracyRadiusRatio"))
+
+    let decoded = try JSONDecoder().decode(ContentState.self, from: data)
+    #expect(decoded == state)
+  }
+}
+
+@Suite("AnchorLiveActivityFormatters")
+struct AnchorLiveActivityFormattersTests {
+  private let metricLocale = Locale(identifier: "fr_FR")
+  private let usLocale = Locale(identifier: "en_US")
+
+  @Test("Formats anchor distances in meters for metric locale and feet for US locale")
+  func metricAndImperialFormatting() {
+    let distance = Measurement<UnitLength>(value: 35, unit: .meters)
+
+    let metricFormatted = AnchorLiveActivityFormatters.anchorDistance(distance, locale: metricLocale)
+    #expect(metricFormatted.contains("35"))
+    #expect(metricFormatted.contains("m"))
+
+    let usFormatted = AnchorLiveActivityFormatters.anchorDistance(distance, locale: usLocale)
+    #expect(usFormatted.contains("115"))
+    #expect(usFormatted.contains("ft"))
+  }
+
+  @Test("Handles nil, negative, non-finite, and negative zero safely")
+  func edgeCasesFormatting() {
+    #expect(AnchorLiveActivityFormatters.anchorDistance(nil, locale: metricLocale) == "—")
+    #expect(
+      AnchorLiveActivityFormatters.anchorDistance(
+        Measurement(value: -1, unit: .meters),
+        locale: metricLocale
+      ) == "—"
+    )
+    #expect(
+      AnchorLiveActivityFormatters.anchorDistance(
+        Measurement(value: .nan, unit: .meters),
+        locale: metricLocale
+      ) == "—"
+    )
+    #expect(
+      AnchorLiveActivityFormatters.anchorDistance(
+        Measurement(value: .infinity, unit: .meters),
+        locale: metricLocale
+      ) == "—"
+    )
+
+    let zeroFormatted = AnchorLiveActivityFormatters.anchorDistance(
+      Measurement(value: -0.0, unit: .meters),
+      locale: metricLocale
+    )
+    #expect(!zeroFormatted.contains("-"))
+    #expect(zeroFormatted.contains("0"))
+  }
+
+  @Test("distanceOverRadius rejects non-positive or missing radius")
+  func distanceOverRadiusFormatting() {
+    let dist = Measurement<UnitLength>(value: 18, unit: .meters)
+    let radius = Measurement<UnitLength>(value: 35, unit: .meters)
+
+    let nominal = AnchorLiveActivityFormatters.distanceOverRadius(
+      distance: dist,
+      radius: radius,
+      locale: metricLocale
+    )
+    #expect(nominal.contains("18"))
+    #expect(nominal.contains("35"))
+    #expect(nominal.contains(" / "))
+
+    let zeroRadius = AnchorLiveActivityFormatters.distanceOverRadius(
+      distance: dist,
+      radius: Measurement(value: 0, unit: .meters),
+      locale: metricLocale
+    )
+    #expect(zeroRadius.hasSuffix(" / —"))
+
+    let nilDistance = AnchorLiveActivityFormatters.distanceOverRadius(
+      distance: nil,
+      radius: radius,
+      locale: metricLocale
+    )
+    #expect(nilDistance.hasPrefix("— / "))
+  }
+
+  @Test("gpsAccuracy formats valid accuracy with ± prefix and returns nil on invalid inputs")
+  func gpsAccuracyFormatting() throws {
+    let formatted = try #require(
+      AnchorLiveActivityFormatters.gpsAccuracy(
+        Measurement(value: 4, unit: .meters),
+        locale: metricLocale
+      )
+    )
+    #expect(formatted.hasPrefix("±"))
+    #expect(formatted.contains("4"))
+
+    #expect(AnchorLiveActivityFormatters.gpsAccuracy(nil, locale: metricLocale) == nil)
+    #expect(
+      AnchorLiveActivityFormatters.gpsAccuracy(
+        Measurement(value: -2, unit: .meters),
+        locale: metricLocale
+      ) == nil
+    )
+    #expect(
+      AnchorLiveActivityFormatters.gpsAccuracy(
+        Measurement(value: .nan, unit: .meters),
+        locale: metricLocale
+      ) == nil
+    )
+  }
+}
+
+@Suite("AnchorLiveActivityCommandBridge & SilenceAnchorAlarmIntent", .serialized)
+struct AnchorLiveActivityCommandBridgeTests {
+  private actor SpyCommandHandler: AnchorLiveActivityCommandHandling {
+    private(set) var silenceCallCount = 0
+
+    func silenceAnchorAlarm() async {
+      silenceCallCount += 1
+    }
+  }
+
+  @Test("SilenceAnchorAlarmIntent declares Lock Screen non-foreground configuration")
+  func intentConfiguration() {
+    #expect(SilenceAnchorAlarmIntent.openAppWhenRun == false)
+    #expect(SilenceAnchorAlarmIntent.isDiscoverable == false)
+    #expect(SilenceAnchorAlarmIntent.authenticationPolicy == .alwaysAllowed)
+  }
+
+  @Test("SilenceAnchorAlarmIntent invokes registered command handler")
+  func intentInvokesRegisteredHandler() async throws {
+    defer { AnchorLiveActivityCommandBridge.clear() }
+
+    let spy = SpyCommandHandler()
+    AnchorLiveActivityCommandBridge.register(spy)
+
+    _ = try await SilenceAnchorAlarmIntent().perform()
+
+    let count = await spy.silenceCallCount
+    #expect(count == 1)
+  }
+
+  @Test("SilenceAnchorAlarmIntent completes gracefully when no handler is registered")
+  func intentWithNoHandlerDoesNotThrow() async throws {
+    AnchorLiveActivityCommandBridge.clear()
+    defer { AnchorLiveActivityCommandBridge.clear() }
+
+    #expect(AnchorLiveActivityCommandBridge.currentHandler() == nil)
+    _ = try await SilenceAnchorAlarmIntent().perform()
+  }
+}

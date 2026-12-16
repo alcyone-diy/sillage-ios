@@ -27,6 +27,10 @@
 	<string>Sillage requires your location to display your vessel on the chart in real-time.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Sillage requires access to the barometer to monitor for rapid pressure drops and trigger weather alarms.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
+	<false/>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

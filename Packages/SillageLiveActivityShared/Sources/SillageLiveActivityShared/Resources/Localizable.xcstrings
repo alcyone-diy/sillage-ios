@@ -1,0 +1,76 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "ANCHOR WATCH" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VEILLE MOUILLAGE"
+          }
+        }
+      }
+    },
+    "DRAGGING" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CHASSE"
+          }
+        }
+      }
+    },
+    "DRAGGING — Siren muted" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CHASSE — Sirène coupée"
+          }
+        }
+      }
+    },
+    "Display paused — open Sillage (watch active)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affichage figé — ouvrez Sillage (surveillance active)"
+          }
+        }
+      }
+    },
+    "Silence Anchor Alarm" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couper l'alarme de mouillage"
+          }
+        }
+      }
+    },
+    "Silence Siren" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couper la sirène"
+          }
+        }
+      }
+    },
+    "Silences the active anchor drag siren without opening Sillage." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coupe la sirène de chasse au mouillage sans ouvrir Sillage."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

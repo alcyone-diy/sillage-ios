@@ -13,6 +13,9 @@
 		0265CA132FAFE3FF0077046A /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = 0265CA122FAFE3FF0077046A /* GRDB */; };
 		0265CA162FAFE4000077046A /* SQLCipher in Frameworks */ = {isa = PBXBuildFile; productRef = 0265CA152FAFE4000077046A /* SQLCipher */; };
 		02E3D3AA304CCA980074950E /* Clocks in Frameworks */ = {isa = PBXBuildFile; productRef = 020D22012FC3BBF900101B1B /* Clocks */; };
+		A1C000012F9A000100000004 /* SillageLiveActivityShared in Frameworks */ = {isa = PBXBuildFile; productRef = A1C000012F9A000100000002 /* SillageLiveActivityShared */; };
+		A1C000012F9A000100000005 /* SillageLiveActivityShared in Frameworks */ = {isa = PBXBuildFile; productRef = A1C000012F9A000100000003 /* SillageLiveActivityShared */; };
+		A1C000012F9A000100000007 /* SillageWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A1C000012F9A000100000006 /* SillageWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -23,13 +26,35 @@
 			remoteGlobalIDString = 020ACF252F6C9E66002C5C1B;
 			remoteInfo = Sillage;
 		};
+		A1C000012F9A00010000000F /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 020ACF1E2F6C9E66002C5C1B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A1C000012F9A00010000000A;
+			remoteInfo = SillageWidgets;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A1C000012F9A00010000000E /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A1C000012F9A000100000007 /* SillageWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		020ACF262F6C9E66002C5C1B /* Alcyone Sillage.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Alcyone Sillage.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		020ACFC02F6F699B002C5C1B /* LaRochelle_Test.gpx */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = LaRochelle_Test.gpx; sourceTree = "<group>"; };
 		020D21E82FC2B58F00101B1B /* SillageTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SillageTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		1D1F25430CE99BC84D383856 /* Secrets.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = Secrets.xcconfig; sourceTree = "<group>"; };
+		A1C000012F9A000100000006 /* SillageWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = SillageWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -39,6 +64,13 @@
 				Info.plist,
 			);
 			target = 020ACF252F6C9E66002C5C1B /* Alcyone Sillage */;
+		};
+		A1C000012F9A000100000009 /* Exceptions for "SillageWidgets" folder in "SillageWidgets" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = A1C000012F9A00010000000A /* SillageWidgets */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -56,6 +88,14 @@
 			path = SillageTests;
 			sourceTree = "<group>";
 		};
+		A1C000012F9A000100000008 /* SillageWidgets */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				A1C000012F9A000100000009 /* Exceptions for "SillageWidgets" folder in "SillageWidgets" target */,
+			);
+			path = SillageWidgets;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -66,6 +106,7 @@
 				020ACF672F6E43C1002C5C1B /* MapLibre in Frameworks */,
 				0265CA132FAFE3FF0077046A /* GRDB in Frameworks */,
 				0265CA162FAFE4000077046A /* SQLCipher in Frameworks */,
+				A1C000012F9A000100000004 /* SillageLiveActivityShared in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -79,6 +120,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A1C000012F9A00010000000C /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A1C000012F9A000100000005 /* SillageLiveActivityShared in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -87,6 +136,7 @@
 			children = (
 				020ACFC02F6F699B002C5C1B /* LaRochelle_Test.gpx */,
 				020ACF282F6C9E66002C5C1B /* Sillage */,
+				A1C000012F9A000100000008 /* SillageWidgets */,
 				020D21E92FC2B58F00101B1B /* SillageTests */,
 				020ACF272F6C9E66002C5C1B /* Products */,
 				1D1F25430CE99BC84D383856 /* Secrets.xcconfig */,
@@ -99,6 +149,7 @@
 			children = (
 				020ACF262F6C9E66002C5C1B /* Alcyone Sillage.app */,
 				020D21E82FC2B58F00101B1B /* SillageTests.xctest */,
+				A1C000012F9A000100000006 /* SillageWidgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -120,12 +171,14 @@
 				020ACF222F6C9E66002C5C1B /* Sources */,
 				020ACF232F6C9E66002C5C1B /* Frameworks */,
 				020ACF242F6C9E66002C5C1B /* Resources */,
+				A1C000012F9A00010000000E /* Embed Foundation Extensions */,
 				020D20D92FC0D42900101B1B /* Run Script */,
 				020D22102FC3C00000101B1B /* Copy MapLibre dSYM */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				A1C000012F9A000100000010 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				020ACF282F6C9E66002C5C1B /* Sillage */,
@@ -135,6 +188,7 @@
 				020ACF662F6E43C1002C5C1B /* MapLibre */,
 				0265CA122FAFE3FF0077046A /* GRDB */,
 				0265CA152FAFE4000077046A /* SQLCipher */,
+				A1C000012F9A000100000002 /* SillageLiveActivityShared */,
 			);
 			productName = Sillage;
 			productReference = 020ACF262F6C9E66002C5C1B /* Alcyone Sillage.app */;
@@ -165,6 +219,29 @@
 			productReference = 020D21E82FC2B58F00101B1B /* SillageTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		A1C000012F9A00010000000A /* SillageWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A1C000012F9A000100000011 /* Build configuration list for PBXNativeTarget "SillageWidgets" */;
+			buildPhases = (
+				A1C000012F9A00010000000B /* Sources */,
+				A1C000012F9A00010000000C /* Frameworks */,
+				A1C000012F9A00010000000D /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A1C000012F9A000100000008 /* SillageWidgets */,
+			);
+			name = SillageWidgets;
+			packageProductDependencies = (
+				A1C000012F9A000100000003 /* SillageLiveActivityShared */,
+			);
+			productName = SillageWidgets;
+			productReference = A1C000012F9A000100000006 /* SillageWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -181,6 +258,9 @@
 					020D21E72FC2B58F00101B1B = {
 						CreatedOnToolsVersion = 26.5;
 						TestTargetID = 020ACF252F6C9E66002C5C1B;
+					};
+					A1C000012F9A00010000000A = {
+						CreatedOnToolsVersion = 27.3;
 					};
 				};
 			};
@@ -199,6 +279,7 @@
 				0265CA0A2FAFDFC10077046A /* XCRemoteSwiftPackageReference "GRDB.swift" */,
 				020D22002FC3BBF900101B1B /* XCRemoteSwiftPackageReference "swift-clocks" */,
 				0265CA142FAFE4000077046A /* XCRemoteSwiftPackageReference "SQLCipher.swift" */,
+				A1C000012F9A000100000001 /* XCLocalSwiftPackageReference "Packages/SillageLiveActivityShared" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 020ACF272F6C9E66002C5C1B /* Products */;
@@ -207,6 +288,7 @@
 			targets = (
 				020ACF252F6C9E66002C5C1B /* Alcyone Sillage */,
 				020D21E72FC2B58F00101B1B /* SillageTests */,
+				A1C000012F9A00010000000A /* SillageWidgets */,
 			);
 		};
 /* End PBXProject section */
@@ -220,6 +302,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		020D21E62FC2B58F00101B1B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1C000012F9A00010000000D /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -286,6 +375,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A1C000012F9A00010000000B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -293,6 +389,11 @@
 			isa = PBXTargetDependency;
 			target = 020ACF252F6C9E66002C5C1B /* Alcyone Sillage */;
 			targetProxy = 020D21EC2FC2B58F00101B1B /* PBXContainerItemProxy */;
+		};
+		A1C000012F9A000100000010 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A1C000012F9A00010000000A /* SillageWidgets */;
+			targetProxy = A1C000012F9A00010000000F /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -303,6 +404,7 @@
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				BUNDLE_ID_SUFFIX = .debug;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
@@ -332,6 +434,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 18;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = 2XJ35D8M93;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -354,6 +457,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0.1;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -377,6 +481,7 @@
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				BUNDLE_ID_SUFFIX = "";
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
@@ -406,6 +511,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 18;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = 2XJ35D8M93;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -425,6 +531,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0.1;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				OTHER_CFLAGS = (
@@ -448,10 +555,8 @@
 				APP_NAME_SUFFIX = " (Dev)";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				BUNDLE_ID_SUFFIX = .debug;
 				CODE_SIGN_ENTITLEMENTS = "Sillage/Sillage-Debug.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 18;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GCC_PREPROCESSOR_DEFINITIONS = (
@@ -470,7 +575,6 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.1;
 				OTHER_CFLAGS = (
 					"$(inherited)",
 					"-DSQLITE_HAS_CODEC",
@@ -497,10 +601,8 @@
 				APP_NAME_SUFFIX = "";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				BUNDLE_ID_SUFFIX = "";
 				CODE_SIGN_ENTITLEMENTS = "Sillage/Sillage-Release.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 18;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GCC_PREPROCESSOR_DEFINITIONS = (
@@ -519,7 +621,6 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.1;
 				OTHER_CFLAGS = (
 					"$(inherited)",
 					"-DSQLITE_HAS_CODEC",
@@ -544,14 +645,12 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 18;
 				DEVELOPMENT_TEAM = 2XJ35D8M93;
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					"SQLITE_HAS_CODEC=1",
 					"$(inherited)",
 				);
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0.1;
 				OTHER_CFLAGS = (
 					"$(inherited)",
 					"-DSQLITE_HAS_CODEC",
@@ -573,14 +672,12 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 18;
 				DEVELOPMENT_TEAM = 2XJ35D8M93;
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					"SQLITE_HAS_CODEC=1",
 					"$(inherited)",
 				);
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0.1;
 				OTHER_CFLAGS = (
 					"$(inherited)",
 					"-DSQLITE_HAS_CODEC",
@@ -594,6 +691,70 @@
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Alcyone Sillage.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Alcyone Sillage";
 				TEST_TARGET_NAME = "Alcyone Sillage";
+			};
+			name = Release;
+		};
+		A1C000012F9A000100000012 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 2XJ35D8M93;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SillageWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Sillage Widgets";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "com.alcyone-sillage.sillage$(BUNDLE_ID_SUFFIX).widgets";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		A1C000012F9A000100000013 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 2XJ35D8M93;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SillageWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Sillage Widgets";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "com.alcyone-sillage.sillage$(BUNDLE_ID_SUFFIX).widgets";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
 			};
 			name = Release;
 		};
@@ -627,7 +788,23 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
+		A1C000012F9A000100000011 /* Build configuration list for PBXNativeTarget "SillageWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A1C000012F9A000100000012 /* Debug */,
+				A1C000012F9A000100000013 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		A1C000012F9A000100000001 /* XCLocalSwiftPackageReference "Packages/SillageLiveActivityShared" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/SillageLiveActivityShared;
+		};
+/* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
 		020ACF652F6E43C1002C5C1B /* XCRemoteSwiftPackageReference "maplibre-gl-native-distribution" */ = {
@@ -684,6 +861,16 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 0265CA142FAFE4000077046A /* XCRemoteSwiftPackageReference "SQLCipher.swift" */;
 			productName = SQLCipher;
+		};
+		A1C000012F9A000100000002 /* SillageLiveActivityShared */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1C000012F9A000100000001 /* XCLocalSwiftPackageReference "Packages/SillageLiveActivityShared" */;
+			productName = SillageLiveActivityShared;
+		};
+		A1C000012F9A000100000003 /* SillageLiveActivityShared */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1C000012F9A000100000001 /* XCLocalSwiftPackageReference "Packages/SillageLiveActivityShared" */;
+			productName = SillageLiveActivityShared;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
