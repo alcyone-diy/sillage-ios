@@ -289,6 +289,8 @@ extension CLLocationCoordinate2D {
 
     let clampedLat2Radians = Measurement(value: lat2Deg, unit: UnitAngle.degrees).converted(to: .radians).value
 
+    // Why: `.pi / 4` is the π/4 term of the Mercator stretched-latitude formula ln(tan(π/4 + φ/2)),
+    // not a unit conversion; the inputs are already radians at this math boundary.
     let dPhi = log(tan(.pi / 4.0 + clampedLat2Radians / 2.0) / tan(.pi / 4.0 + lat1Radians / 2.0))
 
     let q: Double

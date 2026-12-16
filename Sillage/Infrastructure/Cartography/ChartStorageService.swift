@@ -162,6 +162,8 @@ public actor ChartStorageService: ChartStorageServiceProtocol {
         return
       }
       
+      // Why: `DispatchSource.makeFileSystemObjectSource` is the only high-level Apple file-watch API (kqueue-backed) and requires a
+      // DispatchQueue; Apple API boundary exception to the no-DispatchQueue rule.
       // Create a dispatch source to monitor file system writes (additions, deletions, modifications).
       let dispatchSource = DispatchSource.makeFileSystemObjectSource(
         fileDescriptor: fileDescriptor,

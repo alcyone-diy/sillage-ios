@@ -152,10 +152,10 @@ nonisolated public struct WorldMagneticModel: Sendable {
     let epssq = fla * (2.0 - fla) // first eccentricity squared
     let re = 6371.2 // geomagnetic mean radius of Earth (km)
 
-    let phiRad = latitudeDegrees * .pi / 180.0
+    let phiRad = Measurement(value: latitudeDegrees, unit: UnitAngle.degrees).converted(to: .radians).value
     let cosLat = cos(phiRad)
     let sinLat = sin(phiRad)
-    let altKm = altitudeMeters / 1000.0
+    let altKm = Measurement(value: altitudeMeters, unit: UnitLength.meters).converted(to: .kilometers).value
 
     // Geodetic to Spherical conversion
     let rc = a / sqrt(1.0 - epssq * sinLat * sinLat)
@@ -166,7 +166,6 @@ nonisolated public struct WorldMagneticModel: Sendable {
 
     let sinPhig = zp / r
     let phigRad = asin(max(-1.0, min(1.0, sinPhig)))
-    let phigDeg = phigRad * 180.0 / .pi
 
     // Time difference from epoch
     let dt = decimalYear - epoch
@@ -183,7 +182,7 @@ nonisolated public struct WorldMagneticModel: Sendable {
     }
 
     // Longitude in radians
-    let lonRad = longitudeDegrees * .pi / 180.0
+    let lonRad = Measurement(value: longitudeDegrees, unit: UnitAngle.degrees).converted(to: .radians).value
 
     // Spherical harmonics summation (NOAA MAG_Summation)
     var bxSph = 0.0
@@ -215,12 +214,12 @@ nonisolated public struct WorldMagneticModel: Sendable {
     }
 
     // Rotate spherical field components to local geodetic system (NOAA MAG_RotateMagneticVector)
-    let psi = (phigDeg - latitudeDegrees) * .pi / 180.0
+    let psi = phigRad - phiRad
     let bx = bxSph * cos(psi) - bzSph * sin(psi) // North
     let by = bySph                                // East
 
     let declinationRadians = atan2(by, bx)
-    return declinationRadians * 180.0 / .pi
+    return Measurement(value: declinationRadians, unit: UnitAngle.radians).converted(to: .degrees).value
   }
 
   // MARK: - Legendre Polynomials (NOAA MAG_PcupLow algorithm)

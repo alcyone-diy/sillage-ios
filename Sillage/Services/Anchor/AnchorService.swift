@@ -378,8 +378,8 @@ final class AnchorService {
     resetDegradedState()
     persistState()
     
-    Task {
-      _ = await permissionService.requestCriticalNotificationAuthorization()
+    Task { [weak self] in
+      _ = await self?.permissionService.requestCriticalNotificationAuthorization()
     }
     
     ensureListeningToGPS()

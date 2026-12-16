@@ -12,13 +12,6 @@ import UIKit
 import OSLog
 import os
 
-// MARK: - Internal Logger
-
-// BackgroundTaskToken must not rely on the project-internal Logger extension
-// since it is compiled without the rest of the module in isolation.
-// We define a module-scoped logger here, consistent with Logger+Sillage.swift.
-private let taskLogger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "sillage", category: "system")
-
 // MARK: - BackgroundTaskToken
 
 /// A RAII token that keeps the app alive in the iOS background.
@@ -38,7 +31,7 @@ public final class BackgroundTaskToken {
 
   fileprivate init(name: String) {
     let id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
-      taskLogger.warning("iOS background time expired: \(name, privacy: .public).")
+      Logger.system.warning("iOS background time expired: \(name, privacy: .public).")
       // The expiration handler is delivered on an unspecified thread — use an
       // async Task hop instead of assumeIsolated to avoid a potential crash.
       Task { @MainActor [weak self] in self?.invalidate() }

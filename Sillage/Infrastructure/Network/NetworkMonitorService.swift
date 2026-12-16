@@ -16,8 +16,10 @@ import Observation
 @Observable
 @MainActor
 final class NetworkMonitorService: NetworkMonitorServiceProtocol, @unchecked Sendable {
-  private let monitor = NWPathMonitor()
-  private let queue = DispatchQueue(label: "NetworkMonitor")
+  // Why: cancelling this task ends the `NWPathMonitor` AsyncSequence iteration, which cancels the
+  // monitor itself; `nonisolated(unsafe)` lets the nonisolated `deinit` cancel it.
+  @ObservationIgnored
+  nonisolated(unsafe) private var monitorTask: Task<Void, Never>?
   
   private(set) var isConnected: Bool = true
   
@@ -25,21 +27,24 @@ final class NetworkMonitorService: NetworkMonitorServiceProtocol, @unchecked Sen
   private var continuations: [UUID: AsyncStream<Bool>.Continuation] = [:]
   
   init() {
-    monitor.pathUpdateHandler = { [weak self] path in
-      let connected = path.status == .satisfied
-      Task { @MainActor [weak self] in
-        guard let self = self else { return }
-        if self.isConnected != connected {
-          self.isConnected = connected
-          Logger.network.info("Network status changed. Is connected: \(connected, privacy: .public)")
-          
-          for continuation in self.continuations.values {
-            continuation.yield(connected)
-          }
-        }
+    // The monitor is created inside the task and iterated as an AsyncSequence (iOS 17+), so no
+    // DispatchQueue is needed. `self` is re-acquired weakly on every path update and never held
+    // across the `await`, so the service can deinit while the monitor is running.
+    monitorTask = Task { @MainActor [weak self] in
+      for await path in NWPathMonitor() {
+        guard let self else { break }
+        self.apply(connected: path.status == .satisfied)
       }
     }
-    monitor.start(queue: queue)
+  }
+
+  private func apply(connected: Bool) {
+    guard isConnected != connected else { return }
+    isConnected = connected
+    Logger.network.info("Network status changed. Is connected: \(connected, privacy: .public)")
+    for continuation in continuations.values {
+      continuation.yield(connected)
+    }
   }
   
   func connectionStream() -> AsyncStream<Bool> {
@@ -60,7 +65,7 @@ final class NetworkMonitorService: NetworkMonitorServiceProtocol, @unchecked Sen
   }
   
   deinit {
-    monitor.cancel()
+    monitorTask?.cancel()
     for continuation in continuations.values {
       continuation.finish()
     }

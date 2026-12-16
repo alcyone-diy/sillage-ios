@@ -9,6 +9,7 @@
 //
 
 import Foundation
+// Why: needed only for `CLLocationCoordinate2D.latitude/.longitude` (MemberImportVisibility is on).
 import CoreLocation
 import OSLog
 import Observation
@@ -399,9 +400,9 @@ final class InstrumentDampingService<C: Clock & Sendable> where C.Duration == Du
     if let lastUpdate = lastUpdateTime, lastUpdate.duration(to: clock.now) < .seconds(timeUpdateThreshold) { return false }
     
     if let curCoord = currentState.coordinate, let newCoord = newState.coordinate {
-      let currentLoc = CLLocation(latitude: curCoord.latitude, longitude: curCoord.longitude)
-      let newLoc = CLLocation(latitude: newCoord.latitude, longitude: newCoord.longitude)
-      if Measurement(value: newLoc.distance(from: currentLoc), unit: UnitLength.meters) >= distanceUpdateThreshold { return true }
+      // Why: spherical Haversine is precise enough for a few-metre UI refresh threshold and keeps
+      // CoreLocation objects out of the Services layer (no CLLocation allocation per fix).
+      if curCoord.haversineDistance(to: newCoord) >= distanceUpdateThreshold { return true }
     } else if currentState.coordinate?.latitude != newState.coordinate?.latitude || currentState.coordinate?.longitude != newState.coordinate?.longitude {
       return true
     }
