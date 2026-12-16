@@ -50,36 +50,18 @@ public final class TrackPersistenceWriter: Sendable {
             defer { onCompletion?() }
             if !buffer.isEmpty || telemetryUpdate != nil {
               let batch = buffer
-              try await databaseManager.writer.write { db in
-                try batch.forEach { try $0.insert(db) }
-                if let update = telemetryUpdate {
-                  try TrackSessionRecord
-                    .filter(TrackSessionRecord.Columns.id == update.id)
-                    .updateAll(db, [
-                      TrackSessionRecord.Columns.endTimestamp_unix.set(to: update.endTimestamp_unix),
-                      TrackSessionRecord.Columns.totalDuration_s.set(to: update.totalDuration_s),
-                      TrackSessionRecord.Columns.totalDistanceOverGround_m.set(to: update.totalDistanceOverGround_m),
-                      TrackSessionRecord.Columns.southLatitude_deg.set(to: update.southLatitude_deg),
-                      TrackSessionRecord.Columns.northLatitude_deg.set(to: update.northLatitude_deg),
-                      TrackSessionRecord.Columns.westLongitude_deg.set(to: update.westLongitude_deg),
-                      TrackSessionRecord.Columns.eastLongitude_deg.set(to: update.eastLongitude_deg),
-                      TrackSessionRecord.Columns.maxSpeedOverGround_mps.set(to: update.maxSpeedOverGround_mps),
-                      TrackSessionRecord.Columns.segmentCount.set(to: update.segmentCount),
-                      TrackSessionRecord.Columns.totalPointCount.set(to: update.totalPointCount)
-                    ])
-                }
-              }
+              // Taken out of the buffer before writing: a batch that keeps failing (one bad point) must not be
+              // retried on every flush and block every later point.
               buffer.removeAll()
+              await Self.write(batch, telemetryUpdate: telemetryUpdate, using: databaseManager)
             }
             
           case .finish(let onCompletion):
             defer { onCompletion() }
             if !buffer.isEmpty {
               let batch = buffer
-              try await databaseManager.writer.write { db in
-                try batch.forEach { try $0.insert(db) }
-              }
               buffer.removeAll()
+              await Self.write(batch, telemetryUpdate: nil, using: databaseManager)
             }
           }
         } catch {
@@ -91,6 +73,73 @@ public final class TrackPersistenceWriter: Sendable {
   
   deinit {
     continuation.finish()
+  }
+
+  /// Writes `batch` and `telemetryUpdate` in one transaction (atomic, single fsync) on the nominal path.
+  /// If that fails, falls back to one write per point then a separate telemetry write, so only the offending
+  /// points are lost instead of the whole batch.
+  private static func write(
+    _ batch: [TrackPointRecord],
+    telemetryUpdate: TrackTelemetryUpdate?,
+    using databaseManager: DatabaseManager
+  ) async {
+    guard !batch.isEmpty || telemetryUpdate != nil else { return }
+    do {
+      try await databaseManager.writer.write { db in
+        try batch.forEach { try $0.insert(db) }
+        if let telemetryUpdate {
+          try apply(telemetryUpdate, in: db)
+        }
+      }
+      return
+    } catch {
+      if batch.isEmpty {
+        Logger.database.error("TrackPersistenceWriter telemetry-only write failed, retrying once: \(error.localizedDescription, privacy: .public)")
+      } else {
+        Logger.database.error("TrackPersistenceWriter batch of \(batch.count, privacy: .public) points failed, retrying one by one: \(error.localizedDescription, privacy: .public)")
+      }
+    }
+
+    var droppedCount = 0
+    for point in batch {
+      do {
+        try await databaseManager.writer.write { db in
+          try point.insert(db)
+        }
+      } catch {
+        droppedCount += 1
+      }
+    }
+    if droppedCount > 0 {
+      Logger.database.error("TrackPersistenceWriter dropped \(droppedCount, privacy: .public) unwritable track points.")
+    }
+
+    if let telemetryUpdate {
+      do {
+        try await databaseManager.writer.write { db in
+          try apply(telemetryUpdate, in: db)
+        }
+      } catch {
+        Logger.database.error("TrackPersistenceWriter failed to update session telemetry: \(error.localizedDescription, privacy: .public)")
+      }
+    }
+  }
+
+  private static func apply(_ update: TrackTelemetryUpdate, in db: Database) throws {
+    try TrackSessionRecord
+      .filter(TrackSessionRecord.Columns.id == update.id)
+      .updateAll(db, [
+        TrackSessionRecord.Columns.endTimestamp_unix.set(to: update.endTimestamp_unix),
+        TrackSessionRecord.Columns.totalDuration_s.set(to: update.totalDuration_s),
+        TrackSessionRecord.Columns.totalDistanceOverGround_m.set(to: update.totalDistanceOverGround_m),
+        TrackSessionRecord.Columns.southLatitude_deg.set(to: update.southLatitude_deg),
+        TrackSessionRecord.Columns.northLatitude_deg.set(to: update.northLatitude_deg),
+        TrackSessionRecord.Columns.westLongitude_deg.set(to: update.westLongitude_deg),
+        TrackSessionRecord.Columns.eastLongitude_deg.set(to: update.eastLongitude_deg),
+        TrackSessionRecord.Columns.maxSpeedOverGround_mps.set(to: update.maxSpeedOverGround_mps),
+        TrackSessionRecord.Columns.segmentCount.set(to: update.segmentCount),
+        TrackSessionRecord.Columns.totalPointCount.set(to: update.totalPointCount)
+      ])
   }
   
   public func insertSession(_ session: TrackSessionRecord) {
