@@ -449,6 +449,15 @@ final class AnchorService {
   }
   
   func silenceAlarm() {
+    // CRITICAL MARINE SAFETY: Never arm a hidden pre-mute outside `.dragging`.
+    // A late Lock Screen or notification silence tap after auto-resolution or re-arming would
+    // otherwise silence the next real drag alarm with no visible muted indicator.
+    // Still stop any residual siren defensively without setting `isMuted`.
+    guard status == .dragging else {
+      Logger.anchor.info("⚓️ Ignoring silenceAlarm() while status is \(String(describing: self.status), privacy: .public); ensuring siren is stopped without muting.")
+      alarmAudioService.stopSiren()
+      return
+    }
     Logger.anchor.info("⚓️ Silencing anchor alarm notifications.")
     isMuted = true
     alarmAudioService.stopSiren()

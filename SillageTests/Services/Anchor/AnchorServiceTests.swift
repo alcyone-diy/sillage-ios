@@ -475,6 +475,38 @@ final class AnchorServiceTests: XCTestCase {
     XCTAssertEqual(service.status, .dragging)
     XCTAssertEqual(mockNotif.sentNotifications.count, 2) // Notification triggers again!
   }
+
+  func testAnchorService_silenceAlarm_whenArmed_doesNotMuteOrSuppressFutureDragging() async throws {
+    let anchorCoord = CLLocationCoordinate2D(latitude: 45.0, longitude: -1.0)
+    service.arm(coordinate: anchorCoord, radius: Measurement(value: 50, unit: .meters))
+    XCTAssertEqual(service.status, .armed)
+    XCTAssertFalse(service.isMuted)
+
+    // Simulate a late Lock Screen / notification silence tap arriving after auto-resolution or re-arming.
+    service.silenceAlarm()
+
+    XCTAssertFalse(service.isMuted, "silenceAlarm() outside .dragging must never arm a hidden pre-mute")
+    XCTAssertEqual(mockAudio.stopSirenCallCount, 1, "Defensive siren stop should still execute")
+
+    // A subsequent real dragging event must still trigger both siren and critical notification.
+    let draggingFix = NavigationFix(
+      coordinate: CLLocationCoordinate2D(latitude: 45.001, longitude: -1.0), // ~111m away
+      horizontalAccuracy: Measurement(value: 10.0, unit: .meters),
+      courseOverGround: nil,
+      courseOverGroundAccuracy: nil,
+      speedOverGround: nil,
+      speedOverGroundAccuracy: nil,
+      timestamp: Date()
+    )
+    mockGPS.simulateFix(draggingFix)
+    try await waitFor { self.service.status == .dragging && self.mockNotif.sentNotifications.count == 1 }
+
+    XCTAssertEqual(service.status, .dragging)
+    XCTAssertFalse(service.isMuted)
+    XCTAssertEqual(mockAudio.startSirenCallCount, 1)
+    XCTAssertTrue(mockAudio.isPlaying)
+    XCTAssertEqual(mockNotif.sentNotifications.count, 1)
+  }
   
   func testAnchorService_hysteresis_fixOutsideResetsInsideCount() async throws {
     let anchorCoord = CLLocationCoordinate2D(latitude: 45.0, longitude: -1.0)
