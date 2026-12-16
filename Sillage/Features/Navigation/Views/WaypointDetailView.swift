@@ -18,15 +18,27 @@ struct WaypointDetailView: View {
   @Environment(AppViewModel.self) private var appViewModel: AppViewModel?
   @Environment(PanelManagerViewModel.self) private var panelManager: PanelManagerViewModel?
   @Environment(RouteService.self) private var routeService
+  @Environment(ActiveNavigationService.self) private var activeNavigationService
 
   @Bindable var viewModel: WaypointDetailViewModel
-  var onGoToRequested: ((String) -> Void)?
-  var onCancelNavigationRequested: (() -> Void)?
   var onModifyPositionRequested: (() -> Void)?
   
   @State private var showDeleteConfirmation = false
   @State private var showMoveConfirmation = false
   @State private var showActiveRouteBlock = false
+  @State private var pendingGoToWaypointID: String?
+
+  private var goToAction: GoToPanelAction {
+    let viewModel = self.viewModel
+    return GoToPanelAction(
+      activeNavigationService: activeNavigationService,
+      panelManager: panelManager,
+      pendingWaypointID: $pendingGoToWaypointID,
+      onError: { [weak viewModel] error in
+        viewModel?.activeError = error
+      }
+    )
+  }
   
   private var screenActions: [MarineScreenAction] {
     guard viewModel.isEditable else {
@@ -208,7 +220,7 @@ struct WaypointDetailView: View {
       if let waypointID = viewModel.editingWaypointID {
         if viewModel.isGoTo {
           Button(action: {
-            onCancelNavigationRequested?()
+            goToAction.stop()
           }) {
             HStack {
               Image(marineIcon: .stop)
@@ -218,7 +230,7 @@ struct WaypointDetailView: View {
           .buttonStyle(MarineButtonStyle(.cancel))
         } else {
           Button(action: {
-            onGoToRequested?(waypointID)
+            goToAction.start(waypointID: waypointID)
           }) {
             HStack {
               Image(marineIcon: .waypoint)
@@ -249,6 +261,7 @@ struct WaypointDetailView: View {
     } message: {
       Text("This waypoint belongs to the route being sailed and cannot be moved. Stop the navigation first.")
     }
+    .goToPanelConfirmation(using: goToAction)
     .confirmationDialog("Move Waypoint?", isPresented: $showMoveConfirmation, titleVisibility: .visible) {
       Button("Move in Routes Too") {
         save(detachingRoutePoints: false)

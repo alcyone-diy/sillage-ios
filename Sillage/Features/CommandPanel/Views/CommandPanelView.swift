@@ -19,9 +19,7 @@ struct CommandPanelView: View {
   @Environment(AppViewModel.self) private var appViewModel
   @Environment(AppEnvironment.self) private var appEnvironment
   @Environment(\.marineTheme) private var marineTheme
-  @Environment(WaypointService.self) private var waypointService
   @Environment(RouteService.self) private var routeService
-  @Environment(ActiveNavigationService.self) private var activeNavigationService
   @Environment(TrackRecordingService.self) private var trackRecordingService
   @Environment(BarometerViewModel.self) private var barometerViewModel
   @Environment(PermissionService.self) private var permissionService
@@ -248,10 +246,7 @@ struct CommandPanelView: View {
     case .tracks:
       TracksManagerView()
     case .waypoints:
-      WaypointListContainer(
-        waypointService: waypointService,
-        activeNavigationService: activeNavigationService
-      )
+      WaypointListView()
     case .routes:
       RouteListView()
     case .routeDetail(let id):
@@ -449,26 +444,5 @@ struct CommandPanelView: View {
       if case .waypointDraft(let item) = destination { return item.id == draftItemID }
       return false
     }
-  }
-}
-
-@MainActor
-private struct WaypointListContainer: View {
-  @State private var viewModel: WaypointListViewModel
-
-  init(
-    waypointService: WaypointService,
-    activeNavigationService: ActiveNavigationService
-  ) {
-    _viewModel = State(
-      wrappedValue: WaypointListViewModel(
-        waypointService: waypointService,
-        activeNavigationService: activeNavigationService
-      )
-    )
-  }
-
-  var body: some View {
-    WaypointListView(viewModel: viewModel)
   }
 }

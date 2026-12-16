@@ -428,7 +428,7 @@ final class MapCalloutViewModel {
     isCurrentTarget: Bool,
     activeNavigationService: ActiveNavigationService
   ) async {
-    if !isCurrentTarget && activeNavigationService.isActive {
+    if !isCurrentTarget && activeNavigationService.willReplaceNavigation(forGoTo: waypointID) {
       pendingGoToWaypointID = waypointID
       return
     }
@@ -466,7 +466,6 @@ final class MapCalloutViewModel {
       try await activeNavigationService.setDestination(waypointID: nil)
       dismiss()
     } catch {
-      Logger.navigation.error("Failed to clear active GoTo destination: \(error.localizedDescription, privacy: .public)")
       activeError = error
     }
   }
@@ -499,7 +498,6 @@ final class MapCalloutViewModel {
       }
       dismiss()
     } catch {
-      Logger.navigation.error("Failed to update GoTo destination for waypoint \(waypointID, privacy: .public): \(error.localizedDescription, privacy: .public)")
       activeError = error
     }
   }

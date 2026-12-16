@@ -9,7 +9,6 @@
 //
 
 import SwiftUI
-import OSLog
 
 /// Confirmation screen before sailing a route: direction, first point to head for, and the warning when it replaces
 /// another navigation. The first leg always goes directly from the boat to the chosen point.
@@ -140,7 +139,6 @@ struct RouteStartView: View {
         try await activeNavigationService.startRoute(routeID: routeID, direction: direction, startIndex: startIndex)
         panelManager?.closePanel()
       } catch {
-        Logger.navigation.error("Failed to start route \(routeID, privacy: .public): \(error.localizedDescription, privacy: .public)")
         self.startError = error
       }
     }

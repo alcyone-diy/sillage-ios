@@ -1035,4 +1035,30 @@ struct ActiveNavigationServiceTests {
 
     await harness.tearDown()
   }
+
+  @Test("willReplaceNavigation(forGoTo:) flags active routes and different Go To waypoints only")
+  func willReplaceNavigationForGoTo() async throws {
+    let harness = await Harness(db: try DatabaseManager.inMemory())
+    let waypointService = WaypointService(databaseManager: harness.db)
+    let wp1 = Self.makeWaypoint(id: "wp-1", name: "Quiberon", coordinate: CLLocationCoordinate2D(latitude: 47.48, longitude: -3.12))
+    let wp2 = Self.makeWaypoint(id: "wp-2", name: "Houat", coordinate: CLLocationCoordinate2D(latitude: 47.39, longitude: -2.96))
+    try await waypointService.saveWaypoint(wp1)
+    try await waypointService.saveWaypoint(wp2)
+    let route = try await makeRoute(in: harness)
+
+    // Idle: starting Go To never replaces anything.
+    #expect(!harness.service.willReplaceNavigation(forGoTo: wp1.id))
+
+    // Active Go To toward wp1: targeting wp1 again is not a replacement, targeting wp2 is.
+    try await harness.service.setDestination(waypointID: wp1.id)
+    #expect(!harness.service.willReplaceNavigation(forGoTo: wp1.id))
+    #expect(harness.service.willReplaceNavigation(forGoTo: wp2.id))
+
+    // Active route: any Go To replaces the route.
+    try await harness.service.startRoute(routeID: route.id, direction: .forward, startIndex: 0)
+    #expect(harness.service.willReplaceNavigation(forGoTo: wp1.id))
+    #expect(harness.service.willReplaceNavigation(forGoTo: wp2.id))
+
+    await harness.tearDown()
+  }
 }

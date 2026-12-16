@@ -16,16 +16,23 @@ import CoreLocation
 struct WaypointListView: View {
   @Environment(\.marineTheme) private var marineTheme
   @Environment(WaypointService.self) private var waypointService
+  @Environment(ActiveNavigationService.self) private var activeNavigationService
   @Environment(ChartViewModel.self) private var chartViewModel
   @Environment(AppViewModel.self) private var appViewModel
   @Environment(PanelManagerViewModel.self) private var panelManager
   @Environment(RouteService.self) private var routeService
-  @Bindable var viewModel: WaypointListViewModel
   @State private var waypointToDelete: Waypoint?
   @State private var pendingGoToWaypointID: String?
+  @State private var activeError: (any Error)?
 
-  private var replacesCurrentNavigation: Bool {
-    viewModel.isNavigationActive
+  private var goToAction: GoToPanelAction {
+    let activeError = $activeError
+    return GoToPanelAction(
+      activeNavigationService: activeNavigationService,
+      panelManager: panelManager,
+      pendingWaypointID: $pendingGoToWaypointID,
+      onError: { activeError.wrappedValue = $0 }
+    )
   }
   
   private var screenActions: [MarineScreenAction] {
@@ -39,35 +46,31 @@ struct WaypointListView: View {
   var body: some View {
     List {
       Section {
-        if viewModel.waypoints.isEmpty {
+        if waypointService.currentWaypoints.isEmpty {
           Text("No saved waypoints yet")
             .foregroundStyle(.secondary)
             .marineFont(.body)
             .listRowBackground(Color.clear)
             .marineListCell()
         } else {
-          ForEach(viewModel.waypoints) { waypoint in
+          ForEach(waypointService.currentWaypoints) { waypoint in
             NavigationLink(value: PanelManagerViewModel.CommandDestination.waypointDetail(waypoint.id, waypoint: waypoint)) {
               WaypointRowView(
                 waypoint: waypoint,
-                isGoTo: viewModel.goToWaypointID == waypoint.id
+                isGoTo: activeNavigationService.goToWaypointID == waypoint.id
               )
             }
               .swipeActions(edge: .leading) {
-                if viewModel.goToWaypointID == waypoint.id {
+                if activeNavigationService.goToWaypointID == waypoint.id {
                   Button {
-                    requestDestination(waypointID: nil, closePanelOnSuccess: false)
+                    goToAction.stop()
                   } label: {
                     Label("Stop", systemImage: MarineIcon.stop.rawValue)
                   }
                   .tint(marineTheme.colors.cancelAction)
                 } else {
                   Button {
-                    if replacesCurrentNavigation {
-                      pendingGoToWaypointID = waypoint.id
-                    } else {
-                      requestDestination(waypointID: waypoint.id, closePanelOnSuccess: true)
-                    }
+                    goToAction.start(waypointID: waypoint.id)
                   } label: {
                     Label("Go To", systemImage: MarineIcon.waypoint.rawValue)
                   }
@@ -103,7 +106,7 @@ struct WaypointListView: View {
       presenting: waypointToDelete
     ) { waypoint in
       Button("Delete", role: .destructive) {
-        viewModel.deleteWaypoint(waypoint)
+        delete(waypoint)
       }
       Button("Cancel", role: .cancel) {
         waypointToDelete = nil
@@ -111,19 +114,14 @@ struct WaypointListView: View {
     } message: { waypoint in
       Text(routeService.waypointDeletionMessage(forWaypointID: waypoint.id))
     }
-    .replaceNavigationConfirmation(
-      item: $pendingGoToWaypointID,
-      for: .goTo
-    ) { waypointID in
-      requestDestination(waypointID: waypointID, replacingActiveRoute: true, closePanelOnSuccess: true)
-    }
+    .goToPanelConfirmation(using: goToAction)
     .alert(
       "Error",
       isPresented: Binding(
-        get: { viewModel.activeError != nil },
-        set: { if !$0 { viewModel.activeError = nil } }
+        get: { activeError != nil },
+        set: { if !$0 { activeError = nil } }
       ),
-      presenting: viewModel.activeError
+      presenting: activeError
     ) { _ in
       Button("OK", role: .cancel) { }
     } message: { error in
@@ -131,22 +129,15 @@ struct WaypointListView: View {
     }
   }
 
-  private func requestDestination(
-    waypointID: String?,
-    replacingActiveRoute: Bool = false,
-    closePanelOnSuccess: Bool
-  ) {
-    let viewModel = self.viewModel
-    let panelManager = self.panelManager
-    Task { @MainActor [weak viewModel, weak panelManager] in
-      guard let viewModel else { return }
-      // Close the panel only after setDestination succeeds; otherwise the error alert is dismissed with the panel.
-      let succeeded = await viewModel.setDestination(
-        waypointID: waypointID,
-        replacingActiveRoute: replacingActiveRoute
-      )
-      if succeeded && closePanelOnSuccess {
-        panelManager?.closePanel()
+  private func delete(_ waypoint: Waypoint) {
+    let waypointService = self.waypointService
+    let waypointID = waypoint.id
+    let activeError = $activeError
+    Task { @MainActor [weak waypointService] in
+      do {
+        try await waypointService?.deleteWaypoint(id: waypointID)
+      } catch {
+        activeError.wrappedValue = error
       }
     }
   }
@@ -226,11 +217,6 @@ struct WaypointDetailContainer: View {
   @Environment(PanelManagerViewModel.self) private var panelManager
   @State private var state: LoadState = .loading
   @State private var reloadTrigger = 0
-  @State private var pendingGoToWaypointID: String?
-
-  private var replacesCurrentNavigation: Bool {
-    activeNavigationService.isActive
-  }
 
   private struct LoadTaskTrigger: Equatable {
     let waypointID: String
@@ -255,16 +241,6 @@ struct WaypointDetailContainer: View {
       case .loaded(let viewModel):
         WaypointDetailView(
           viewModel: viewModel,
-          onGoToRequested: { waypointID in
-            if replacesCurrentNavigation {
-              pendingGoToWaypointID = waypointID
-            } else {
-              requestGoTo(waypointID: waypointID, viewModel: viewModel)
-            }
-          },
-          onCancelNavigationRequested: {
-            requestCancelNavigation(viewModel: viewModel)
-          },
           onModifyPositionRequested: {
             startPositionAdjustment(for: viewModel)
           }
@@ -294,14 +270,6 @@ struct WaypointDetailContainer: View {
     }
     .task(id: LoadTaskTrigger(waypointID: waypointID, reloadTrigger: reloadTrigger)) {
       await loadData()
-    }
-    .replaceNavigationConfirmation(
-      item: $pendingGoToWaypointID,
-      for: .goTo
-    ) { pendingWaypointID in
-      if case .loaded(let viewModel) = state {
-        requestGoTo(waypointID: pendingWaypointID, replacingActiveRoute: true, viewModel: viewModel)
-      }
     }
   }
 
@@ -385,39 +353,6 @@ struct WaypointDetailContainer: View {
     viewModel?.endEditPreview()
     if let viewModel, appViewModel?.activeWaypointDetailViewModel === viewModel {
       appViewModel?.activeWaypointDetailViewModel = nil
-    }
-  }
-
-  private func requestGoTo(
-    waypointID: String,
-    replacingActiveRoute: Bool = false,
-    viewModel: WaypointDetailViewModel
-  ) {
-    let activeNavigationService = self.activeNavigationService
-    let panelManager = self.panelManager
-    Task { @MainActor [weak activeNavigationService, weak panelManager, weak viewModel] in
-      guard let activeNavigationService else { return }
-      do {
-        try await activeNavigationService.setDestination(
-          waypointID: waypointID,
-          replacingActiveRoute: replacingActiveRoute
-        )
-        panelManager?.closePanel()
-      } catch {
-        viewModel?.activeError = error
-      }
-    }
-  }
-
-  private func requestCancelNavigation(viewModel: WaypointDetailViewModel) {
-    let activeNavigationService = self.activeNavigationService
-    Task { @MainActor [weak activeNavigationService, weak viewModel] in
-      guard let activeNavigationService else { return }
-      do {
-        try await activeNavigationService.setDestination(waypointID: nil)
-      } catch {
-        viewModel?.activeError = error
-      }
     }
   }
 }
