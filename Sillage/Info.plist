@@ -34,6 +34,8 @@
 	<false/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>NSAlarmKitUsageDescription</key>
+	<string>Sillage uses system alarms to wake you with a full-screen alert if your anchor drags while the screen is locked or silent mode is enabled.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Sillage requires your background location to record your GPS track and maintain navigation alarms while the screen is off.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

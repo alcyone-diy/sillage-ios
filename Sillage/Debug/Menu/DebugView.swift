@@ -390,6 +390,17 @@ struct DebugView: View {
             .marineFont(.body)
         }
         .marineListCell()
+
+        NavigationLink(value: PanelManagerViewModel.CommandDestination.alarmKitPoC) {
+          HStack {
+            Text("AlarmKit Hardware PoC (iOS 26+)")
+              .marineFont(.body)
+            Spacer()
+            Image(systemName: "alarm.waves.left.and.right")
+              .foregroundStyle(.secondary)
+          }
+        }
+        .marineListCell()
       } header: {
         Text("Notification Testing").marineSectionHeader()
       }

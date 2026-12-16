@@ -213,7 +213,8 @@ final class PanelManagerViewModelTests: XCTestCase {
     ]
 #if DEBUG
     destinations.append(.debugMenu)
-    let expectedCount = 22
+    destinations.append(.alarmKitPoC)
+    let expectedCount = 23
 #else
     let expectedCount = 21
 #endif

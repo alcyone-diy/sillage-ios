@@ -52,6 +52,7 @@ public final class PanelManagerViewModel {
     case modelsInfo
 #if DEBUG
     case debugMenu
+    case alarmKitPoC
 #endif
     case checklists
     case checklistCategories

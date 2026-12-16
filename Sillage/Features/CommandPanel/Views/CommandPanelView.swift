@@ -321,6 +321,8 @@ struct CommandPanelView: View {
 #if DEBUG
     case .debugMenu:
       DebugView(keychainManager: appEnvironment.keychainManager)
+    case .alarmKitPoC:
+      AlarmKitPoCView()
 #endif
     case .checklists:
       ChecklistTemplateListView(
