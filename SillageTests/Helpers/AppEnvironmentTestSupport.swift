@@ -26,6 +26,7 @@ func makeTestOverrides(userDefaults: UserDefaults) throws -> AppEnvironment.Over
   overrides.userDefaults = userDefaults
   overrides.useDatabaseManager(try DatabaseManager.inMemory())
   overrides.useAnchorStateStore(MockAppEnvironmentAnchorStateStore())
+  overrides.anchorLiveActivityClient = NoOpAnchorLiveActivityClient()
   overrides.positioningService = MockPositioningService()
   overrides.chartDownloaderSessionConfiguration = MockURLProtocol.makeMockConfiguration()
   overrides.isProtectedDataAvailable = { true }

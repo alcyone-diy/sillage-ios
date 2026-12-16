@@ -293,6 +293,11 @@ final class AppEnvironment {
       preferencesService: preferencesService,
       debugContext: debugContext
     )
+    let anchorLiveActivityController = makeAnchorLiveActivityController(
+      anchorService: anchorService,
+      overrides: overrides,
+      debugContext: debugContext
+    )
 
     // Cartography & GeoGarage Session Orchestration
     let chartStorageService = ChartStorageService()
@@ -431,6 +436,7 @@ final class AppEnvironment {
       geoGarageDownloadService: geoGarage.downloadService,
       geoGarageOfflineTileProvider: geoGarage.offlineTileProvider,
       anchorService: anchorService,
+      anchorLiveActivityController: anchorLiveActivityController,
       kinematicsService: navServices.kinematicsService,
       appViewModel: appViewModel,
       chartViewModel: chartViewModel,
@@ -460,6 +466,9 @@ final class AppEnvironment {
     Logger.system.info("✅ AppEnvironment bootstrap complete. Transitioning to ready.")
     state = .ready(container)
     self.bootstrapOverrides = nil
+    // Start after `state = .ready(container)` with zero suspension points in between so
+    // `SillageApp`'s `scenePhase == .active` foreground hook can never miss initial reconciliation.
+    container.anchorLiveActivityController.start()
 
     if !self.needsProtectedDataHydration {
       geoGarage.coordinator.schedulePackageSecretRestore()
@@ -697,6 +706,32 @@ final class AppEnvironment {
       backgroundMonitoringService: backgroundMonitoringService,
       alarmAudioService: alarmAudioService,
       stateStore: anchorStateStore
+    )
+  }
+
+  private func makeAnchorLiveActivityController(
+    anchorService: AnchorService,
+    overrides: Overrides,
+    debugContext: DebugBootstrapContext
+  ) -> AnchorLiveActivityController {
+    let client: any AnchorLiveActivityClientProtocol
+    if let overrideClient = overrides.anchorLiveActivityClient {
+      client = overrideClient
+    } else {
+      #if DEBUG
+      if debugContext.scenario?.shotRequest != nil {
+        client = NoOpAnchorLiveActivityClient()
+      } else {
+        client = ActivityKitAnchorLiveActivityClient()
+      }
+      #else
+      client = ActivityKitAnchorLiveActivityClient()
+      #endif
+    }
+
+    return AnchorLiveActivityController(
+      anchorService: anchorService,
+      client: client
     )
   }
 

@@ -115,6 +115,7 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
   private func performTerminationWarning() {
     Logger.system.info("performTerminationWarning called.")
     guard let backingEnvironment, case .ready(let container) = backingEnvironment.state else { return }
+    container.anchorLiveActivityController.handleApplicationWillTerminate()
     let trackService = container.trackRecordingService
     let isTracking: Bool = {
       switch trackService.state {

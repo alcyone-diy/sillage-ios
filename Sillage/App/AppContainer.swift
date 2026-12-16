@@ -33,6 +33,7 @@ extension AppEnvironment {
     let geoGarageDownloadService: GeoGarageDownloadService
     let geoGarageOfflineTileProvider: GeoGarageOfflineTileProvider
     let anchorService: AnchorService
+    let anchorLiveActivityController: AnchorLiveActivityController
     let kinematicsService: VesselKinematicsService
 
     let appViewModel: AppViewModel

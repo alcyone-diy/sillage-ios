@@ -31,6 +31,9 @@ struct SillageApp: App {
       switch newPhase {
       case .active:
         appDelegate.handleProtectedDataAvailabilityChange()
+        if case .ready(let container) = appDelegate.environment.state {
+          container.anchorLiveActivityController.handleDidBecomeActive()
+        }
       case .background:
         performEmergencySave()
       case .inactive:
