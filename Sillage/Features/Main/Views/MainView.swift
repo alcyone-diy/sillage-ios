@@ -195,7 +195,10 @@ struct ContentView: View {
         if chartCatalogService.currentChartSource != nil {
           MapLibreView(
             compassMargins: compassMargins(for: controlsLayout, safeArea: geo.safeAreaInsets),
-            compassScale: fabSide / MarineTheme.Spacing.compassSize
+            compassScale: fabSide / MarineTheme.Spacing.compassSize,
+            onAnchorTapped: {
+              panelManagerViewModel.openAnchorAlarmPanel()
+            }
           )
             .ignoresSafeArea() // Essential for full-screen immersion
         } else {

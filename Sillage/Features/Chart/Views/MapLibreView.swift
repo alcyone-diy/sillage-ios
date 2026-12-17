@@ -30,6 +30,8 @@ struct MapLibreView: UIViewRepresentable {
   /// Visual scale of the native compass so it matches the FAB diameter. A `transform` scales around the center,
   /// so the margins above (computed for the 40 pt layout box) keep the compass centered.
   var compassScale: CGFloat
+  /// Invoked when the user taps a dropped anchor icon on the chart.
+  var onAnchorTapped: @MainActor () -> Void
 
   var interactionState: ChartInteractionState {
     chartViewModel.interactionState(
@@ -49,6 +51,35 @@ struct MapLibreView: UIViewRepresentable {
     let factor = scale / currentScale
     guard abs(factor - 1) > 0.001 else { return }
     compassView.transform = current.scaledBy(x: factor, y: factor)
+  }
+
+  /// Pure screen-space hit-test deciding whether a single map tap at `touchPoint` hits a dropped anchor icon.
+  /// Excludes `.setup` previews (anchor not yet dropped) and active tool/Focus Mode interaction states so tapping
+  /// near the anchor never hijacks measurement pins or confirmation cards.
+  nonisolated static func isAnchorIconHit(
+    at touchPoint: CGPoint,
+    anchor: AnchorVisualState?,
+    interactionState: ChartInteractionState,
+    hitRadius: CGFloat,
+    project: (CLLocationCoordinate2D) -> CGPoint
+  ) -> Bool {
+    guard hitRadius >= 0 else { return false }
+    switch interactionState {
+    case .browsing, .callout:
+      break
+    case .measuring, .selectingOfflineRegion, .adjustingAnchor, .preparingDropAnchor, .pickingPosition, .buildingRoute:
+      return false
+    }
+    guard let anchor,
+          anchor.status.isDropped,
+          CLLocationCoordinate2DIsValid(anchor.pointCoordinate) else {
+      return false
+    }
+    let anchorPoint = project(anchor.pointCoordinate)
+    guard anchorPoint.x.isFinite, anchorPoint.y.isFinite else {
+      return false
+    }
+    return hypot(touchPoint.x - anchorPoint.x, touchPoint.y - anchorPoint.y) <= hitRadius
   }
 
   /// Observes a network connectivity stream and triggers `onReconnect` strictly on `false -> true`
@@ -487,8 +518,34 @@ struct MapLibreView: UIViewRepresentable {
             self?.parent.chartViewModel.chartInteractedByUser()
           }
         )
-      case .browsing, .callout, .selectingOfflineRegion, .adjustingAnchor, .preparingDropAnchor, .pickingPosition, .buildingRoute:
+      case .browsing, .callout:
+        handleAnchorTap(sender, in: mapView)
+      case .selectingOfflineRegion, .adjustingAnchor, .preparingDropAnchor, .pickingPosition, .buildingRoute:
         break
+      }
+    }
+
+    private func handleAnchorTap(_ sender: UITapGestureRecognizer, in mapView: MLNMapView) {
+      guard mapView.style != nil else { return }
+      let touchPoint = sender.location(in: mapView)
+      // Ignore taps landing on MapLibre's native compass subview so resetting North-Up never opens
+      // the anchor dialog when the anchor icon happens to sit behind the compass.
+      let compassView = mapView.compassView
+      if !compassView.isHidden,
+         compassView.alpha > 0,
+         compassView.point(inside: mapView.convert(touchPoint, to: compassView), with: nil) {
+        return
+      }
+
+      if MapLibreView.isAnchorIconHit(
+        at: touchPoint,
+        anchor: parent.overlayViewModel.anchorVisualState,
+        interactionState: parent.interactionState,
+        hitRadius: parent.marineTheme.metrics.mapHandleHitRadius,
+        project: { mapView.convert($0, toPointTo: mapView) }
+      ) {
+        Logger.anchor.info("User tapped dropped anchor icon on chart")
+        parent.onAnchorTapped()
       }
     }
 

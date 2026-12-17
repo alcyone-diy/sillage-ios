@@ -16,6 +16,16 @@ enum AnchorVisualStatus: String, Equatable, Sendable {
   case dropped
   case armed
   case dragging
+
+  /// Whether the anchor has actually been dropped on the seabed (excluding pre-drop setup previews).
+  var isDropped: Bool {
+    switch self {
+    case .setup:
+      return false
+    case .dropped, .armed, .dragging:
+      return true
+    }
+  }
 }
 
 struct AnchorVisualState: Equatable, Sendable {
