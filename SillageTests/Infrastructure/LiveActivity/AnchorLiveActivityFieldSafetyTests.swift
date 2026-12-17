@@ -172,7 +172,9 @@ private final class FieldSafetyHarness {
 
   func start() async throws {
     liveActivityController.start()
-    try await waitUntil { self.gps.isSubscribed }
+    if anchorService.status != .inactive {
+      try await waitUntil { self.gps.isSubscribed }
+    }
     await settle()
   }
 
@@ -414,7 +416,8 @@ struct AnchorLiveActivityFieldSafetyTests {
     defer { inactiveHarness.stop() }
 
     let currentFix = try inactiveHarness.makeFix(distanceMeters: 0, bearingDegrees: 0, accuracyMeters: 4)
-    try await inactiveHarness.deliverActiveFix(currentFix)
+    inactiveHarness.gps.lastKnownLocation = currentFix
+    #expect(!inactiveHarness.gps.isSubscribed)
     #expect(inactiveHarness.liveActivityClient.requests.isEmpty)
 
     inactiveHarness.anchorService.simulateDebugDragging()

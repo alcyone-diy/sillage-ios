@@ -473,10 +473,11 @@ struct AnchorAlertOrchestratorTests {
       stateStore: store,
       alertOrchestrator: orchestrator
     )
-    #expect(await waitUntil { gps.isSubscribed })
+    #expect(!gps.isSubscribed)
 
     // Arming succeeds even when AlarmKit permission is denied and triggers best-effort permission request.
     service.arm(coordinate: anchorCoord, radius: radius)
+    #expect(gps.isSubscribed)
     #expect(service.status == .armed)
     #expect(audio.prepareAudioSessionCallCount == 1)
     #expect(await waitUntil { permissions.requestAlarmAuthorizationCallCount == 1 })

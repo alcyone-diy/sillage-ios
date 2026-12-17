@@ -41,11 +41,14 @@ public struct AnchorEvaluator: Sendable {
   ///   - fix: The incoming domain GPS fix containing coordinates, SOG, COG, and horizontal accuracy.
   ///   - watch: The active anchor watch containing target anchor coordinate and configured radius.
   ///   - currentStatus: The current anchor watch status (.armed, .dragging, etc.).
+  ///   - precomputedDistance: Optional geodesic distance already computed between `watch.coordinate` and `fix.coordinate`
+  ///     to avoid a redundant Vincenty calculation on the 1 Hz anchor loop.
   /// - Returns: An `AnchorEvaluationResult` indicating the state transition decision.
   public func evaluate(
     fix: NavigationFix,
     watch: AnchorWatch,
-    currentStatus: AnchorStatus
+    currentStatus: AnchorStatus,
+    precomputedDistance: Measurement<UnitLength>? = nil
   ) -> AnchorEvaluationResult {
     guard let targetCoordinate = watch.coordinate else {
       return .maintainState
@@ -67,12 +70,27 @@ public struct AnchorEvaluator: Sendable {
       return .maintainState
     }
 
-    guard let currentDistance = targetCoordinate.geodesicDistance(to: fix.coordinate) else {
-      // Never auto-resolve an active dragging alarm or silently ignore invalid coordinates (e.g. NaN / kCLLocationCoordinate2DInvalid).
-      if currentStatus == .armed {
-        return .triggerAlarm(reason: .gpsSignalLost)
+    // Reuse caller-computed geodesic distance when provided to avoid running Vincenty twice per fix.
+    // Validate explicitly rather than falling back via `??` so corrupted values (NaN / Inf / negative)
+    // can never bypass the radius check and auto-resolve an active dragging alarm.
+    let currentDistance: Measurement<UnitLength>
+    if let precomputedDistance {
+      guard precomputedDistance.value.isFinite, precomputedDistance >= zeroDistance else {
+        if currentStatus == .armed {
+          return .triggerAlarm(reason: .gpsSignalLost)
+        }
+        return .maintainState
       }
-      return .maintainState
+      currentDistance = precomputedDistance
+    } else {
+      guard let computedDistance = targetCoordinate.geodesicDistance(to: fix.coordinate) else {
+        // Never auto-resolve an active dragging alarm or silently ignore invalid coordinates (e.g. NaN / kCLLocationCoordinate2DInvalid).
+        if currentStatus == .armed {
+          return .triggerAlarm(reason: .gpsSignalLost)
+        }
+        return .maintainState
+      }
+      currentDistance = computedDistance
     }
 
     // State Transition Rules

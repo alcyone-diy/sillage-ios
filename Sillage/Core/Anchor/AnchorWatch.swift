@@ -53,19 +53,30 @@ nonisolated public struct AnchorWatch: Codable, Sendable, Equatable {
   /// Appends a new swing sample while purging points older than `maxAge` (default 24 hours)
   /// and bounding maximum array capacity to `maxPoints` (default 1000) to ensure memory safety.
   /// Technical Design Choice: Purely spatial sampling ensures that stationary vessels do not
-  /// flood the circular buffer over long anchorage periods.
+  /// flood the circular buffer over long anchorage periods. Mutates `swingHistory` in place
+  /// in a single pass (`removeAll(where:)`, safe even under backwards clock jumps) and trims
+  /// to `maxPoints - 1` before appending so the buffer never grows past `maxPoints`.
   public mutating func appendSwingPoint(
     _ point: AnchorSwingPoint,
     maxAge: TimeInterval = 24 * 3600,
     maxPoints: Int = 1000
   ) {
-    let cutoff = point.timestamp.addingTimeInterval(-maxAge)
-    var updated = swingHistory.filter { $0.timestamp >= cutoff }
-    updated.append(point)
-    if updated.count > maxPoints {
-      updated.removeFirst(updated.count - maxPoints)
+    guard maxPoints > 0 else {
+      swingHistory.removeAll(keepingCapacity: true)
+      return
     }
-    self.swingHistory = updated
+
+    let cutoff = point.timestamp.addingTimeInterval(-maxAge)
+    swingHistory.removeAll { $0.timestamp < cutoff }
+
+    let capacityDropCount = swingHistory.count + 1 - maxPoints
+    if capacityDropCount >= swingHistory.count {
+      swingHistory.removeAll(keepingCapacity: true)
+    } else if capacityDropCount > 0 {
+      swingHistory.removeFirst(capacityDropCount)
+    }
+
+    swingHistory.append(point)
   }
 
   private enum CodingKeys: String, CodingKey {

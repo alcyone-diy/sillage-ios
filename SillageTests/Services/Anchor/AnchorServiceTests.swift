@@ -290,7 +290,7 @@ final class AnchorServiceTests: XCTestCase {
       alarmAudioService: mockAudio,
       stateStore: mockStateStore
     )
-    try await waitFor { self.mockGPS.isSubscribed }
+    XCTAssertFalse(mockGPS.isSubscribed)
   }
   
   func testAnchorService_triggersAlarm_InvalidAccuracy_MinusOne() async throws {
@@ -702,7 +702,7 @@ final class AnchorServiceTests: XCTestCase {
       now: { clock.date },
       monotonicNow: { clock.instant }
     )
-    try await waitFor { self.mockGPS.isSubscribed }
+    XCTAssertFalse(mockGPS.isSubscribed)
     return clockedService
   }
 
@@ -728,6 +728,7 @@ final class AnchorServiceTests: XCTestCase {
   func testAnchorService_drop_withStaleLatestFix_fallsBackToPendingPosition() async throws {
     let clock = TestClock()
     let clockedService = try await makeClockedService(clock)
+    clockedService.startSetupLocationUpdates()
     try await deliver(makeClockedFix(latitude: 10.0, clock: clock, ageSeconds: 300), to: clockedService)
     mockGPS.lastKnownLocation = nil
 
@@ -741,6 +742,7 @@ final class AnchorServiceTests: XCTestCase {
   func testAnchorService_bestAvailableFix_prefersFreshLastKnownLocationOverStaleLatestFix() async throws {
     let clock = TestClock()
     let clockedService = try await makeClockedService(clock)
+    clockedService.startSetupLocationUpdates()
     try await deliver(makeClockedFix(latitude: 10.0, clock: clock, ageSeconds: 300), to: clockedService)
     mockGPS.lastKnownLocation = makeClockedFix(latitude: 11.0, clock: clock, ageSeconds: 5)
 
@@ -750,6 +752,7 @@ final class AnchorServiceTests: XCTestCase {
   func testAnchorService_bestAvailableFix_futureLatestFixDoesNotMaskFreshLastKnownLocation() async throws {
     let clock = TestClock()
     let clockedService = try await makeClockedService(clock)
+    clockedService.startSetupLocationUpdates()
     try await deliver(makeClockedFix(latitude: 10.0, clock: clock, ageSeconds: -600), to: clockedService)
     mockGPS.lastKnownLocation = makeClockedFix(latitude: 11.0, clock: clock, ageSeconds: 2)
 
@@ -869,6 +872,7 @@ final class AnchorServiceTests: XCTestCase {
   func testAnchorService_lost_discardsLatestFix() async throws {
     let clock = TestClock()
     let clockedService = try await makeClockedService(clock)
+    clockedService.startSetupLocationUpdates()
     try await deliver(makeClockedFix(latitude: 10.0, clock: clock, ageSeconds: 0), to: clockedService)
     XCTAssertNotNil(clockedService.gpsAccuracy)
 
@@ -1213,7 +1217,7 @@ final class AnchorServiceTests: XCTestCase {
       stateStore: mockStateStore,
       degradedAlertDelay: degradedAlertDelay
     )
-    try await waitFor { self.mockGPS.isSubscribed }
+    XCTAssertFalse(mockGPS.isSubscribed)
     return debouncedService
   }
 
@@ -1503,6 +1507,58 @@ final class AnchorServiceTests: XCTestCase {
 
     try await waitFor { receivedPreviews.count == 3 }
     XCTAssertNil(receivedPreviews[2])
+  }
+
+  func testAnchorService_lazyGPSSubscription_staysIdleWhenInactive_andSubscribesWhenActive() async throws {
+    let isolatedGPS = MockPositioningService()
+    let inactiveService = AnchorService(
+      positioningService: isolatedGPS,
+      preferencesService: mockPrefs,
+      notificationService: mockNotif,
+      permissionService: mockPermission,
+      backgroundMonitoringService: mockMonitoring,
+      alarmAudioService: mockAudio,
+      stateStore: MockAnchorStateStore()
+    )
+
+    XCTAssertEqual(inactiveService.status, .inactive)
+    XCTAssertFalse(isolatedGPS.isSubscribed)
+    XCTAssertEqual(isolatedGPS.locationUpdatesAccessCount, 0)
+
+    // Setup updates subscribe immediately and stop cleanly when closed while inactive.
+    inactiveService.startSetupLocationUpdates()
+    XCTAssertTrue(isolatedGPS.isSubscribed)
+    XCTAssertEqual(isolatedGPS.locationUpdatesAccessCount, 1)
+
+    inactiveService.stopSetupLocationUpdates()
+    try await waitFor { !isolatedGPS.isSubscribed }
+
+    // Drop and arm subscribe lazily when transitioning out of `.inactive`.
+    let anchorCoord = CLLocationCoordinate2D(latitude: 45.0, longitude: -1.0)
+    inactiveService.drop(coordinate: anchorCoord, radius: Measurement(value: 50, unit: .meters))
+    XCTAssertTrue(isolatedGPS.isSubscribed)
+
+    inactiveService.clear()
+    try await waitFor { !isolatedGPS.isSubscribed }
+
+    // Restoring a persisted non-inactive session subscribes on init.
+    let persistedStore = MockAnchorStateStore()
+    persistedStore.session = AnchorSessionData(
+      activeWatch: AnchorWatch(coordinate: anchorCoord, radius: Measurement(value: 50, unit: .meters)),
+      status: .dropped
+    )
+    let resumedGPS = MockPositioningService()
+    let resumedService = AnchorService(
+      positioningService: resumedGPS,
+      preferencesService: mockPrefs,
+      notificationService: mockNotif,
+      permissionService: mockPermission,
+      backgroundMonitoringService: mockMonitoring,
+      alarmAudioService: mockAudio,
+      stateStore: persistedStore
+    )
+    XCTAssertEqual(resumedService.status, .dropped)
+    XCTAssertTrue(resumedGPS.isSubscribed)
   }
 }
 

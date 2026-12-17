@@ -59,6 +59,63 @@ final class AnchorSwingTests: XCTestCase {
     XCTAssertEqual(watch.swingHistory.count, 1000)
   }
 
+  func testAnchorWatch_appendSwingPoint_nonMonotonicHistoryStillPurgesExpiredPoints() {
+    let now = Date()
+    let recentA = now.addingTimeInterval(-6 * 3600)
+    let expired = now.addingTimeInterval(-30 * 3600)
+    let recentB = now.addingTimeInterval(-2 * 3600)
+
+    // Non-monotonic timestamps (e.g. system clock jump backwards) with an expired entry after a recent one.
+    var watch = AnchorWatch(
+      coordinate: CLLocationCoordinate2D(latitude: 47.2, longitude: -1.5),
+      radius: Measurement(value: 30, unit: .meters),
+      swingHistory: [
+        AnchorSwingPoint(latitude: 47.2001, longitude: -1.5, timestamp: recentA),
+        AnchorSwingPoint(latitude: 47.2002, longitude: -1.5, timestamp: expired),
+        AnchorSwingPoint(latitude: 47.2003, longitude: -1.5, timestamp: recentB)
+      ]
+    )
+
+    let incoming = AnchorSwingPoint(latitude: 47.2004, longitude: -1.5, timestamp: now)
+    watch.appendSwingPoint(incoming, maxAge: 24 * 3600, maxPoints: 1000)
+
+    XCTAssertEqual(watch.swingHistory.map(\.timestamp), [recentA, recentB, now])
+  }
+
+  func testAnchorWatch_appendSwingPoint_allExpiredChronologicalPurgesEverythingBeforeAppending() {
+    let now = Date()
+    var watch = AnchorWatch(
+      coordinate: CLLocationCoordinate2D(latitude: 47.2, longitude: -1.5),
+      radius: Measurement(value: 30, unit: .meters),
+      swingHistory: [
+        AnchorSwingPoint(latitude: 47.2001, longitude: -1.5, timestamp: now.addingTimeInterval(-48 * 3600)),
+        AnchorSwingPoint(latitude: 47.2002, longitude: -1.5, timestamp: now.addingTimeInterval(-25 * 3600))
+      ]
+    )
+
+    let incoming = AnchorSwingPoint(latitude: 47.2003, longitude: -1.5, timestamp: now)
+    watch.appendSwingPoint(incoming, maxAge: 24 * 3600, maxPoints: 1000)
+
+    XCTAssertEqual(watch.swingHistory.map(\.timestamp), [now])
+  }
+
+  func testAnchorWatch_appendSwingPoint_nonPositiveMaxPointsClearsHistorySafely() {
+    let now = Date()
+    var watch = AnchorWatch(
+      coordinate: CLLocationCoordinate2D(latitude: 47.2, longitude: -1.5),
+      radius: Measurement(value: 30, unit: .meters),
+      swingHistory: [
+        AnchorSwingPoint(latitude: 47.2001, longitude: -1.5, timestamp: now.addingTimeInterval(-60))
+      ]
+    )
+
+    watch.appendSwingPoint(AnchorSwingPoint(latitude: 47.2002, longitude: -1.5, timestamp: now), maxPoints: 0)
+    XCTAssertTrue(watch.swingHistory.isEmpty)
+
+    watch.appendSwingPoint(AnchorSwingPoint(latitude: 47.2003, longitude: -1.5, timestamp: now), maxPoints: -5)
+    XCTAssertTrue(watch.swingHistory.isEmpty)
+  }
+
   func testAnchorStateStore_persistsAndRestoresSwingHistory() throws {
     let now = Date()
     let pt1 = AnchorSwingPoint(latitude: 47.218, longitude: -1.553, timestamp: now)

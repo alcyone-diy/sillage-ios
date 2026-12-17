@@ -156,7 +156,7 @@ final class ChartViewModelLifecycleTests: XCTestCase {
     let fixture = try makeFixture(autoStart: true)
     fixture.instrumentDampingService.start()
     defer { fixture.instrumentDampingService.stop() }
-    try await waitFor { fixture.positioningService.locationUpdatesAccessCount >= 2 }
+    try await waitFor { fixture.positioningService.locationUpdatesAccessCount >= 1 }
 
     let coord = CLLocationCoordinate2D(latitude: 46.16, longitude: -1.15)
     fixture.positioningService.yieldLocation(.active(NavigationFix(
@@ -348,8 +348,8 @@ final class ChartViewModelLifecycleTests: XCTestCase {
     let fixture = try makeFixture(autoStart: true)
     fixture.instrumentDampingService.start()
     defer { fixture.instrumentDampingService.stop() }
-    // Wait until both AnchorService and InstrumentDampingService have subscribed to positioning updates.
-    try await waitFor { fixture.positioningService.locationUpdatesAccessCount >= 2 }
+    // Wait until InstrumentDampingService has subscribed (AnchorService stays lazy while inactive).
+    try await waitFor { fixture.positioningService.locationUpdatesAccessCount >= 1 }
 
     let vesselCoord = CLLocationCoordinate2D(latitude: 46.16, longitude: -1.15)
     fixture.positioningService.yieldLocation(.active(NavigationFix(

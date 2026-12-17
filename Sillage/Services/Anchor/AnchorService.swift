@@ -258,10 +258,11 @@ final class AnchorService {
     self.triggerReason = session.triggerReason
     
     if self.status != .inactive {
+      // Subscribe before resuming monitoring so synchronous providers cannot drop an initial fix,
+      // and defer GPS subscription while inactive so free navigation does not wake AnchorService.
+      startListeningToGPS()
       resumeWatch()
     }
-    
-    startListeningToGPS()
   }
   
   /// Publishes (or clears with `nil`) transient anchor setup/adjustment UI state so chart consumers
@@ -278,8 +279,8 @@ final class AnchorService {
   func startSetupLocationUpdates() {
     guard setupLocationToken == nil else { return }
     Logger.anchor.info("⚓️ Starting setup location updates for Anchor UI")
-    setupLocationToken = positioningService.requestLocationUpdates()
     ensureListeningToGPS()
+    setupLocationToken = positioningService.requestLocationUpdates()
   }
 
   func stopSetupLocationUpdates() {
@@ -661,10 +662,10 @@ final class AnchorService {
 
   private func startListeningToGPS() {
     locationUpdateTask.task?.cancel()
+    // Subscribe synchronously on @MainActor so no fix emitted right after arm()/drop()/setup is missed.
+    let stream = positioningService.locationUpdates
     locationUpdateTask.task = Task { @MainActor [weak self] in
-      guard let positioningService = self?.positioningService else { return }
-      
-      for await state in positioningService.locationUpdates {
+      for await state in stream {
         guard !Task.isCancelled else { break }
         switch state {
         case .active(let fix):
@@ -769,7 +770,12 @@ final class AnchorService {
     guard status == .armed, let watch = activeWatch, let fix = latestFix else {
       return false
     }
-    let evaluationResult = evaluator.evaluate(fix: fix, watch: watch, currentStatus: .armed)
+    let evaluationResult = evaluator.evaluate(
+      fix: fix,
+      watch: watch,
+      currentStatus: .armed,
+      precomputedDistance: currentDistance
+    )
     guard case .triggerAlarm(let reason) = evaluationResult else {
       return false
     }
@@ -828,10 +834,16 @@ final class AnchorService {
       return
     }
     
-    self.currentDistance = anchorCoord.geodesicDistance(to: fix.coordinate)
+    let distance = anchorCoord.geodesicDistance(to: fix.coordinate)
+    self.currentDistance = distance
     
     if evaluateAlarm {
-      let evaluationResult = evaluator.evaluate(fix: fix, watch: watch, currentStatus: status)
+      let evaluationResult = evaluator.evaluate(
+        fix: fix,
+        watch: watch,
+        currentStatus: status,
+        precomputedDistance: distance
+      )
       
       // Record swing point if vessel moved spatially >= 2m in dropped, armed, or dragging status
       if status == .dropped || status == .armed || status == .dragging {
@@ -887,21 +899,20 @@ final class AnchorService {
   /// the circular buffer over long anchorage periods. Updates in-memory state immediately for live map rendering,
   /// while disk persistence is debounced asynchronously to ensure eventual consistency even if movement stops.
   private func recordSwingPointIfNeeded(fix: NavigationFix) {
-    guard var watch = activeWatch, (status == .dropped || status == .armed || status == .dragging) else { return }
+    guard activeWatch != nil, (status == .dropped || status == .armed || status == .dragging) else { return }
 
-    
     let newCoord = fix.coordinate
-    if let lastPoint = watch.swingHistory.last {
+    if let lastCoordinate = activeWatch?.swingHistory.last?.coordinate {
       // Purely spatial filter: strictly require moving >= 2 meters with valid geodesic coordinates
-      guard let deltaDistance = lastPoint.coordinate.geodesicDistance(to: newCoord),
+      guard let deltaDistance = lastCoordinate.geodesicDistance(to: newCoord),
             deltaDistance >= Self.minSwingDistanceThreshold else {
         return
       }
     }
 
     let sample = AnchorSwingPoint(coordinate: newCoord, timestamp: fix.timestamp)
-    watch.appendSwingPoint(sample)
-    self.activeWatch = watch
+    // Mutate `activeWatch` directly without binding a local copy so ARC does not trigger a CoW reallocation.
+    activeWatch?.appendSwingPoint(sample)
     
     schedulePersistState()
   }
@@ -1000,8 +1011,15 @@ final class AnchorService {
     Logger.anchor.fault("🚨 Debug dragging simulation triggered!")
     self.isMuted = false
     
-    // Offset simulated anchor coordinate from current GPS location so real GPS fixes compute distance > radius
-    if let currentCoord = latestFix?.coordinate {
+    // Offset simulated anchor coordinate from current GPS location so real GPS fixes compute distance > radius.
+    // Falls back to `positioningService.lastKnownLocation` when triggered from `.inactive` (lazy GPS subscription).
+    let referenceFix = latestFix ?? positioningService.lastKnownLocation
+    if let referenceFix {
+      if latestFix == nil {
+        self.latestFix = referenceFix
+        self.gpsAccuracy = referenceFix.horizontalAccuracy
+      }
+      let currentCoord = referenceFix.coordinate
       let offsetLat = currentCoord.latitude + 0.0015 // ~165 meters north
       self.activeWatch = AnchorWatch(
         coordinate: CLLocationCoordinate2D(latitude: offsetLat, longitude: currentCoord.longitude),
@@ -1016,6 +1034,7 @@ final class AnchorService {
       )
     }
     self.currentDistance = Measurement(value: 165, unit: .meters)
+    ensureListeningToGPS()
     triggerAlarm(reason: .debugSimulation)
   }
 }

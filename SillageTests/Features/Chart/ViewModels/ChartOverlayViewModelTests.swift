@@ -97,7 +97,7 @@ final class ChartOverlayViewModelTests: XCTestCase {
     let fixture = try makeFixture(autoStart: false)
     fixture.instrumentDampingService.start()
     defer { fixture.instrumentDampingService.stop() }
-    try await waitFor { fixture.positioningService.locationUpdatesAccessCount >= 2 }
+    try await waitFor { fixture.positioningService.locationUpdatesAccessCount >= 1 }
 
     let coord = CLLocationCoordinate2D(latitude: 46.15, longitude: -1.16)
     fixture.positioningService.yieldLocation(.active(makeFix(coordinate: coord)))
@@ -119,7 +119,7 @@ final class ChartOverlayViewModelTests: XCTestCase {
     let fixture = try makeFixture()
     fixture.instrumentDampingService.start()
     defer { fixture.instrumentDampingService.stop() }
-    try await waitFor { fixture.positioningService.locationUpdatesAccessCount >= 2 }
+    try await waitFor { fixture.positioningService.locationUpdatesAccessCount >= 1 }
 
     let coord = CLLocationCoordinate2D(latitude: 46.15, longitude: -1.16)
 
@@ -159,7 +159,7 @@ final class ChartOverlayViewModelTests: XCTestCase {
     fixture.preferencesService.isCOGVectorTicksEnabled = false
     fixture.instrumentDampingService.start()
     defer { fixture.instrumentDampingService.stop() }
-    try await waitFor { fixture.positioningService.locationUpdatesAccessCount >= 2 }
+    try await waitFor { fixture.positioningService.locationUpdatesAccessCount >= 1 }
 
     let coord = CLLocationCoordinate2D(latitude: 46.15, longitude: -1.16)
     fixture.positioningService.yieldLocation(.active(makeFix(
@@ -244,7 +244,7 @@ final class ChartOverlayViewModelTests: XCTestCase {
     let fixture = try makeFixture()
     fixture.instrumentDampingService.start()
     defer { fixture.instrumentDampingService.stop() }
-    try await waitFor { fixture.positioningService.locationUpdatesAccessCount >= 2 }
+    try await waitFor { fixture.positioningService.locationUpdatesAccessCount >= 1 }
 
     let waypoint = Waypoint(
       id: "wp-nav",
@@ -288,7 +288,7 @@ final class ChartOverlayViewModelTests: XCTestCase {
       fixture.activeNavigationService.stop()
       fixture.routeService.stop()
     }
-    try await waitFor { fixture.positioningService.locationUpdatesAccessCount >= 2 }
+    try await waitFor { fixture.positioningService.locationUpdatesAccessCount >= 1 }
 
     let boatCoord = CLLocationCoordinate2D(latitude: 46.10, longitude: -1.10)
     fixture.positioningService.yieldLocation(.active(makeFix(coordinate: boatCoord)))
@@ -349,7 +349,7 @@ final class ChartOverlayViewModelTests: XCTestCase {
       fixture.anchorService.clear()
       fixture.instrumentDampingService.stop()
     }
-    try await waitFor { fixture.positioningService.locationUpdatesAccessCount >= 2 }
+    try await waitFor { fixture.positioningService.locationUpdatesAccessCount >= 1 }
 
     let anchorCoord = CLLocationCoordinate2D(latitude: 46.150000, longitude: -1.150000)
     let radius = Measurement<UnitLength>(value: 30, unit: .meters)

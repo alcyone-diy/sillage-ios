@@ -106,7 +106,7 @@ struct AnchorServiceSignalWatchdogTests {
 
   private func makeSUT() async throws -> SUT {
     let sut = SUT()
-    try await waitFor { sut.gps.isSubscribed }
+    #expect(!sut.gps.isSubscribed)
     return sut
   }
 

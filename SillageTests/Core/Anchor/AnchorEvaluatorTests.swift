@@ -218,4 +218,66 @@ final class AnchorEvaluatorTests: XCTestCase {
       )
     }
   }
+
+  func testEvaluate_reusesPrecomputedDistance_forTriggerAndAutoResolve() {
+    let watch = AnchorWatch(
+      coordinate: centerCoord,
+      radius: Measurement(value: 40.0, unit: .meters)
+    )
+    let fix = NavigationFix(
+      coordinate: centerCoord,
+      horizontalAccuracy: Measurement(value: 4.0, unit: .meters),
+      courseOverGround: nil,
+      courseOverGroundAccuracy: nil,
+      speedOverGround: nil,
+      speedOverGroundAccuracy: nil,
+      timestamp: Date()
+    )
+
+    let outsideDistance = Measurement<UnitLength>(value: 65.0, unit: .meters)
+    XCTAssertEqual(
+      evaluator.evaluate(fix: fix, watch: watch, currentStatus: .armed, precomputedDistance: outsideDistance),
+      .triggerAlarm(reason: .distanceExceeded(distance: outsideDistance, radius: watch.radius))
+    )
+
+    let insideDistance = Measurement<UnitLength>(value: 15.0, unit: .meters)
+    XCTAssertEqual(
+      evaluator.evaluate(fix: fix, watch: watch, currentStatus: .dragging, precomputedDistance: insideDistance),
+      .autoResolveAlarm(reason: .vesselReturnedInCircle(distance: insideDistance))
+    )
+  }
+
+  func testEvaluate_invalidPrecomputedDistance_neverAutoResolvesDraggingAndTriggersGPSLostWhenArmed() {
+    let watch = AnchorWatch(
+      coordinate: centerCoord,
+      radius: Measurement(value: 40.0, unit: .meters)
+    )
+    let fix = NavigationFix(
+      coordinate: centerCoord,
+      horizontalAccuracy: Measurement(value: 4.0, unit: .meters),
+      courseOverGround: nil,
+      courseOverGroundAccuracy: nil,
+      speedOverGround: nil,
+      speedOverGroundAccuracy: nil,
+      timestamp: Date()
+    )
+
+    let invalidDistances: [Measurement<UnitLength>] = [
+      Measurement(value: .nan, unit: .meters),
+      Measurement(value: .infinity, unit: .meters),
+      Measurement(value: -.infinity, unit: .meters),
+      Measurement(value: -1.0, unit: .meters)
+    ]
+
+    for invalidDistance in invalidDistances {
+      XCTAssertEqual(
+        evaluator.evaluate(fix: fix, watch: watch, currentStatus: .armed, precomputedDistance: invalidDistance),
+        .triggerAlarm(reason: .gpsSignalLost)
+      )
+      XCTAssertEqual(
+        evaluator.evaluate(fix: fix, watch: watch, currentStatus: .dragging, precomputedDistance: invalidDistance),
+        .maintainState
+      )
+    }
+  }
 }
