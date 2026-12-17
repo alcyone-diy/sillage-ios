@@ -150,7 +150,9 @@ final class AnchorViewModel {
   // MARK: - Internal UI Permission State
   
   var permissionGateType: PermissionGateType? = nil
+  @ObservationIgnored
   private var pendingGateType: PermissionGateType? = nil
+  @ObservationIgnored
   private var pendingAction: (@MainActor () -> Void)? = nil
   
   @ObservationIgnored
@@ -189,15 +191,37 @@ final class AnchorViewModel {
       cancelPendingAction()
     }
 
-    self.status = state.status
-    self.triggerReason = state.triggerReason
-    self.currentDistance = state.currentDistance
-    self.sog = state.latestFix?.speedOverGround
-    self.gpsAccuracy = state.gpsAccuracy
-    self.initialAccuracy = state.activeWatch?.initialAccuracy
-    self.anchorCoordinate = incomingCoordinate
-    self.isAlertSilenced = state.isMuted
-    self.isSignalUncertain = state.isSignalUncertain
+    // Guard each `@Observable` write so 1 Hz GPS fixes at anchor only invalidate views observing properties
+    // that actually changed (in particular `status` and `isAlertSilenced` read by `ContentView`).
+    if self.status != state.status {
+      self.status = state.status
+    }
+    if self.triggerReason != state.triggerReason {
+      self.triggerReason = state.triggerReason
+    }
+    if self.currentDistance != state.currentDistance {
+      self.currentDistance = state.currentDistance
+    }
+    let incomingSog = state.latestFix?.speedOverGround
+    if self.sog != incomingSog {
+      self.sog = incomingSog
+    }
+    if self.gpsAccuracy != state.gpsAccuracy {
+      self.gpsAccuracy = state.gpsAccuracy
+    }
+    let incomingInitialAccuracy = state.activeWatch?.initialAccuracy
+    if self.initialAccuracy != incomingInitialAccuracy {
+      self.initialAccuracy = incomingInitialAccuracy
+    }
+    if coordinateChanged {
+      self.anchorCoordinate = incomingCoordinate
+    }
+    if self.isAlertSilenced != state.isMuted {
+      self.isAlertSilenced = state.isMuted
+    }
+    if self.isSignalUncertain != state.isSignalUncertain {
+      self.isSignalUncertain = state.isSignalUncertain
+    }
 
     let resolvedRadius = state.activeWatch?.radius ?? anchorService.defaultRadius
     if self.configuredRadius != resolvedRadius {
@@ -355,7 +379,9 @@ final class AnchorViewModel {
   func cancelPendingAction() {
     pendingAction = nil
     pendingGateType = nil
-    permissionGateType = nil
+    if permissionGateType != nil {
+      permissionGateType = nil
+    }
   }
   
   func disarmAlarm() {

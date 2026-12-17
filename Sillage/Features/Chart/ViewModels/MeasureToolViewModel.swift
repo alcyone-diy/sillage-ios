@@ -34,7 +34,17 @@ final class MeasureToolViewModel {
 
   // MARK: - State
 
-  private(set) var state: MeasureState = .inactive
+  private(set) var state: MeasureState = .inactive {
+    didSet {
+      let nextIsActive = state != .inactive
+      if isActive != nextIsActive {
+        isActive = nextIsActive
+      }
+    }
+  }
+  /// Stored independently of `state` and synchronized via its setter so views that only observe
+  /// active/inactive transitions (`ContentView`, `MapCalloutView`) are not invalidated at 60 Hz during pin drags.
+  private(set) var isActive: Bool = false
   var activePin: ActiveMeasurePin = .end
   var isDraggingPin: Bool = false
   private(set) var lastSheetHeight: CGFloat = 220
@@ -42,16 +52,14 @@ final class MeasureToolViewModel {
 
   /// Requests the map coordinator to frame the measure pins unobstructed by the bottom sheet dialog.
   func ensureVisible(sheetHeight: CGFloat) {
-    self.lastSheetHeight = sheetHeight
+    if self.lastSheetHeight != sheetHeight {
+      self.lastSheetHeight = sheetHeight
+    }
     guard isActive else { return }
     onEnsureVisibleRequested?(sheetHeight)
   }
 
   // MARK: - Computed Properties
-
-  var isActive: Bool {
-    state != .inactive
-  }
 
   var startCoordinate: CLLocationCoordinate2D? {
     if case .active(let start, _) = state {
@@ -99,13 +107,19 @@ final class MeasureToolViewModel {
   /// Updates the geographic location of the start marker (Pin A).
   func updateStart(to coordinate: CLLocationCoordinate2D) {
     guard case .active(_, let currentEnd) = state else { return }
-    self.state = .active(start: coordinate, end: currentEnd)
+    let nextState: MeasureState = .active(start: coordinate, end: currentEnd)
+    if self.state != nextState {
+      self.state = nextState
+    }
   }
 
   /// Updates the geographic location of the end marker (Pin B).
   func updateEnd(to coordinate: CLLocationCoordinate2D) {
     guard case .active(let currentStart, _) = state else { return }
-    self.state = .active(start: currentStart, end: coordinate)
+    let nextState: MeasureState = .active(start: currentStart, end: coordinate)
+    if self.state != nextState {
+      self.state = nextState
+    }
   }
 
   /// Handles a map tap event.
@@ -130,8 +144,14 @@ final class MeasureToolViewModel {
   /// Deactivates the measurement tool and resets state to `.inactive`.
   func stop() {
     Logger.navigation.info("Stopping measure tool")
-    self.state = .inactive
-    self.activePin = .end
-    self.isDraggingPin = false
+    if self.state != .inactive {
+      self.state = .inactive
+    }
+    if self.activePin != .end {
+      self.activePin = .end
+    }
+    if self.isDraggingPin {
+      self.isDraggingPin = false
+    }
   }
 }

@@ -10,6 +10,8 @@
 
 import XCTest
 import CoreLocation
+import Observation
+import os
 import SwiftUI
 @testable import Sillage
 
@@ -254,5 +256,60 @@ final class MeasureToolViewModelTests: XCTestCase {
     viewModel.ensureVisible(sheetHeight: 320.0)
     XCTAssertEqual(receivedHeight, 320.0)
     XCTAssertEqual(viewModel.lastSheetHeight, 320.0)
+  }
+
+  func testIsActiveDoesNotInvalidateDuringPinUpdates() {
+    let viewModel = MeasureToolViewModel()
+    let start = CLLocationCoordinate2D(latitude: 47.0, longitude: -3.0)
+    let end = CLLocationCoordinate2D(latitude: 47.1, longitude: -2.9)
+
+    // 1. Transition inactive -> active MUST notify `isActive` observers.
+    let activationTriggered = OSAllocatedUnfairLock(initialState: false)
+    withObservationTracking {
+      _ = viewModel.isActive
+    } onChange: {
+      activationTriggered.withLock { $0 = true }
+    }
+    viewModel.start(at: start, initialEnd: end)
+    XCTAssertTrue(viewModel.isActive)
+    XCTAssertTrue(activationTriggered.withLock { $0 })
+
+    // 2. Dragging start/end pins while already active MUST NOT notify `isActive` observers,
+    //    while `state` / `distance` observers MUST still be notified.
+    let dragIsActiveTriggered = OSAllocatedUnfairLock(initialState: false)
+    withObservationTracking {
+      _ = viewModel.isActive
+    } onChange: {
+      dragIsActiveTriggered.withLock { $0 = true }
+    }
+    let dragDistanceTriggered = OSAllocatedUnfairLock(initialState: false)
+    withObservationTracking {
+      _ = viewModel.distance
+    } onChange: {
+      dragDistanceTriggered.withLock { $0 = true }
+    }
+
+    viewModel.updateStart(to: CLLocationCoordinate2D(latitude: 47.01, longitude: -3.01))
+    viewModel.updateEnd(to: CLLocationCoordinate2D(latitude: 47.12, longitude: -2.88))
+
+    XCTAssertFalse(
+      dragIsActiveTriggered.withLock { $0 },
+      "Pin coordinate updates while active must not invalidate isActive observers"
+    )
+    XCTAssertTrue(
+      dragDistanceTriggered.withLock { $0 },
+      "Pin coordinate updates must still invalidate distance/state observers"
+    )
+
+    // 3. Transition active -> inactive MUST notify `isActive` observers.
+    let deactivationTriggered = OSAllocatedUnfairLock(initialState: false)
+    withObservationTracking {
+      _ = viewModel.isActive
+    } onChange: {
+      deactivationTriggered.withLock { $0 = true }
+    }
+    viewModel.stop()
+    XCTAssertFalse(viewModel.isActive)
+    XCTAssertTrue(deactivationTriggered.withLock { $0 })
   }
 }

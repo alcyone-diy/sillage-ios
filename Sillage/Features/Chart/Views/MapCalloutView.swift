@@ -20,10 +20,8 @@ struct MapCalloutView: View {
   @Environment(\.marineTheme) private var marineTheme
   @Environment(WaypointService.self) private var waypointService
   @Environment(ActiveNavigationService.self) private var activeNavigationService
-  @Environment(InstrumentDampingService<ContinuousClock>.self) private var instrumentDampingService
   @Environment(PanelManagerViewModel.self) private var panelManager
   @Environment(AppViewModel.self) private var appViewModel
-  @Environment(\.locale) private var locale
 
   @Bindable var calloutViewModel: MapCalloutViewModel
   var chartViewModel: ChartViewModel
@@ -354,21 +352,10 @@ struct MapCalloutView: View {
   @ViewBuilder
   private var standardCalloutSheetContent: some View {
     // 1. Telemetry Section (BTW & RNG)
-    let vesselCoord = instrumentDampingService.state?.coordinate
-    let bearing = calloutViewModel.bearing(from: vesselCoord)
-    let distance = calloutViewModel.distance(from: vesselCoord)
-
-    standardTelemetryBar(bearing: bearing, distance: distance)
+    CalloutLiveTelemetryBar(calloutViewModel: calloutViewModel)
 
     // 2. Contextual Action Buttons
     actionsView
-  }
-
-  private func standardTelemetryBar(bearing: Measurement<UnitAngle>?, distance: Measurement<UnitLength>?) -> some View {
-    HStack(spacing: MarineTheme.Spacing.small) {
-      CalloutTelemetryCard(label: "BTW", value: bearing?.marineBearingFormatted)
-      CalloutTelemetryCard(label: "RNG", value: distance?.marineContextualDistanceFormatted(locale: locale))
-    }
   }
 
   // MARK: - Action Views
@@ -569,5 +556,27 @@ private struct CalloutReticleOverlayView: View {
       .opacity(isSwiftUICrosshairVisible ? 1.0 : 0.0)
       .transaction { $0.disablesAnimations = true }
       .allowsHitTesting(false)
+  }
+}
+
+// MARK: - Isolated Live Telemetry Bar
+
+/// Isolated subview that exclusively observes `InstrumentDampingService` for live BTW & RNG updates
+/// so 1 Hz GPS fixes do not invalidate `MapCalloutView` or its sheet navigation hierarchy.
+private struct CalloutLiveTelemetryBar: View {
+  @Environment(InstrumentDampingService<ContinuousClock>.self) private var instrumentDampingService
+  @Environment(\.locale) private var locale
+
+  let calloutViewModel: MapCalloutViewModel
+
+  var body: some View {
+    let vesselCoord = instrumentDampingService.state?.coordinate
+    let bearing = calloutViewModel.bearing(from: vesselCoord)
+    let distance = calloutViewModel.distance(from: vesselCoord)
+
+    HStack(spacing: MarineTheme.Spacing.small) {
+      CalloutTelemetryCard(label: "BTW", value: bearing?.marineBearingFormatted)
+      CalloutTelemetryCard(label: "RNG", value: distance?.marineContextualDistanceFormatted(locale: locale))
+    }
   }
 }

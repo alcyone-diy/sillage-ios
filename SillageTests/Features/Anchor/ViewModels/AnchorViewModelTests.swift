@@ -10,6 +10,8 @@
 
 import XCTest
 import CoreLocation
+import Observation
+import os
 @testable import Sillage
 
 @MainActor
@@ -631,6 +633,80 @@ final class AnchorViewModelTests: XCTestCase {
       recorder.emittedStates.count,
       2,
       "Expected at most 2 broadcasts (watch update + setupPreview update), got \(recorder.emittedStates.count)"
+    )
+  }
+
+  func testApplyStateDoesNotInvalidateUnchangedPropertiesOnGPSFix() async throws {
+    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let (anchorService, positioningService, _) = await makeIsolatedAnchorService(directoryURL: tempDir)
+    let anchorCoord = CLLocationCoordinate2D(latitude: 47.2, longitude: -1.5)
+    let radius = Measurement<UnitLength>(value: 50, unit: .meters)
+
+    anchorService.arm(coordinate: anchorCoord, radius: radius)
+    let viewModel = AnchorViewModel(anchorService: anchorService)
+    try await waitFor(timeout: .seconds(1)) {
+      positioningService.isSubscribed && viewModel.status == .armed
+    }
+
+    let firstFix = NavigationFix(
+      coordinate: CLLocationCoordinate2D(latitude: 47.20005, longitude: -1.5),
+      horizontalAccuracy: Measurement(value: 5.0, unit: .meters),
+      courseOverGround: nil,
+      courseOverGroundAccuracy: nil,
+      speedOverGround: Measurement(value: 0.0, unit: .knots),
+      speedOverGroundAccuracy: nil,
+      timestamp: Date()
+    )
+    positioningService.simulateFix(firstFix)
+
+    try await waitFor(timeout: .seconds(1)) {
+      viewModel.status == .armed && viewModel.currentDistance != nil
+    }
+    let initialDistance = viewModel.currentDistance
+
+    let statusAndMetadataTriggered = OSAllocatedUnfairLock(initialState: false)
+    withObservationTracking {
+      _ = viewModel.status
+      _ = viewModel.isAlertSilenced
+      _ = viewModel.triggerReason
+      _ = viewModel.anchorCoordinate
+      _ = viewModel.gpsAccuracy
+      _ = viewModel.initialAccuracy
+      _ = viewModel.sog
+      _ = viewModel.isSignalUncertain
+      _ = viewModel.permissionGateType
+    } onChange: {
+      statusAndMetadataTriggered.withLock { $0 = true }
+    }
+
+    let distanceTriggered = OSAllocatedUnfairLock(initialState: false)
+    withObservationTracking {
+      _ = viewModel.currentDistance
+    } onChange: {
+      distanceTriggered.withLock { $0 = true }
+    }
+
+    // Emit a new GPS fix within the safe zone: only `currentDistance` changes.
+    let secondFix = NavigationFix(
+      coordinate: CLLocationCoordinate2D(latitude: 47.20015, longitude: -1.5),
+      horizontalAccuracy: Measurement(value: 5.0, unit: .meters),
+      courseOverGround: nil,
+      courseOverGroundAccuracy: nil,
+      speedOverGround: Measurement(value: 0.0, unit: .knots),
+      speedOverGroundAccuracy: nil,
+      timestamp: Date()
+    )
+    positioningService.simulateFix(secondFix)
+
+    try await waitFor(timeout: .seconds(1)) {
+      viewModel.currentDistance != initialDistance && distanceTriggered.withLock { $0 }
+    }
+
+    XCTAssertFalse(
+      statusAndMetadataTriggered.withLock { $0 },
+      "Unchanged AnchorViewModel properties (such as status and isAlertSilenced) must not invalidate observers on 1 Hz GPS fixes"
     )
   }
 

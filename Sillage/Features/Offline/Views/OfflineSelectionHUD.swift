@@ -22,16 +22,7 @@ struct OfflineSelectionHUD: View {
     if let viewModel = viewModel, viewModel.isSelectionModeActive {
       ZStack(alignment: .topLeading) {
         // Saved Offline Region Labels (Centered inside each offline package area)
-        if !viewModel.offlineRegionScreenLabels.isEmpty {
-          ForEach(viewModel.offlineRegionScreenLabels) { label in
-            if label.isVisible {
-              OfflineRegionBadgeView(name: label.name)
-                .position(x: label.screenPoint.x, y: label.screenPoint.y)
-                .transition(.opacity)
-            }
-          }
-          .allowsHitTesting(false)
-        }
+        OfflineRegionLabelsOverlay(viewModel: viewModel)
 
         VStack {
           Spacer()
@@ -84,5 +75,28 @@ struct OfflineSelectionHUD: View {
       .padding(.horizontal, MarineTheme.Spacing.medium)
       .padding(.bottom, MarineTheme.Spacing.overlayCardBottom)
     }
+  }
+}
+
+// MARK: - Isolated Offline Region Labels Overlay
+
+/// Isolated subview observing `offlineRegionScreenLabels` so pan/zoom projection updates
+/// do not invalidate `OfflineSelectionHUD` or rebuild its bottom action card.
+private struct OfflineRegionLabelsOverlay: View {
+  let viewModel: OfflineSelectionViewModel
+
+  var body: some View {
+    ZStack(alignment: .topLeading) {
+      if !viewModel.offlineRegionScreenLabels.isEmpty {
+        ForEach(viewModel.offlineRegionScreenLabels) { label in
+          if label.isVisible {
+            OfflineRegionBadgeView(name: label.name)
+              .position(x: label.screenPoint.x, y: label.screenPoint.y)
+              .transition(.opacity)
+          }
+        }
+      }
+    }
+    .allowsHitTesting(false)
   }
 }

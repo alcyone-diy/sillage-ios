@@ -11,8 +11,9 @@
 import SwiftUI
 
 struct MapScaleView: View {
-  let mapScale: Measurement<UnitLength>?
-  let zoomLevel: Double?
+  /// Read `ChartViewModel` directly here rather than passing `mapScale`/`zoomLevel` from `ContentView`
+  /// so 10 Hz pan/zoom updates never invalidate the root view hierarchy.
+  @Environment(ChartViewModel.self) private var chartViewModel
 
   struct ScaleData: Equatable {
     let width: CGFloat
@@ -58,13 +59,13 @@ struct MapScaleView: View {
     }
     .allowsHitTesting(false)
     .animation(.easeInOut(duration: 0.3), value: showOverlay)
-    .onChange(of: mapScale) { _, newValue in
-      guard let newMeasurement = newValue else { return }
+    // Short-circuit `mapScale` tracking while hidden so steady-zoom panning never recalculates `scaleData`
+    // or invalidates this view.
+    .onChange(of: showOverlay ? chartViewModel.mapScale : nil) { _, newValue in
+      guard showOverlay, let newMeasurement = newValue else { return }
       updateScale(mpp: newMeasurement.converted(to: .meters).value)
     }
-    .onChange(of: zoomLevel) { _, newValue in
-      guard let newZoom = newValue else { return }
-      
+    .onChange(of: chartViewModel.zoomLevel) { _, newZoom in
       if anchorZoom == nil {
         anchorZoom = newZoom
       }
@@ -73,7 +74,13 @@ struct MapScaleView: View {
       let zoomDelta = abs(newZoom - oldZoom)
       
       if zoomDelta > 0.05 || showOverlay {
-        showOverlay = true
+        if !showOverlay {
+          // Compute scale immediately on reveal so the very first visible frame displays the current scale.
+          if let mpp = chartViewModel.mapScale?.converted(to: .meters).value {
+            updateScale(mpp: mpp)
+          }
+          showOverlay = true
+        }
         hideTask?.cancel()
         hideTask = Task { @MainActor in
           do {
@@ -85,19 +92,17 @@ struct MapScaleView: View {
               showOverlay = false
             }
           } catch is CancellationError {
-            // Tâche annulée
+            // Task cancelled
           } catch {
-            // Ignorer les autres erreurs
+            // Ignore other errors
           }
         }
       }
     }
     .onAppear {
-      if let mpp = mapScale?.converted(to: .meters).value {
+      anchorZoom = chartViewModel.zoomLevel
+      if showOverlay, let mpp = chartViewModel.mapScale?.converted(to: .meters).value {
         updateScale(mpp: mpp)
-      }
-      if let zl = zoomLevel {
-        anchorZoom = zl
       }
     }
     .onDisappear {
@@ -140,8 +145,10 @@ struct MapScaleView: View {
     }
     
     let width = CGFloat(niceMeasurement.converted(to: .meters).value / mpp)
-    
-    self.scaleData = ScaleData(width: width, measurement: niceMeasurement)
+    let nextScaleData = ScaleData(width: width, measurement: niceMeasurement)
+    if self.scaleData != nextScaleData {
+      self.scaleData = nextScaleData
+    }
   }
 }
 

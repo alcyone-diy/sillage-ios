@@ -786,7 +786,7 @@ struct ContentView: View {
   // MARK: - Floating controls
 
   private var mapScale: some View {
-    MapScaleView(mapScale: chartViewModel.mapScale, zoomLevel: chartViewModel.zoomLevel)
+    MapScaleView()
       .padding(.leading, 8)
   }
 
