@@ -191,6 +191,12 @@ final class AnchorLiveActivityController {
 
   /// Processes an incoming `AnchorState` snapshot through the serialized controller pipeline.
   func handleState(_ state: AnchorState) async {
+    // Evaluate throttle/inactive no-ops synchronously when idle so 1 Hz GPS fixes do not
+    // allocate a serialized `Task` or build a throwaway `ContentState`.
+    if pendingOperation == nil, case .skip = resolveHandleStateDecision(for: state) {
+      latestState = state
+      return
+    }
     await enqueue { controller in
       await controller.performHandleState(state)
     }
@@ -325,47 +331,34 @@ final class AnchorLiveActivityController {
 
   private func performHandleState(_ state: AnchorState) async {
     let previousStatus = latestState.status
+    let decision = resolveHandleStateDecision(for: state)
     latestState = state
 
-    if !hasReconciled {
-      await performReconcileActivities(for: state)
+    switch decision {
+    case .skip:
       return
-    }
 
-    guard Self.isLiveActivityEligible(state.status) else {
+    case .reconcile:
+      await performReconcileActivities(for: state)
+
+    case .clearInactive:
       var idsToEnd = Set(client.existingActivities().map(\.id))
       if let activeSession {
         idsToEnd.insert(activeSession.activityID)
       }
       await clearSessionAndEndActivities(Array(idsToEnd))
-      return
-    }
 
-    if currentWatchSessionId == nil {
-      currentWatchSessionId = UUID()
-      creationSuppressed = false
-    } else if !Self.isArmedOrDragging(previousStatus) && Self.isArmedOrDragging(state.status) {
-      // Arming (or entering dragging) always gets a fresh attempt even if the user dismissed
-      // or failed creation while the anchor was only dropped in the same session.
-      creationSuppressed = false
-    }
+    case .updateSessionMetadata:
+      applyEligibleSessionMetadata(previousStatus: previousStatus, nextStatus: state.status)
 
-    let currentDate = now()
-
-    guard let session = activeSession else {
-      if !creationSuppressed, isAppActive() {
+    case .prepareAndStartIfPossible(let currentDate):
+      applyEligibleSessionMetadata(previousStatus: previousStatus, nextStatus: state.status)
+      if activeSession == nil, !creationSuppressed, isAppActive() {
         startNewActivityIfPossible(for: state, at: currentDate)
       }
-      return
-    }
 
-    if let publishedStatus = lastPublished?.status,
-       needsArmingRenewal(
-         from: publishedStatus,
-         to: state.status,
-         startedAt: session.startedAt,
-         at: currentDate
-       ) {
+    case .renewForArming(let session, let currentDate):
+      applyEligibleSessionMetadata(previousStatus: previousStatus, nextStatus: state.status)
       await renewActivity(
         replacing: session,
         for: state,
@@ -373,33 +366,29 @@ final class AnchorLiveActivityController {
         reason: .armingFreshWindow,
         forceUpdateOnFallback: true
       )
-      return
-    }
 
-    guard let watch = state.activeWatch,
-          let contentState = AnchorLiveActivityContentBuilder.makeContentState(
-            from: state,
-            startedAt: session.startedAt
-          ) else {
-      return
+    case .publishUpdate(let session, let currentDate):
+      applyEligibleSessionMetadata(previousStatus: previousStatus, nextStatus: state.status)
+      await pushUpdate(
+        for: state,
+        session: session,
+        at: currentDate
+      )
     }
+  }
 
-    guard shouldPublishUpdate(
-      state: state,
-      watch: watch,
-      contentState: contentState,
-      at: currentDate
-    ) else {
-      return
+  private func applyEligibleSessionMetadata(
+    previousStatus: AnchorStatus,
+    nextStatus: AnchorStatus
+  ) {
+    if currentWatchSessionId == nil {
+      currentWatchSessionId = UUID()
+      creationSuppressed = false
+    } else if !Self.isArmedOrDragging(previousStatus) && Self.isArmedOrDragging(nextStatus) {
+      // Arming (or entering dragging) always gets a fresh attempt even if the user dismissed
+      // or failed creation while the anchor was only dropped in the same session.
+      creationSuppressed = false
     }
-
-    await pushPrebuiltUpdate(
-      state: state,
-      watch: watch,
-      contentState: contentState,
-      session: session,
-      at: currentDate
-    )
   }
 
   private func performRefreshForForeground() async {
@@ -622,22 +611,6 @@ final class AnchorLiveActivityController {
           ) else {
       return
     }
-    await pushPrebuiltUpdate(
-      state: state,
-      watch: watch,
-      contentState: contentState,
-      session: session,
-      at: currentDate
-    )
-  }
-
-  private func pushPrebuiltUpdate(
-    state: AnchorState,
-    watch: AnchorWatch,
-    contentState: AnchorLiveActivityAttributes.ContentState,
-    session: ActiveActivitySession,
-    at currentDate: Date
-  ) async {
     let staleDate = currentDate.addingTimeInterval(Self.staleInterval)
     let updated = await client.updateActivity(
       id: session.activityID,
@@ -746,10 +719,80 @@ final class AnchorLiveActivityController {
     return currentDate.timeIntervalSince(startedAt) >= Self.armingRenewalMinimumAge
   }
 
+  private enum HandleStateDecision {
+    case skip
+    case reconcile
+    case clearInactive
+    case updateSessionMetadata
+    case prepareAndStartIfPossible(Date)
+    case renewForArming(ActiveActivitySession, Date)
+    case publishUpdate(ActiveActivitySession, Date)
+  }
+
+  /// Single source of truth deciding how `handleState(_:)` and `performHandleState(_:)` process
+  /// an incoming `AnchorState`. Kept strictly pure (no mutations) so `handleState(_:)` can safely
+  /// take the synchronous `.skip` fast-path whenever `pendingOperation == nil`.
+  private func resolveHandleStateDecision(for state: AnchorState) -> HandleStateDecision {
+    if !hasReconciled {
+      return .reconcile
+    }
+
+    let previousStatus = latestState.status
+
+    guard Self.isLiveActivityEligible(state.status) else {
+      // Once reconciled and already inactive with no attached session, avoid querying ActivityKit
+      // (`existingActivities()`) on 1 Hz GPS fixes during normal navigation or setup.
+      if activeSession == nil && !Self.isLiveActivityEligible(previousStatus) {
+        return .skip
+      }
+      return .clearInactive
+    }
+
+    let needsNewWatchSession = currentWatchSessionId == nil
+    let resetsCreationSuppression =
+      !needsNewWatchSession && !Self.isArmedOrDragging(previousStatus) && Self.isArmedOrDragging(state.status)
+
+    let currentDate = now()
+
+    guard let session = activeSession else {
+      // Even when `!isAppActive()`, transitions that initialize `currentWatchSessionId` or reset
+      // `creationSuppressed` must still flow into `performHandleState` to persist those flags.
+      if !needsNewWatchSession && !resetsCreationSuppression && (creationSuppressed || !isAppActive()) {
+        return .skip
+      }
+      return .prepareAndStartIfPossible(currentDate)
+    }
+
+    if let publishedStatus = lastPublished?.status,
+       needsArmingRenewal(
+         from: publishedStatus,
+         to: state.status,
+         startedAt: session.startedAt,
+         at: currentDate
+       ) {
+      return .renewForArming(session, currentDate)
+    }
+
+    guard let watch = state.activeWatch else {
+      return (needsNewWatchSession || resetsCreationSuppression)
+        ? .updateSessionMetadata
+        : .skip
+    }
+
+    // Check throttle eligibility in O(1) before `makeContentState` so discarded 1 Hz fixes do not
+    // project the 16-point swing trail and vessel ENU coordinates unnecessarily.
+    guard shouldPublishUpdate(state: state, watch: watch, at: currentDate) else {
+      return (needsNewWatchSession || resetsCreationSuppression)
+        ? .updateSessionMetadata
+        : .skip
+    }
+
+    return .publishUpdate(session, currentDate)
+  }
+
   private func shouldPublishUpdate(
     state: AnchorState,
     watch: AnchorWatch,
-    contentState: AnchorLiveActivityAttributes.ContentState,
     at currentDate: Date
   ) -> Bool {
     guard let last = lastPublished else {
@@ -758,8 +801,13 @@ final class AnchorLiveActivityController {
 
     // Immediate critical transitions (never throttled).
     if state.status != last.status { return true }
-    if contentState.watchStatus.dragReason != last.dragReason { return true }
-    if contentState.signalHealth != last.signalHealth { return true }
+    let dragReason = AnchorLiveActivityContentBuilder.mapWatchStatus(
+      status: state.status,
+      triggerReason: state.triggerReason
+    )?.dragReason
+    if dragReason != last.dragReason { return true }
+    let signalHealth = AnchorLiveActivityContentBuilder.mapSignalHealth(from: state)
+    if signalHealth != last.signalHealth { return true }
     if state.isMuted != last.isMuted { return true }
     if watch.radius != last.radius { return true }
     if Self.anchorCoordinateChanged(watch.coordinate, last.anchorCoordinate) { return true }

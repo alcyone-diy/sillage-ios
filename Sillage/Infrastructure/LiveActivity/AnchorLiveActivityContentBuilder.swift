@@ -47,7 +47,8 @@ enum AnchorLiveActivityContentBuilder {
       vesselPoint = projectToNormalizedENU(
         coordinate: vesselCoordinate,
         relativeTo: anchorCoordinate,
-        radius: watch.radius
+        radius: watch.radius,
+        precomputedDistance: distanceMeters != nil ? state.currentDistance : nil
       )
     } else {
       vesselPoint = nil
@@ -81,16 +82,24 @@ enum AnchorLiveActivityContentBuilder {
 
   /// Projects `coordinate` into normalized East-North-Up (ENU) coordinates relative to `anchor`
   /// and `radius` using geodesic distance and great-circle bearing (`NavigationMath`).
+  ///
+  /// Pass `precomputedDistance` when the caller already computed the exact geodesic distance
+  /// (e.g. `AnchorState.currentDistance`) to avoid a redundant Vincenty calculation.
   static func projectToNormalizedENU(
     coordinate: CLLocationCoordinate2D,
     relativeTo anchor: CLLocationCoordinate2D,
-    radius: Measurement<UnitLength>
+    radius: Measurement<UnitLength>,
+    precomputedDistance: Measurement<UnitLength>? = nil
   ) -> AnchorLiveActivityAttributes.ContentState.RadarPoint? {
     let radiusMeters = radius.converted(to: .meters).value
     guard radiusMeters.isFinite, radiusMeters > 0 else {
       return nil
     }
-    guard let distance = anchor.geodesicDistance(to: coordinate) else {
+    guard CLLocationCoordinate2DIsValid(coordinate),
+          CLLocationCoordinate2DIsValid(anchor) else {
+      return nil
+    }
+    guard let distance = precomputedDistance ?? anchor.geodesicDistance(to: coordinate) else {
       return nil
     }
     let distanceMeters = distance.converted(to: .meters).value

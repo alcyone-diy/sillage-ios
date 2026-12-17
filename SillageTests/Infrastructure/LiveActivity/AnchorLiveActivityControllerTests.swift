@@ -44,14 +44,17 @@ final class MockAnchorLiveActivityClient: AnchorLiveActivityClientProtocol {
   var areActivitiesEnabled: Bool = true
   var shouldThrowOnRequest: Bool = false
   var activities: [AnchorLiveActivityDescriptor] = []
+  var onBeforeUpdateActivity: (@MainActor () async -> Void)?
 
+  private(set) var existingActivitiesCallCount: Int = 0
   private(set) var requests: [RequestRecord] = []
   private(set) var updates: [UpdateRecord] = []
   private(set) var ends: [EndRecord] = []
   private var nextIDNumber: Int = 1
 
   func existingActivities() -> [AnchorLiveActivityDescriptor] {
-    activities
+    existingActivitiesCallCount += 1
+    return activities
   }
 
   func requestActivity(
@@ -84,6 +87,9 @@ final class MockAnchorLiveActivityClient: AnchorLiveActivityClientProtocol {
     contentState: AnchorLiveActivityAttributes.ContentState,
     staleDate: Date?
   ) async -> Bool {
+    if let onBeforeUpdateActivity {
+      await onBeforeUpdateActivity()
+    }
     guard let index = activities.firstIndex(where: { $0.id == id }),
           activities[index].state.isLive else {
       return false
@@ -447,6 +453,71 @@ struct AnchorLiveActivityContentBuilderTests {
     )
     #expect(trail.first == expectedFirst)
     #expect(trail.last == expectedLast)
+  }
+
+  @Test("ENU projection reuses precomputedDistance identically and rejects invalid coordinates or distances")
+  func precomputedDistanceMatchesVincentyAndValidatesInputs() throws {
+    let radius = Measurement<UnitLength>(value: 40, unit: .meters)
+    let distance = Measurement<UnitLength>(value: 20, unit: .meters)
+    let neCoord = try #require(
+      anchor.greatCircleCoordinate(atDistance: distance, bearing: Measurement(value: 45, unit: .degrees))
+    )
+    let exactDistance = try #require(anchor.geodesicDistance(to: neCoord))
+
+    let computed = try #require(
+      AnchorLiveActivityContentBuilder.projectToNormalizedENU(
+        coordinate: neCoord,
+        relativeTo: anchor,
+        radius: radius
+      )
+    )
+    let precomputed = try #require(
+      AnchorLiveActivityContentBuilder.projectToNormalizedENU(
+        coordinate: neCoord,
+        relativeTo: anchor,
+        radius: radius,
+        precomputedDistance: exactDistance
+      )
+    )
+    #expect(precomputed == computed)
+
+    // Zero precomputed distance maps cleanly to origin without invoking bearing.
+    let atOrigin = try #require(
+      AnchorLiveActivityContentBuilder.projectToNormalizedENU(
+        coordinate: anchor,
+        relativeTo: anchor,
+        radius: radius,
+        precomputedDistance: Measurement(value: 0, unit: .meters)
+      )
+    )
+    #expect(atOrigin == AnchorLiveActivityAttributes.ContentState.RadarPoint(eastRatio: 0, northRatio: 0))
+
+    // Invalid coordinates or negative/non-finite precomputed distances still return nil.
+    let invalidCoord = CLLocationCoordinate2D(latitude: 95, longitude: 0)
+    #expect(
+      AnchorLiveActivityContentBuilder.projectToNormalizedENU(
+        coordinate: invalidCoord,
+        relativeTo: anchor,
+        radius: radius,
+        precomputedDistance: distance
+      ) == nil
+    )
+    #expect(
+      AnchorLiveActivityContentBuilder.projectToNormalizedENU(
+        coordinate: neCoord,
+        relativeTo: anchor,
+        radius: radius,
+        precomputedDistance: Measurement(value: -1, unit: .meters)
+      ) == nil
+    )
+    #expect(
+      AnchorLiveActivityContentBuilder.projectToNormalizedENU(
+        coordinate: neCoord,
+        relativeTo: anchor,
+        radius: radius,
+        precomputedDistance: Measurement(value: .nan, unit: .meters)
+      ) == nil
+    )
   }
 }
 
@@ -1279,5 +1350,160 @@ struct AnchorLiveActivityControllerTests {
       harness.makeState(status: .armed, radiusMeters: 40, vesselCoordinate: pos31, distanceMeters: 31)
     )
     #expect(harness.client.updates.count == 4)
+  }
+
+  @Test("Reconciled inactive 1 Hz fixes skip querying ActivityKit while eligible-to-inactive still ends activities")
+  func inactiveFastPathSkipsActivityKitQueriesAfterReconciliation() async throws {
+    let harness = ControllerTestHarness()
+
+    // Initial reconciliation queries ActivityKit once.
+    await harness.controller.handleState(harness.makeState(status: .inactive))
+    #expect(harness.client.existingActivitiesCallCount == 1)
+
+    // Subsequent 1 Hz `.inactive` fixes must short-circuit without calling `existingActivities()`.
+    for _ in 0..<10 {
+      harness.advanceDate(seconds: 1)
+      await harness.controller.handleState(harness.makeState(status: .inactive))
+    }
+    #expect(harness.client.existingActivitiesCallCount == 1)
+    #expect(harness.client.requests.isEmpty)
+    #expect(harness.client.ends.isEmpty)
+
+    // Arm -> starts activity, then weigh anchor (`.inactive`) -> queries & ends immediately.
+    let vessel = try harness.coordinate(distanceMeters: 10, bearingDegrees: 0)
+    await harness.controller.handleState(
+      harness.makeState(status: .armed, radiusMeters: 40, vesselCoordinate: vessel, distanceMeters: 10)
+    )
+    let activeID = try #require(harness.client.requests.first?.id)
+
+    await harness.controller.handleState(harness.makeState(status: .inactive))
+    #expect(harness.client.ends.map(\.id) == [activeID])
+    let queriesAfterWeigh = harness.client.existingActivitiesCallCount
+    #expect(queriesAfterWeigh == 2)
+
+    // Once back in `.inactive` with no active session, 1 Hz fixes again skip `existingActivities()`.
+    for _ in 0..<10 {
+      harness.advanceDate(seconds: 1)
+      await harness.controller.handleState(harness.makeState(status: .inactive))
+    }
+    #expect(harness.client.existingActivitiesCallCount == queriesAfterWeigh)
+  }
+
+  @Test("Throttled fast-path keeps latestState fresh for heartbeat and never delays dragReason changes")
+  func throttledFastPathPreservesLatestStateAndDragReasonUrgency() async throws {
+    let harness = ControllerTestHarness()
+    let pos10 = try harness.coordinate(distanceMeters: 10, bearingDegrees: 0)
+    await harness.controller.handleState(
+      harness.makeState(status: .armed, radiusMeters: 50, vesselCoordinate: pos10, distanceMeters: 10)
+    )
+    await harness.settle()
+    #expect(harness.client.updates.isEmpty)
+
+    // Small 2 m move after 5 s -> skipped synchronously by fast-path, but must still update `latestState`.
+    harness.advanceDate(seconds: 5)
+    let pos12 = try harness.coordinate(distanceMeters: 12, bearingDegrees: 0)
+    await harness.controller.handleState(
+      harness.makeState(status: .armed, radiusMeters: 50, vesselCoordinate: pos12, distanceMeters: 12)
+    )
+    #expect(harness.client.updates.isEmpty)
+
+    // When the 3 min heartbeat fires, it publishes the updated 12 m fix rather than the stale 10 m one.
+    await harness.advance(seconds: 180)
+    #expect(harness.client.updates.count == 1)
+    #expect(harness.client.updates.last?.contentState.distance == Measurement(value: 12, unit: .meters))
+
+    // Enter `.dragging(.distanceExceeded)` -> immediate publish.
+    harness.advanceDate(seconds: 1)
+    let pos55 = try harness.coordinate(distanceMeters: 55, bearingDegrees: 0)
+    await harness.controller.handleState(
+      harness.makeState(
+        status: .dragging,
+        radiusMeters: 50,
+        vesselCoordinate: pos55,
+        distanceMeters: 55,
+        triggerReason: .distanceExceeded(
+          distance: Measurement(value: 55, unit: .meters),
+          radius: Measurement(value: 50, unit: .meters)
+        )
+      )
+    )
+    #expect(harness.client.updates.count == 2)
+    #expect(harness.client.updates.last?.contentState.watchStatus == .dragging(reason: .distanceExceeded))
+
+    // Changing `dragReason` while already `.dragging` (e.g. to `.gpsSignalLost`) 1 s later must bypass throttle.
+    harness.advanceDate(seconds: 1)
+    await harness.controller.handleState(
+      harness.makeState(
+        status: .dragging,
+        radiusMeters: 50,
+        vesselCoordinate: pos55,
+        distanceMeters: 55,
+        triggerReason: .gpsSignalLost
+      )
+    )
+    #expect(harness.client.updates.count == 3)
+    #expect(harness.client.updates.last?.contentState.watchStatus == .dragging(reason: .gpsSignalLost))
+  }
+
+  @Test("Incoming state while an ActivityKit update is in flight serializes instead of bypassing via fast-path")
+  func inFlightOperationDisablesSynchronousFastPathAndSerializesRecovery() async throws {
+    let harness = ControllerTestHarness()
+    let pos10 = try harness.coordinate(distanceMeters: 10, bearingDegrees: 0)
+    await harness.controller.handleState(
+      harness.makeState(status: .armed, radiusMeters: 50, vesselCoordinate: pos10, distanceMeters: 10)
+    )
+    #expect(harness.client.requests.count == 1)
+    #expect(harness.client.updates.isEmpty)
+
+    // Suspend the next `updateActivity` call so `pendingOperation != nil` while in flight.
+    var updateEntered = false
+    var resumeFirstUpdate: CheckedContinuation<Void, Never>?
+    harness.client.onBeforeUpdateActivity = {
+      guard !updateEntered else { return }
+      updateEntered = true
+      await withCheckedContinuation { continuation in
+        resumeFirstUpdate = continuation
+      }
+    }
+
+    // 1. Trigger an immediate `.uncertain` transition and wait until it suspends inside `updateActivity`.
+    harness.advanceDate(seconds: 2)
+    let firstTask = Task { @MainActor in
+      await harness.controller.handleState(
+        harness.makeState(
+          status: .armed,
+          radiusMeters: 50,
+          vesselCoordinate: pos10,
+          distanceMeters: 10,
+          isSignalUncertain: true
+        )
+      )
+    }
+    try await waitFor { updateEntered && resumeFirstUpdate != nil }
+
+    // 2. While `.uncertain` is still in flight (`lastPublished.signalHealth` is still `.nominal`),
+    //    deliver a recovery back to `.nominal`. If the synchronous fast-path ignored `pendingOperation != nil`,
+    //    this recovery would be dropped and the Live Activity would remain stuck on `.uncertain`.
+    harness.advanceDate(seconds: 1)
+    let secondTask = Task { @MainActor in
+      await harness.controller.handleState(
+        harness.makeState(
+          status: .armed,
+          radiusMeters: 50,
+          vesselCoordinate: pos10,
+          distanceMeters: 10,
+          isSignalUncertain: false
+        )
+      )
+    }
+    await harness.settle()
+    #expect(harness.client.updates.isEmpty)
+
+    // 3. Release the suspended first update and verify both updates publish in strict FIFO order.
+    resumeFirstUpdate?.resume()
+    await firstTask.value
+    await secondTask.value
+
+    #expect(harness.client.updates.map(\.contentState.signalHealth) == [.uncertain, .nominal])
   }
 }
