@@ -52,6 +52,16 @@ public struct VitalTelemetryHUD: View {
     self.onEditModeOpened = onEditModeOpened
   }
 
+  /// Smallest change of the measured width that is stored in `containerWidth`.
+  /// Why: the HUD margins derive from `containerWidth`, so on a fractional width (e.g. 394.67 pt in a narrow iPad
+  /// window) floating-point layout math returned a width a few ULPs off on every pass, and storing it re-laid out
+  /// forever (main thread spinning, app killed by the watchdog). Changes under half a point are ignored.
+  nonisolated static let containerWidthChangeThreshold: CGFloat = 0.5
+
+  nonisolated static func shouldUpdateContainerWidth(from current: CGFloat, to measured: CGFloat) -> Bool {
+    abs(measured - current) >= containerWidthChangeThreshold
+  }
+
   /// Technical Design Choice: Fixed Cell Size, Variable Column Count
   /// Cells always measure `hudCellWidth` with `hudColumnGaps` gaps, whatever the screen: extra width on iPad or an
   /// open iPhone Duo adds columns (instruments wrap onto more cells per row) instead of stretching the instruments.
@@ -125,7 +135,10 @@ public struct VitalTelemetryHUD: View {
     // Adaptive margins: edge to edge on the narrowest iPhone, margins grow with the screen (see `hudHorizontalMargins`).
     .padding(.horizontal, margins.outer)
     .frame(maxWidth: .infinity)
-    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
+    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { newWidth in
+      guard Self.shouldUpdateContainerWidth(from: containerWidth, to: newWidth) else { return }
+      containerWidth = newWidth
+    }
     .animation(.spring(), value: isEditingHUD)
     .animation(.default, value: activeMetrics)
     .sensoryFeedback(.selection, trigger: displayedMetrics)
