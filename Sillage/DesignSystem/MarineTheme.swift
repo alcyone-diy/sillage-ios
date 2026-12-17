@@ -128,6 +128,12 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     /// Drawer detents, as a share of the screen: landscape trailing drawer width, iPad portrait drawer height.
     static let landscapeDrawerNarrowFraction: CGFloat = 1.0 / 3.0
     static let landscapeDrawerWideFraction: CGFloat = 1.0 / 2.0
+    /// Narrowest trailing drawer: below this, Command Panel row labels wrap letter by letter.
+    static let landscapeDrawerMinWidth: CGFloat = 320.0
+    /// Chart width kept visible next to the trailing drawer; narrower windows show the panel from the bottom instead.
+    /// Why the HUD width: the HUD sits in that column and only absorbs a few points below it (its middle gap);
+    /// a narrower column made the HUD overflow, which widened the overlay and pushed the drawer partly out of the window.
+    static let panelMinimumChartWidth: CGFloat = Spacing.hudFullWidth
     static let portraitDrawerMediumFraction: CGFloat = 0.40
     static let portraitDrawerLargeFraction: CGFloat = 0.85
     /// A released drawer closes when its projected size falls below this share of its smallest detent.

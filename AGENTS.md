@@ -8,6 +8,7 @@ This is not a standard land-based app. The UI must be usable in rough seas, with
 
 ## 2. Build, Test & Project Workflow
 - **Project:** `Sillage.xcodeproj`, scheme `Sillage` (targets `Alcyone Sillage` and `SillageTests`), Xcode 16+ / iOS 18.6+.
+- **Supported Layouts:** Standard iPhones are portrait-only (`INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone`); landscape iPhone is not supported, so do not design or test for it. Landscape-shaped screens come only from the iPad (all four orientations, resizable windows) and the iPhone Duo inner screen (landscape-shaped without rotation). Panel presentation per screen lives in `PanelPresentation`.
 - **Synchronized Folders:** `Sillage/` and `SillageTests/` use Xcode `PBXFileSystemSynchronizedRootGroup`. Creating or moving Swift files inside these folders updates targets automatically—do not hand-edit `project.pbxproj` for normal file additions.
 - **Secrets:** `Secrets.xcconfig` is local and gitignored (copied from `Secrets.sample.xcconfig`). Never commit, print, or expose real credentials.
 - **Tests:** Prefer Swift Testing (`Testing`) for all new unit tests; use `XCTest` only when an API or suite requires it. Use `swift-clocks` (`TestClock`) for deterministic time-based tests, and never use `!` in tests (`#require` or `XCTUnwrap` instead).

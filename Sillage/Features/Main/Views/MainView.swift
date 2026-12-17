@@ -117,8 +117,7 @@ struct ContentView: View {
   /// Landscape drawer geometry for a given finger travel: the width follows the finger between the narrow and wide
   /// detents; dragging right past narrow slides the whole drawer out (towards closing) instead of squeezing its content.
   private func landscapeDrawerLayout(screenWidth: CGFloat, drag: CGFloat) -> DrawerGeometry {
-    let narrow = screenWidth * MarineTheme.Metrics.landscapeDrawerNarrowFraction
-    let wide = screenWidth * MarineTheme.Metrics.landscapeDrawerWideFraction
+    let (narrow, wide) = PanelPresentation.trailingDrawerDetents(windowWidth: screenWidth)
     let target = (isLandscapeDrawerWide ? wide : narrow) - drag
     return DrawerGeometry(length: min(max(target, narrow), wide), offset: max(narrow - target, 0))
   }
@@ -150,8 +149,7 @@ struct ContentView: View {
             state = value.translation.width
           }
           .onEnded { value in
-            let narrow = screenWidth * MarineTheme.Metrics.landscapeDrawerNarrowFraction
-            let wide = screenWidth * MarineTheme.Metrics.landscapeDrawerWideFraction
+            let (narrow, wide) = PanelPresentation.trailingDrawerDetents(windowWidth: screenWidth)
             let projected = (isLandscapeDrawerWide ? wide : narrow) - value.predictedEndTranslation.width
             if projected < narrow * MarineTheme.Metrics.drawerCloseThreshold {
               closingLandscapeDrawer = landscapeDrawerLayout(screenWidth: screenWidth, drag: value.translation.width)
@@ -175,17 +173,18 @@ struct ContentView: View {
 
   var body: some View {
     GeometryReader { geo in
-      let isPortrait = geo.size.height > geo.size.width
-      let isPhone = horizontalSizeClass == .compact || verticalSizeClass == .compact
-      // Only use the native sheet if it's a Phone AND it's physically in portrait orientation.
-      let useNativeSheet = isPhone && isPortrait
+      let presentation = PanelPresentation.resolve(
+        size: geo.size,
+        isCompactSizeClass: horizontalSizeClass == .compact || verticalSizeClass == .compact
+      )
+      let useNativeSheet = presentation == .nativeSheet
       // `nil` on every screen without a side column or a fold: the two bottom corners are used, as before.
       let controlsLayout = mapControlsLayout(safeArea: geo.safeAreaInsets)
-      // Width taken by the custom trailing drawer (landscape iPad / iPhone), `0` when it is closed or not used.
+      // Width taken by the custom trailing drawer (landscape iPad, iPhone Duo inner screen), `0` when it is closed or not used.
       let landscapeDrawer = closingLandscapeDrawer
         ?? landscapeDrawerLayout(screenWidth: geo.size.width, drag: landscapeDrawerDrag)
       let trailingDrawerInset: CGFloat =
-        (!useNativeSheet && !isPortrait && panelManagerViewModel.activePanel != .none)
+        (presentation == .trailingDrawer && panelManagerViewModel.activePanel != .none)
         ? landscapeDrawer.length - landscapeDrawer.offset : 0
 
       // ZStack so the map occupies the entire space (ignoring safe areas)
@@ -366,10 +365,10 @@ struct ContentView: View {
           sideControls(controlsLayout)
         }
 
-        // 2. Custom Drawers (For iPad and iPhone Landscape)
+        // 2. Custom Drawers (For iPad and the iPhone Duo inner screen)
         if !useNativeSheet && panelManagerViewModel.activePanel != .none {
-          if isPortrait {
-            // iPad Portrait: Custom Bottom Drawer (medium / large detents, like the iPhone sheet)
+          if presentation == .bottomDrawer {
+            // iPad portrait or narrow window: Custom Bottom Drawer (medium / large detents, like the iPhone sheet)
             VStack(spacing: 0) {
               Spacer()
               let portraitDrawer = closingPortraitDrawer
@@ -388,14 +387,15 @@ struct ContentView: View {
             .transition(.move(edge: .bottom))
             .zIndex(1)
           } else {
-            // Landscape (iPhone & iPad): Custom Trailing Drawer
+            // Landscape, wide enough for a side column: Custom Trailing Drawer
             HStack(spacing: 0) {
                 Spacer()
                 panelView
                     // Why: the grab handle sits on the drawer's leading edge; without this inset it touches the content.
                     .padding(.leading, MarineTheme.Spacing.drawerSideHandleContentInset)
                     .background(Material.thickMaterial)
-                    // 1/3 of the screen width by default, 1/2 once widened with the handle
+                    // 1/3 of the screen width by default, 1/2 once widened with the handle (see `PanelPresentation.trailingDrawerDetents`
+                    // for the minimum width and the chart room kept by the wide detent)
                     .frame(width: landscapeDrawer.length)
                     // Why a mask and not `clipShape`: on the iPhone Duo inner screen the drawer's NavigationStack
                     // draws its back and toolbar buttons in the trailing safe area (under the clock). `clipShape`
@@ -450,7 +450,7 @@ struct ContentView: View {
           panelManagerViewModel.closePanel()
         }
       }
-      // 3. The Native Bottom Drawer (For iPhone Portrait ONLY)
+      // 3. The Native Bottom Drawer (`PanelPresentation.nativeSheet`: iPhone portrait, compact windows too narrow for a side column)
       .sheet(
         isPresented: $localSheetPresented,
         onDismiss: {
