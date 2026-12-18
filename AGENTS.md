@@ -2,23 +2,23 @@
 
 ## 1. Core Philosophy: The Marine Environment
 This is not a standard land-based app. The UI must be usable in rough seas, with wet fingers, vibrations, and high glare.
-- **Safety First:** Precision and reliability over aesthetics.
+- **Safety First:** Precision and reliability over aesthetics or optimization. Never trade safety barriers, sensor liveness, offline chart availability, or persistence durability for battery or speed.
 - **Fitts's Law:** Large touch targets (Glove Mode) are mandatory for critical actions.
 - **Progressive Disclosure:** Display only what is vital for the current context.
 
 ## 2. Build, Test & Project Workflow
-- **Project:** `Sillage.xcodeproj`, scheme `Sillage` (targets `Alcyone Sillage` and `SillageTests`), Xcode 16+ / iOS 18.6+.
+- **Project:** `Sillage.xcodeproj`, scheme `Sillage` (targets `Alcyone Sillage` and `SillageTests`), Xcode 26+ (Swift 6.2) / iOS 18.6+.
 - **Supported Layouts:** Standard iPhones are portrait-only (`INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone`); landscape iPhone is not supported, so do not design or test for it. Landscape-shaped screens come only from the iPad (all four orientations, resizable windows) and the iPhone Duo inner screen (landscape-shaped without rotation). Panel presentation per screen lives in `PanelPresentation`.
 - **Synchronized Folders:** `Sillage/` and `SillageTests/` use Xcode `PBXFileSystemSynchronizedRootGroup`. Creating or moving Swift files inside these folders updates targets automatically—do not hand-edit `project.pbxproj` for normal file additions.
 - **Secrets:** `Secrets.xcconfig` is local and gitignored (copied from `Secrets.sample.xcconfig`). Never commit, print, or expose real credentials.
-- **Tests:** Prefer Swift Testing (`Testing`) for all new unit tests; use `XCTest` only when an API or suite requires it. Use `swift-clocks` (`TestClock`) for deterministic time-based tests, and never use `!` in tests (`#require` or `XCTUnwrap` instead).
+- **Tests:** Prefer Swift Testing (`Testing`) for all new unit tests; use `XCTest` only when an API or suite requires it. Use `swift-clocks` (`TestClock`) for deterministic time-based tests, and never use `!` in tests (`#require` or `XCTUnwrap` instead). Test time-bounded caches with an advancing clock across write/read boundaries (not only a frozen timestamp).
 - **Formatting & Headers:** Follow `.editorconfig` (2 spaces, UTF-8, LF, final newline, no trailing whitespace) and include the MIT file header on new Swift files (`Scripts/check_license.swift --check`).
 
 ## 3. Technical Stack & Swift 6 Standards
-- **Concurrency:** Strict Swift 6 Concurrency. Use `@MainActor` for all UI-related ViewModels. Prefer `Task` over `Timer`.
+- **Concurrency:** Strict Swift 6 Concurrency with `SWIFT_APPROACHABLE_CONCURRENCY = YES` (`NonisolatedNonsendingByDefault`). Use `@MainActor` for all UI-related ViewModels and prefer `Task` over `Timer`. Because plain `nonisolated async` methods inherit the caller's `@MainActor`, mark disk I/O, compression, crypto, and heavy parsing `@concurrent` (or isolate them in a dedicated `actor`).
 - **State Management:** Use `@Observable`. **PROHIBITED:** `Combine`, `ObservableObject`, and `@Published`.
 - **Locking & Synchronization:** Use Swift 6 `actor` for isolated state. **PROHIBITED:** `DispatchQueue`, `NSLock`, and raw `os_unfair_lock`.
-  - *Exception:* If a synchronous lock is strictly required in a non-isolated context (e.g., inside `deinit` for a resource token), use `OSAllocatedUnfairLock`.
+  - *Exceptions:* Use `OSAllocatedUnfairLock` only when a synchronous lock is strictly required in a non-isolated context (e.g., `deinit` for a resource token). `DispatchQueue` is permitted solely at Apple API boundaries that mandate one (e.g., `DispatchSource.makeFileSystemObjectSource`).
 - **Memory Safety & Lifecycle (Retain Cycles):**
   - **Structured Concurrency First:** Favor SwiftUI's `.task` modifier, `async let`, or `TaskGroup` (automatic cancellation, no `[weak self]` needed).
   - **Unstructured Tasks:** EVERY unstructured `Task` or `Task.detached` created inside a reference type (Class, ViewModel, Service) MUST capture `[weak self]` if it references `self`—no exceptions for "short-lived" tasks. This guarantees deterministic `deinit` and timely resource cleanup (e.g., GPS tokens).
@@ -28,7 +28,7 @@ This is not a standard land-based app. The UI must be usable in rough seas, with
 
 ## 4. Error Handling & Idiomatic Swift
 - **No Forced Unwrapping:** The `!` operator is banned. Use `if let` or `guard let`.
-- **Nil Over Defaults:** Return `nil` for invalid data (negative radius, failed parsing, invalid SOG/coordinates). **PROHIBITED:** dummy sentinel values (`0`, `-1`, `""`). Intercept Apple API sentinels (e.g., `CLLocation` `-1.0` course/speed) at the Infrastructure boundary and map them to `nil`.
+- **Nil Over Defaults:** Return `nil` for invalid data (negative radius, failed parsing, invalid SOG/coordinates). **PROHIBITED:** dummy sentinel values (`0`, `-1`, `""`). Intercept Apple API sentinels (e.g., `CLLocation` `-1.0` course/speed) at the Infrastructure boundary and map them to `nil`. Validate coordinates with `CLLocationCoordinate2DIsValid` (never just `.isFinite`) at domain/math boundaries, and normalize angles with `truncatingRemainder(dividingBy:)` (for `[0, 360)`) or `remainder(dividingBy:)` (for `[-180, 180]`) rather than unbounded `while` loops.
 - **Idiomatic Error Handling:**
   - Use `nil` for passive invalid-state checks; use Swift `throw` for operational/recoverable processing failures (GPX parsing, DB writes, NMEA loss). Do not return manual `Result` types or error enums as return values.
   - Use Swift 6 Typed Throws (e.g., `throws(ParsingError)`) across internal service boundaries where compile-time error contracts matter.
@@ -50,8 +50,10 @@ This is not a standard land-based app. The UI must be usable in rough seas, with
 
 ## 7. MapLibre & GIS Rules
 - **Thread Safety:** All map updates (layers/sources) must run on `@MainActor`.
-- **Defensive Layering:** Always check whether a source/layer exists before modifying it to prevent crashes during style reloads.
-- **Offline-First:** Prioritize local `.mbtiles` files in the app's `Charts/` storage directory (`ChartStorageLocations.chartsFolderName`).
+- **Defensive Layering:** Always check whether a source/layer exists before modifying it to prevent crashes during style reloads, and reset all renderer-side diff caches on every style reload (`didFinishLoading` / style identity change).
+- **Offline-First:** Prioritize local `.mbtiles` files in the app's `Charts/` storage directory (`ChartStorageLocations.chartsFolderName`). Never skip offline tiles based on external/API metadata; any tile pre-filter must derive exact bounds from the local `.mbtiles` SQLite index and fail open on uncertainty or anti-meridian crossings.
+- **Sprite Caches:** Never use `UIColor.description` as an `NSCache` key (dynamic colors embed transient heap pointers). Key sprite caches deterministically by resolved visual traits (`palette`, `userInterfaceStyle`, `displayScale`, `isGloveMode`).
+- **120 Hz Map Callbacks:** Avoid per-frame allocations and full-viewport projections in `regionIsChanging`; fail open across `±180°`.
 
 ## 8. Architecture & Domain-Driven Design (DDD)
 - **MVVM & Global State:**
@@ -59,7 +61,8 @@ This is not a standard land-based app. The UI must be usable in rough seas, with
   - Avoid the Middleman Anti-pattern: views access global read-only state and managers directly via `@Environment`.
   - **PROHIBITED (Inline Allocation):** Never instantiate a ViewModel inside `body` or a routing helper (e.g., `destinationView(for:)`).
   - **Zero-Flicker Init:** ViewModel `init` must be strictly pure (no I/O, DB queries, async `Task`s, or subscriptions—defer those to `.task` or `.onAppear`). When a view owns a ViewModel with injected dependencies or payloads, initialize it in the view's `init` via `_viewModel = State(wrappedValue: MyViewModel(...))`. **PROHIBITED:** lazy `@State private var viewModel: MyViewModel?` initialized in `.onAppear` (causes 1-frame FOUC and breaks navigation transitions).
-- **Dependency Injection:** Singletons (`.shared`) are strictly forbidden. Initialize services at the app root inside `AppEnvironment` and inject via `.environment(...)` or direct `init` injection.
+  - **Reactivity & Hot-Path Hygiene:** Guard `@Observable` mutations with `!=` in 1 Hz+ handlers (`withMutation` notifies even on equal writes). Isolate high-frequency reads (1 Hz GNSS/anchor, 10–120 Hz camera/drag/labels) into small leaf views rather than root views (`ContentView`, sheet roots, HUD wrappers), and store low-frequency flags (e.g., `isActive`) instead of computing them from 60 Hz state. For hot views or non-trivial collections, pre-project/cache derived data (`filter`/`sort`/visual states) on input change rather than inside `body` or `updateUIView`, and evaluate throttles before constructing expensive payloads (e.g., Live Activity `ContentState`).
+- **Dependency Injection:** Singletons (`.shared`) are strictly forbidden. Initialize services at the app root inside `AppEnvironment` and inject via `.environment(...)` or direct `init` injection. Never default-instantiate heavy resource-loading services/actors (e.g., `MagneticDeclinationService`) inside ViewModels—inject a shared instance from `AppEnvironment`.
   - **No Fake Optionals:** Never declare custom `EnvironmentKey`/`EnvironmentValues` for `@Observable` classes—inject with `.environment(instance)` and read with `@Environment(MyService.self)` as non-optionals.
   - **Stateless Services (`struct Sendable`):** Expose directly as non-optional properties on `AppEnvironment` (accessed via `@Environment(AppEnvironment.self)`), never via custom `EnvironmentKey`.
 - **Framework Isolation:** Third-party and Apple framework types (`CLLocation`, `CLHeading`, `CBPeripheral`, `AVAudioSession`, etc.) must never leak into UI or Domain streams; map them to pure Swift Domain structs (e.g., `NavigationFix`) at the Infrastructure boundary.
@@ -73,10 +76,10 @@ This is not a standard land-based app. The UI must be usable in rough seas, with
   - Nautical domain terms (`Route`, `Router`, `Routing`, `Navigation*`, `Track`, `Waypoint`) are forbidden for **UI navigation plumbing** (e.g., `AppRoute`, `NavigationRouter`, `routePath`). Use UI terms (`CommandDestination`, `commandPath`, `Dispatch`/`Handling`). Destination cases referring to domain screens (`.tracks`, `.waypoints`, `.trackSessionDetail`, etc.) keep their Ubiquitous Language names.
   - **Homogeneous `NavigationStack`:** The Command Panel uses a single `NavigationStack(path: $commandPath)` typed to `[CommandDestination]`. Do not add local route enums or nested `.navigationDestination(for:)` in child views—register all pushable destinations in `PanelManagerViewModel.CommandDestination` and `CommandPanelView.swift`, and push via `NavigationLink(value:)`.
 - **Persistence Strategy:**
-  - `UserDefaults` / `@AppStorage`: lightweight user preferences only (e.g., Glove Mode, Theme).
-  - **GRDB / SQLCipher** (`Infrastructure/Persistence/Records/`): structured local persistence and encrypted offline chart data.
+  - `UserDefaults` / `@AppStorage`: lightweight user preferences only (e.g., Glove Mode, Theme). Never write `UserDefaults`, query Keychain XPC, or query ActivityKit on 1 Hz or per-tile hot paths; debounce persistence and cache read-only hot tokens in memory with atomic invalidation on write/logout.
+  - **GRDB / SQLCipher** (`Infrastructure/Persistence/Records/`): structured local persistence and encrypted offline chart data. Preserve `PRAGMA synchronous = FULL` on the main database (`NORMAL` is allowed only on discardable `.tmp` download files) and native SQLCipher `sqlite3_key` handling. Avoid N+1 queries in loops and `ValueObservation` closures (batch child fetches with chunked `IN (...)` ≤ 500), and stream large tables (`track_point` via `Row.fetchCursor`) when decimating or exporting to prevent OOM on multi-week passages.
   - **FileSystem (JSON / GPX):** high-volume streaming buffers and exports (e.g., Track Recording buffer, GPX export).
-  - Never block the Main Thread with disk I/O; use `Task.detached` or background actors.
+  - **Cold Launch:** Never block the Main Thread or `SplashView` with disk I/O, unconditional write transactions, or unused offline pack opens; parallelize independent startup loads (`async let`).
 
 ## 9. UX & Animations
 - **No Pop Glitches:** When popping views from a `NavigationStack`, use `withAnimation(..., completion:)` to clear state only after the dismiss animation finishes.
@@ -91,7 +94,9 @@ This is not a standard land-based app. The UI must be usable in rough seas, with
   - Direct use of `kCLDistanceFilterNone` is forbidden outside `CoreLocationPositioningService`. Consumers request filtering via `PositioningDistanceFilter` through `requestDistanceFilter(_:for:)` (finest wins; `.unfiltered` beats any distance; never encode "no filter" as `0` or `-1`). Infrastructure stays domain-agnostic and only applies the requested filter.
   - Free navigation uses a distance filter (e.g., 5–10 m) to conserve battery; cached fixes ≥ 15 s old are flagged `.stale`, while silence detection is intentionally off because a quiet stream is indistinguishable from a stationary vessel.
   - **`.unfiltered` exceptions:** Only armed anchor watch (`"AnchorWatch"`, released on disarm) and active route / Go To (`"ActiveNavigation"` via `InstrumentDampingService.setHeartbeatRequested(_:for:)`, released on end) may request `.unfiltered` so the 15 s silence watchdog can detect a frozen GNSS stream on a stationary vessel. Consumers like Track Recording rely on software filtering (`TrackFilters`). Validate observed 1 Hz standstill behavior on real hardware overnight before relying on it at sea. (See `PositioningDistanceFilter.swift` and `InstrumentDampingService.swift` for exact watchdog invariants.)
-- **No Silent Filtering:** Services (Location, NMEA, sensors) must never silently drop degraded data (e.g., poor GPS accuracy). Emit all raw/degraded states to the domain so ViewModels warn the user explicitly ("Fix Lost", "Poor Accuracy polygon").
+- **Background Pause Scope:** In `.background`, suspend only screen-only chart projections (`ChartOverlayViewModel`, camera auto-follow) and resync immediately on `.active`; keep `InstrumentDampingService`, `VesselKinematicsService`, and sensor watchdogs active so instruments and alarms are immediately live on wake.
+- **Lazy Sensor Hydration:** When a service defers live GPS subscription while inactive (e.g., `AnchorService`), hydrate immediately from the latest fresh fix on activation so degraded-accuracy warnings still appear on a stationary vessel under a distance filter.
+- **No Silent Filtering:** Services (Location, NMEA, sensors) must never silently drop degraded data (e.g., poor GPS accuracy), and UI overlays must never apply a deadband that suppresses or delays GPS accuracy polygon updates. Emit all raw/degraded states to the domain so ViewModels warn the user explicitly ("Fix Lost", "Poor Accuracy polygon").
 
 ## 12. Agent Behavior
 - **Concise Responses:** In chat responses, avoid dumping long code blocks unnecessarily—focus on architectural decisions, clear specs, and concise summaries (edit files directly when implementing).
