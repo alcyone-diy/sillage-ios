@@ -10,6 +10,7 @@
 
 import XCTest
 import SQLCipher
+import os
 @testable import Sillage
 
 @MainActor
@@ -291,5 +292,254 @@ final class SQLiteConnectionPoolTests: XCTestCase {
         return
       }
     }
+  }
+
+  private func queryPragmaCacheSize(db: OpaquePointer) -> Int? {
+    var stmt: OpaquePointer?
+    guard sqlite3_prepare_v2(db, "PRAGMA cache_size;", -1, &stmt, nil) == SQLITE_OK, let stmt else {
+      return nil
+    }
+    defer { sqlite3_finalize(stmt) }
+    guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+    return Int(sqlite3_column_int64(stmt, 0))
+  }
+
+  func testPool_defaultsToPrewarmOneAndSetsCacheSizeTo512KiB() async throws {
+    let key = "pool_cache_size_key"
+    let dbURL = try createTestEncryptedDB(fileName: "pool_cache_size.mbtiles", key: key, v3Compatibility: false)
+
+    let openerCount = OSAllocatedUnfairLock<Int>(initialState: 0)
+    let pool = try SQLiteConnectionPool(
+      fileURL: dbURL,
+      encryptionKey: key,
+      requiresV3Compatibility: false,
+      maxConnections: 3,
+      openConnection: { url, encKey, v3 in
+        openerCount.withLock { $0 += 1 }
+        return try await SQLiteConnectionPool.openAndPrepareOffActor(
+          fileURL: url,
+          encryptionKey: encKey,
+          requiresV3Compatibility: v3
+        )
+      }
+    )
+
+    // First borrow uses the single pre-warmed handle without calling openConnection.
+    let handle1 = try await pool.borrow()
+    XCTAssertEqual(openerCount.withLock { $0 }, 0, "Default prewarmCount must be 1")
+    XCTAssertEqual(queryPragmaCacheSize(db: handle1.db), -512, "Pre-warmed connection must cap cache_size at -512 KiB")
+
+    // Second concurrent borrow opens a second connection off-actor with -512 KiB cache_size.
+    let handle2 = try await pool.borrow()
+    XCTAssertEqual(openerCount.withLock { $0 }, 1, "Second concurrent borrow must open connection #2 lazily")
+    XCTAssertEqual(queryPragmaCacheSize(db: handle2.db), -512, "Lazily opened connection must cap cache_size at -512 KiB")
+
+    await pool.returnHandle(handle1)
+    await pool.returnHandle(handle2)
+    await pool.close()
+  }
+
+  func testPool_borrowOpensNewConnectionOffActorWithoutBlockingWarmHandle() async throws {
+    let key = "pool_offactor_key"
+    let dbURL = try createTestEncryptedDB(fileName: "pool_offactor.mbtiles", key: key, v3Compatibility: false)
+
+    let (enteredOpenStream, enteredOpenContinuation) = AsyncStream<Void>.makeStream()
+    let (releaseOpenStream, releaseOpenContinuation) = AsyncStream<Void>.makeStream()
+
+    let pool = try SQLiteConnectionPool(
+      fileURL: dbURL,
+      encryptionKey: key,
+      requiresV3Compatibility: false,
+      maxConnections: 2,
+      prewarmCount: 1,
+      openConnection: { url, encKey, v3 in
+        enteredOpenContinuation.yield()
+        enteredOpenContinuation.finish()
+        var iterator = releaseOpenStream.makeAsyncIterator()
+        _ = await iterator.next()
+        return try await SQLiteConnectionPool.openAndPrepareOffActor(
+          fileURL: url,
+          encryptionKey: encKey,
+          requiresV3Compatibility: v3
+        )
+      }
+    )
+    defer { releaseOpenContinuation.finish() }
+
+    // 1. Check out the single pre-warmed handle.
+    let handle1 = try await pool.borrow()
+
+    // 2. Start a second borrow that enters openConnection and suspends off-actor.
+    let secondBorrowTask = Task {
+      try await pool.borrow()
+    }
+    var enteredIterator = enteredOpenStream.makeAsyncIterator()
+    _ = await enteredIterator.next()
+
+    // 3. While connection #2 is still suspended inside openConnection, return and re-borrow
+    //    warm handle #1 — this would deadlock if openConnection held the pool actor.
+    await pool.returnHandle(handle1)
+    let reborrowedHandle1 = try await pool.borrow()
+
+    // 4. Release connection #2 and verify both handles work cleanly.
+    releaseOpenContinuation.finish()
+    let handle2 = try await secondBorrowTask.value
+
+    await pool.returnHandle(reborrowedHandle1)
+    await pool.returnHandle(handle2)
+    await pool.close()
+  }
+
+  func testPool_borrowFailureDecrementsSlotSoNextBorrowCanOpen() async throws {
+    let key = "pool_fail_slot_key"
+    let dbURL = try createTestEncryptedDB(fileName: "pool_fail_slot.mbtiles", key: key, v3Compatibility: false)
+
+    let attemptLock = OSAllocatedUnfairLock<Int>(initialState: 0)
+    let pool = try SQLiteConnectionPool(
+      fileURL: dbURL,
+      encryptionKey: key,
+      requiresV3Compatibility: false,
+      maxConnections: 2,
+      prewarmCount: 1,
+      openConnection: { url, encKey, v3 in
+        let attempt = attemptLock.withLock { count -> Int in
+          count += 1
+          return count
+        }
+        if attempt == 1 {
+          throw CaasError.fileSystemError(underlying: "Simulated transient open failure")
+        }
+        return try await SQLiteConnectionPool.openAndPrepareOffActor(
+          fileURL: url,
+          encryptionKey: encKey,
+          requiresV3Compatibility: v3
+        )
+      }
+    )
+
+    let handle1 = try await pool.borrow()
+
+    do {
+      _ = try await pool.borrow()
+      XCTFail("First off-actor open attempt should throw")
+    } catch let error as CaasError {
+      guard case .fileSystemError = error else {
+        XCTFail("Expected CaasError.fileSystemError, got \(error)")
+        return
+      }
+    }
+
+    // Because the failed open decremented `totalCreated`, a second borrow can reserve slot #2 and succeed.
+    let handle2 = try await pool.borrow()
+    XCTAssertEqual(attemptLock.withLock { $0 }, 2)
+
+    await pool.returnHandle(handle1)
+    await pool.returnHandle(handle2)
+    await pool.close()
+  }
+
+  func testPool_closeDuringInFlightOffActorOpen_closesHandleAndThrows() async throws {
+    let key = "pool_close_inflight_key"
+    let dbURL = try createTestEncryptedDB(fileName: "pool_close_inflight.mbtiles", key: key, v3Compatibility: false)
+
+    let (enteredOpenStream, enteredOpenContinuation) = AsyncStream<Void>.makeStream()
+    let (releaseOpenStream, releaseOpenContinuation) = AsyncStream<Void>.makeStream()
+
+    let pool = try SQLiteConnectionPool(
+      fileURL: dbURL,
+      encryptionKey: key,
+      requiresV3Compatibility: false,
+      maxConnections: 2,
+      prewarmCount: 1,
+      openConnection: { url, encKey, v3 in
+        enteredOpenContinuation.yield()
+        enteredOpenContinuation.finish()
+        var iterator = releaseOpenStream.makeAsyncIterator()
+        _ = await iterator.next()
+        return try await SQLiteConnectionPool.openAndPrepareOffActor(
+          fileURL: url,
+          encryptionKey: encKey,
+          requiresV3Compatibility: v3
+        )
+      }
+    )
+    defer { releaseOpenContinuation.finish() }
+
+    let handle1 = try await pool.borrow()
+    let secondBorrowTask = Task {
+      try await pool.borrow()
+    }
+    var enteredIterator = enteredOpenStream.makeAsyncIterator()
+    _ = await enteredIterator.next()
+
+    await pool.close()
+    await pool.returnHandle(handle1)
+    releaseOpenContinuation.finish()
+
+    do {
+      _ = try await secondBorrowTask.value
+      XCTFail("Borrow completing after close() must throw CaasError.fileSystemError")
+    } catch let error as CaasError {
+      guard case .fileSystemError = error else {
+        XCTFail("Expected CaasError.fileSystemError, got \(error)")
+        return
+      }
+    }
+  }
+
+  func testPool_cancelDuringInFlightOffActorOpen_returnsHandleToPool() async throws {
+    let key = "pool_cancel_inflight_key"
+    let dbURL = try createTestEncryptedDB(fileName: "pool_cancel_inflight.mbtiles", key: key, v3Compatibility: false)
+
+    let (enteredOpenStream, enteredOpenContinuation) = AsyncStream<Void>.makeStream()
+    let (releaseOpenStream, releaseOpenContinuation) = AsyncStream<Void>.makeStream()
+    let openerCount = OSAllocatedUnfairLock<Int>(initialState: 0)
+
+    let pool = try SQLiteConnectionPool(
+      fileURL: dbURL,
+      encryptionKey: key,
+      requiresV3Compatibility: false,
+      maxConnections: 2,
+      prewarmCount: 1,
+      openConnection: { url, encKey, v3 in
+        openerCount.withLock { $0 += 1 }
+        enteredOpenContinuation.yield()
+        enteredOpenContinuation.finish()
+        var iterator = releaseOpenStream.makeAsyncIterator()
+        _ = await iterator.next()
+        return try await SQLiteConnectionPool.openAndPrepareOffActor(
+          fileURL: url,
+          encryptionKey: encKey,
+          requiresV3Compatibility: v3
+        )
+      }
+    )
+    defer { releaseOpenContinuation.finish() }
+
+    let handle1 = try await pool.borrow()
+    let cancelledBorrowTask = Task {
+      try await pool.borrow()
+    }
+    var enteredIterator = enteredOpenStream.makeAsyncIterator()
+    _ = await enteredIterator.next()
+
+    cancelledBorrowTask.cancel()
+    releaseOpenContinuation.finish()
+
+    do {
+      _ = try await cancelledBorrowTask.value
+      XCTFail("Cancelled borrow must throw CancellationError")
+    } catch is CancellationError {
+      // Expected
+    }
+
+    // The handle opened by the cancelled task must have been returned to `availableHandles`
+    // so the next borrow reuses it without calling `openConnection` again.
+    let reusedHandle2 = try await pool.borrow()
+    XCTAssertEqual(openerCount.withLock { $0 }, 1, "Freshly opened handle from cancelled borrow must be reused")
+
+    await pool.returnHandle(handle1)
+    await pool.returnHandle(reusedHandle2)
+    await pool.close()
   }
 }

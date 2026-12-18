@@ -476,24 +476,32 @@ final class GeoGarageOfflineTileProviderTests: XCTestCase {
       }
     )
 
-    // First reload: mismatches detected -> batched callback must be invoked once with both packages
+    // First reload registers lazy slots without opening any SQLCipher archive yet.
     await provider.reloadDownloads([downloadMismatch1, downloadMismatch2], sharedSecret: secret, customerID: customerID)
+    XCTAssertTrue(batchesLock.withLock { $0 }.isEmpty, "reloadDownloads must stay lazy and not open readers before a tile request")
 
-    let batches = batchesLock.withLock { $0 }
-    XCTAssertEqual(batches.count, 1, "Reconciliation callback must be invoked once per reload with all mismatches batched")
-    XCTAssertEqual(
-      batches.first,
-      [
-        .init(downloadID: downloadID1, requiresV3Compatibility: true),
-        .init(downloadID: downloadID2, requiresV3Compatibility: true)
-      ]
-    )
-
-    // Tiles are readable immediately
+    // First tile request hits package 1 -> opens package 1 lazily and reconciles only package 1.
     let tile1 = await provider.tile(layerID: "shom", z: 8, x: 100, y: 50)
     XCTAssertEqual(tile1, tileData)
+    let reconciledFirst = await waitUntil { batchesLock.withLock { $0.count == 1 } }
+    XCTAssertTrue(reconciledFirst)
+    XCTAssertEqual(
+      batchesLock.withLock { $0 },
+      [[.init(downloadID: downloadID1, requiresV3Compatibility: true)]]
+    )
+
+    // Second tile request misses package 1 (via SQLite bounds), opens package 2 lazily, and reconciles package 2.
     let tile2 = await provider.tile(layerID: "shom", z: 8, x: 120, y: 60)
     XCTAssertEqual(tile2, tileData)
+    let reconciledSecond = await waitUntil { batchesLock.withLock { $0.count == 2 } }
+    XCTAssertTrue(reconciledSecond)
+    XCTAssertEqual(
+      batchesLock.withLock { $0 },
+      [
+        [.init(downloadID: downloadID1, requiresV3Compatibility: true)],
+        [.init(downloadID: downloadID2, requiresV3Compatibility: true)]
+      ]
+    )
 
     await provider.close()
   }
@@ -679,18 +687,21 @@ final class GeoGarageOfflineTileProviderTests: XCTestCase {
       boundsWKT: ""
     )
 
-    // 1. Initial open (also pass a duplicate entry to confirm deduplication opens only once).
+    // 1. Initial reload registers lazy slot (0 readers opened before first tile; duplicate deduplicated).
     await provider.reloadDownloads([initial, initial], sharedSecret: "sec1", customerID: "cust1")
+    XCTAssertEqual(createdReadersLock.withLock { $0.count }, 0, "reloadDownloads must not eagerly open readers")
+    _ = await provider.tile(layerID: "shom", z: 10, x: 1, y: 1)
     XCTAssertEqual(createdReadersLock.withLock { $0.count }, 1)
     let r1 = try XCTUnwrap(createdReadersLock.withLock { $0.last })
     XCTAssertEqual(r1.closeCount, 0)
 
-    // 2. Same (id, layerID, relativePath, md5, key) -> reuses r1 without closing it.
+    // 2. Same (id, layerID, relativePath, md5, key) -> reuses opened r1 without closing it.
     await provider.reloadDownloads([initial.updatingCustomName("Renamed")], sharedSecret: "sec1", customerID: "cust1")
+    _ = await provider.tile(layerID: "shom", z: 10, x: 1, y: 1)
     XCTAssertEqual(createdReadersLock.withLock { $0.count }, 1)
     XCTAssertEqual(r1.closeCount, 0)
 
-    // 3. Same (id, layerID, relativePath), new md5 (in-place archive replacement) -> opens r2 and closes r1.
+    // 3. Same (id, layerID, relativePath), new md5 (in-place archive replacement) -> closes r1 and opens r2 lazily.
     let replacedArchive = OfflineChartDownload(
       id: sharedID,
       layerID: "shom",
@@ -702,12 +713,14 @@ final class GeoGarageOfflineTileProviderTests: XCTestCase {
       boundsWKT: ""
     )
     await provider.reloadDownloads([replacedArchive], sharedSecret: "sec1", customerID: "cust1")
-    XCTAssertEqual(createdReadersLock.withLock { $0.count }, 2)
     XCTAssertEqual(r1.closeCount, 1)
+    XCTAssertEqual(createdReadersLock.withLock { $0.count }, 1, "Replacement slot must stay unopened until tile request")
+    _ = await provider.tile(layerID: "shom", z: 10, x: 1, y: 1)
+    XCTAssertEqual(createdReadersLock.withLock { $0.count }, 2)
     let r2 = try XCTUnwrap(createdReadersLock.withLock { $0.last })
     XCTAssertEqual(r2.closeCount, 0)
 
-    // 4. Same id, new relativePath -> opens r3 and closes r2.
+    // 4. Same id, new relativePath -> closes r2 and opens r3 lazily.
     let movedPath = OfflineChartDownload(
       id: sharedID,
       layerID: "shom",
@@ -719,12 +732,13 @@ final class GeoGarageOfflineTileProviderTests: XCTestCase {
       boundsWKT: ""
     )
     await provider.reloadDownloads([movedPath], sharedSecret: "sec1", customerID: "cust1")
-    XCTAssertEqual(createdReadersLock.withLock { $0.count }, 3)
     XCTAssertEqual(r2.closeCount, 1)
+    _ = await provider.tile(layerID: "shom", z: 10, x: 1, y: 1)
+    XCTAssertEqual(createdReadersLock.withLock { $0.count }, 3)
     let r3 = try XCTUnwrap(createdReadersLock.withLock { $0.last })
     XCTAssertEqual(r3.closeCount, 0)
 
-    // 5. Same id & path, new layerID -> opens r4 and closes r3.
+    // 5. Same id & path, new layerID -> closes r3 and opens r4 lazily on the new layer.
     let movedLayer = OfflineChartDownload(
       id: sharedID,
       layerID: "ukho",
@@ -736,15 +750,17 @@ final class GeoGarageOfflineTileProviderTests: XCTestCase {
       boundsWKT: ""
     )
     await provider.reloadDownloads([movedLayer], sharedSecret: "sec1", customerID: "cust1")
-    XCTAssertEqual(createdReadersLock.withLock { $0.count }, 4)
     XCTAssertEqual(r3.closeCount, 1)
+    _ = await provider.tile(layerID: "ukho", z: 10, x: 1, y: 1)
+    XCTAssertEqual(createdReadersLock.withLock { $0.count }, 4)
     let r4 = try XCTUnwrap(createdReadersLock.withLock { $0.last })
     XCTAssertEqual(r4.closeCount, 0)
 
-    // 6. Same download, new customerID (new encryption key) -> opens r5 and closes r4.
+    // 6. Same download, new customerID (new encryption key) -> closes r4 and opens r5 lazily.
     await provider.reloadDownloads([movedLayer], sharedSecret: "sec1", customerID: "cust2")
-    XCTAssertEqual(createdReadersLock.withLock { $0.count }, 5)
     XCTAssertEqual(r4.closeCount, 1)
+    _ = await provider.tile(layerID: "ukho", z: 10, x: 1, y: 1)
+    XCTAssertEqual(createdReadersLock.withLock { $0.count }, 5)
     let r5 = try XCTUnwrap(createdReadersLock.withLock { $0.last })
     XCTAssertEqual(r5.closeCount, 0)
 
@@ -854,51 +870,445 @@ final class GeoGarageOfflineTileProviderTests: XCTestCase {
       continuation?.resume()
     }
 
-    // 1. Prime registry with keepDownload (opens keepReader).
+    // 1. Prime registry with keepDownload and open keepReader lazily on first tile request.
     await provider.reloadDownloads([keepDownload], sharedSecret: "sec", customerID: "cust")
+    let initialTile = await provider.tile(layerID: "shom", z: 10, x: 1, y: 1)
+    XCTAssertEqual(initialTile, Data("KEEP".utf8))
     let keepReader = try XCTUnwrap(stateLock.withLock { $0.keepReader })
     XCTAssertEqual(keepReader.closeCount, 0)
 
-    // 2. Start Reload A that drops keepDownload and opens slowDownload, suspending inside readerFactory.
-    let reloadATask = Task {
-      await provider.reloadDownloads([slowDownload], sharedSecret: "sec", customerID: "cust")
+    // 2. Register slowDownload on a second layer and trigger a lazy open that suspends in readerFactory.
+    let slowOtherLayer = OfflineChartDownload(
+      id: slowDownload.id,
+      layerID: "ukho",
+      layerName: slowDownload.layerName,
+      downloadDate: slowDownload.downloadDate,
+      relativePath: slowDownload.relativePath,
+      md5: slowDownload.md5,
+      zoomMax: slowDownload.zoomMax,
+      boundsWKT: slowDownload.boundsWKT
+    )
+    await provider.reloadDownloads([keepDownload, slowOtherLayer], sharedSecret: "sec", customerID: "cust")
+    let slowTileTaskA = Task {
+      await provider.tile(layerID: "ukho", z: 10, x: 1, y: 1)
     }
     let enteredA = await waitForSlowEnterCount(1)
     XCTAssertTrue(enteredA)
     let slowReader = try XCTUnwrap(stateLock.withLock { $0.slowReader })
 
-    // 3. While Reload A is in flight, Reload B runs and reuses keepReader.
+    // 3. While slowOtherLayer is still opening, Reload B drops it while reusing keepReader.
     await provider.reloadDownloads([keepDownload], sharedSecret: "sec", customerID: "cust")
+    let slowResultA = await slowTileTaskA.value
+    XCTAssertNil(slowResultA, "Tile request on removed opening slot must unblock with nil")
 
-    // 4. Release Reload A: it is superseded, so it must close ONLY slowReader, NEVER close
-    //    keepReader, NEVER overwrite the registry, and NEVER invoke onCompatibilityMismatch.
+    // 4. Release slowFactory: superseded slot must close slowReader, NEVER close keepReader,
+    //    NEVER overwrite the registry, and NEVER invoke onCompatibilityMismatch.
     releaseSlowFactory()
-    await reloadATask.value
-
-    XCTAssertEqual(slowReader.closeCount, 1, "Superseded reload must close its own newly opened reader")
-    XCTAssertEqual(keepReader.closeCount, 0, "Superseded reload must never close a reader reused by a newer reload")
-    XCTAssertEqual(stateLock.withLock { $0.reconciliationCount }, 0, "Superseded reload must not fire reconciliation")
+    let slowClosed = await waitUntil { slowReader.closeCount == 1 }
+    XCTAssertTrue(slowClosed, "Superseded opening slot must close its newly created reader once factory completes")
+    XCTAssertEqual(keepReader.closeCount, 0, "Superseded slot must never close a reader reused by a newer reload")
+    XCTAssertEqual(stateLock.withLock { $0.reconciliationCount }, 0, "Superseded opening slot must not fire reconciliation")
     let liveTile = await provider.tile(layerID: "shom", z: 10, x: 1, y: 1)
     XCTAssertEqual(liveTile, Data("KEEP".utf8), "Registry must keep Reload B's live reader")
 
-    // 5. Now verify close() superseding an in-flight reload never resurrects readers.
-    let reloadCTask = Task {
-      await provider.reloadDownloads([slowDownload], sharedSecret: "sec", customerID: "cust")
+    // 5. Now verify close() superseding an in-flight lazy open never resurrects readers.
+    await provider.reloadDownloads([keepDownload, slowOtherLayer], sharedSecret: "sec", customerID: "cust")
+    let slowTileTaskC = Task {
+      await provider.tile(layerID: "ukho", z: 10, x: 1, y: 1)
     }
     let enteredC = await waitForSlowEnterCount(2)
     XCTAssertTrue(enteredC)
     let slowReader2 = try XCTUnwrap(stateLock.withLock { $0.slowReader })
 
     await provider.close()
+    let slowResultC = await slowTileTaskC.value
+    XCTAssertNil(slowResultC)
     XCTAssertEqual(keepReader.closeCount, 1)
 
     releaseSlowFactory()
-    await reloadCTask.value
-
-    XCTAssertEqual(slowReader2.closeCount, 1, "Reload superseded by close() must close its newly opened reader")
+    let slow2Closed = await waitUntil { slowReader2.closeCount == 1 }
+    XCTAssertTrue(slow2Closed, "Lazy open superseded by close() must close its newly created reader")
     XCTAssertEqual(keepReader.closeCount, 1, "keepReader must not be double-closed")
     XCTAssertEqual(stateLock.withLock { $0.reconciliationCount }, 0)
     let afterCloseTile = await provider.tile(layerID: "shom", z: 10, x: 1, y: 1)
-    XCTAssertNil(afterCloseTile, "Reload finishing after close() must not resurrect readers")
+    XCTAssertNil(afterCloseTile, "Lazy open finishing after close() must not resurrect readers")
+  }
+
+  private func waitUntil(
+    timeout: Duration = .seconds(2),
+    condition: @Sendable () -> Bool
+  ) async -> Bool {
+    let deadline = ContinuousClock.now + timeout
+    while !condition() {
+      if ContinuousClock.now >= deadline { return false }
+      await Task.yield()
+      try? await Task.sleep(for: .milliseconds(5))
+    }
+    return true
+  }
+
+  func testLazyOpen_opensOnlyRequestedLayerAndCoalescesConcurrentFirstRequests() async throws {
+    final class StubReader: SQLCipherMBTilesReaderProtocol, @unchecked Sendable {
+      let effectiveRequiresV3Compatibility: Bool = false
+      let payload: Data
+
+      init(payload: Data) {
+        self.payload = payload
+      }
+
+      func tile(z: Int, x: Int, y: Int) async -> Data? {
+        payload
+      }
+
+      func close() async {}
+    }
+
+    let tempDirURL = try XCTUnwrap(self.tempDirURL)
+    let shomFile = tempDirURL.appendingPathComponent("lazy_shom.mbtiles")
+    let ukhoFile = tempDirURL.appendingPathComponent("lazy_ukho.mbtiles")
+    try Data("stub".utf8).write(to: shomFile)
+    try Data("stub".utf8).write(to: ukhoFile)
+
+    let openedFilesLock = OSAllocatedUnfairLock<[String]>(initialState: [])
+    let (enteredOpenStream, enteredOpenContinuation) = AsyncStream<Void>.makeStream()
+    let (releaseOpenStream, releaseOpenContinuation) = AsyncStream<Void>.makeStream()
+
+    let provider = GeoGarageOfflineTileProvider(
+      readerFactory: { url, _, _ in
+        openedFilesLock.withLock { $0.append(url.lastPathComponent) }
+        enteredOpenContinuation.yield()
+        enteredOpenContinuation.finish()
+        var iterator = releaseOpenStream.makeAsyncIterator()
+        _ = await iterator.next()
+        return StubReader(payload: Data(url.lastPathComponent.utf8))
+      }
+    )
+    defer { releaseOpenContinuation.finish() }
+
+    let shomDownload = OfflineChartDownload(
+      id: UUID(),
+      layerID: "shom",
+      layerName: "SHOM",
+      downloadDate: Date(),
+      relativePath: "\(testSubdirName)/\(shomFile.lastPathComponent)",
+      md5: "md5_shom",
+      zoomMax: 12,
+      boundsWKT: ""
+    )
+    let ukhoDownload = OfflineChartDownload(
+      id: UUID(),
+      layerID: "ukho",
+      layerName: "UKHO",
+      downloadDate: Date(),
+      relativePath: "\(testSubdirName)/\(ukhoFile.lastPathComponent)",
+      md5: "md5_ukho",
+      zoomMax: 12,
+      boundsWKT: ""
+    )
+
+    await provider.reloadDownloads([shomDownload, ukhoDownload], sharedSecret: "sec", customerID: "cust")
+    XCTAssertTrue(openedFilesLock.withLock { $0 }.isEmpty, "reloadDownloads must open zero readers eagerly")
+
+    // Launch 16 concurrent tile requests for "shom" while the first open is suspended.
+    let tileTasks = (0..<16).map { index in
+      Task {
+        await provider.tile(layerID: "shom", z: 10, x: index, y: index)
+      }
+    }
+
+    var enteredIterator = enteredOpenStream.makeAsyncIterator()
+    _ = await enteredIterator.next()
+    // Give sibling tasks time to join the coalesced waiter queue before releasing.
+    try? await Task.sleep(for: .milliseconds(30))
+    releaseOpenContinuation.finish()
+
+    var results: [Data?] = []
+    for task in tileTasks {
+      results.append(await task.value)
+    }
+
+    XCTAssertEqual(results.count, 16)
+    XCTAssertTrue(results.allSatisfy { $0 == Data(shomFile.lastPathComponent.utf8) })
+    XCTAssertEqual(
+      openedFilesLock.withLock { $0 },
+      [shomFile.lastPathComponent],
+      "Concurrent first tile requests must coalesce into a single open and never open unused layers"
+    )
+
+    await provider.close()
+  }
+
+  func testInitialSyncGate_holdsEarlyTileRequestsUntilReloadCompletes() async throws {
+    let secret = "gate_secret"
+    let customerID = "cus_gate"
+    let key = GeoGarageKeyDeriver.derivePassphrase(sharedSecret: secret, customerID: customerID)
+    let payload = Data("GATED_OFFLINE_TILE".utf8)
+    let fileName = "gated_sync.mbtiles"
+    _ = try createEncryptedMBTiles(
+      fileName: fileName,
+      encryptionKey: key,
+      tiles: [(z: 10, x: 500, y: 300, data: payload)],
+      v3Compatibility: false
+    )
+    let download = OfflineChartDownload(
+      id: UUID(),
+      layerID: "shom",
+      layerName: "SHOM Gate",
+      downloadDate: Date(),
+      relativePath: "\(testSubdirName)/\(fileName)",
+      md5: "md5_gate",
+      zoomMax: 12,
+      boundsWKT: ""
+    )
+
+    let provider = GeoGarageOfflineTileProvider()
+    provider.beginInitialSync()
+
+    let tileFinished = OSAllocatedUnfairLock<Bool>(initialState: false)
+    let tileTask = Task { () -> Data? in
+      let data = await provider.tile(layerID: "shom", z: 10, x: 500, y: 300)
+      tileFinished.withLock { $0 = true }
+      return data
+    }
+
+    let waiterEntered = await waitUntil { provider.initialSyncWaiterCount == 1 }
+    XCTAssertTrue(waiterEntered, "Early tile request must suspend on the initial sync gate")
+    XCTAssertFalse(tileFinished.withLock { $0 }, "Early tile request must wait while initial sync is pending")
+
+    await provider.reloadDownloads([download], sharedSecret: secret, customerID: customerID)
+    let data = await tileTask.value
+    XCTAssertEqual(data, payload, "Early tile request must resume and read the offline tile once initial sync finishes")
+    XCTAssertEqual(provider.initialSyncWaiterCount, 0)
+
+    await provider.close()
+  }
+
+  func testReloadDownloads_replacesFailedSlotSoSubsequentTileRetriesOpen() async throws {
+    final class StubReader: SQLCipherMBTilesReaderProtocol, @unchecked Sendable {
+      let effectiveRequiresV3Compatibility: Bool = false
+      let payload: Data
+
+      init(payload: Data) { self.payload = payload }
+      func tile(z: Int, x: Int, y: Int) async -> Data? { payload }
+      func close() async {}
+    }
+
+    let tempDirURL = try XCTUnwrap(self.tempDirURL)
+    let fileURL = tempDirURL.appendingPathComponent("transient_fail.mbtiles")
+    try Data("stub".utf8).write(to: fileURL)
+
+    let attemptsLock = OSAllocatedUnfairLock<Int>(initialState: 0)
+    let provider = GeoGarageOfflineTileProvider(
+      readerFactory: { _, _, _ in
+        let attempt = attemptsLock.withLock { count -> Int in
+          count += 1
+          return count
+        }
+        if attempt == 1 {
+          throw CaasError.fileSystemError(underlying: "Transient EMFILE / I/O failure")
+        }
+        return StubReader(payload: Data("RECOVERED_TILE".utf8))
+      }
+    )
+
+    let download = OfflineChartDownload(
+      id: UUID(),
+      layerID: "shom",
+      layerName: "SHOM Transient",
+      downloadDate: Date(),
+      relativePath: "\(testSubdirName)/\(fileURL.lastPathComponent)",
+      md5: "md5_transient",
+      zoomMax: 12,
+      boundsWKT: ""
+    )
+
+    await provider.reloadDownloads([download], sharedSecret: "sec", customerID: "cust")
+
+    // First tile attempt triggers open and fails -> slot becomes `.failed`, no retry on immediate second tile.
+    let firstResult = await provider.tile(layerID: "shom", z: 10, x: 1, y: 1)
+    XCTAssertNil(firstResult)
+    let secondResult = await provider.tile(layerID: "shom", z: 10, x: 1, y: 1)
+    XCTAssertNil(secondResult)
+    XCTAssertEqual(attemptsLock.withLock { $0 }, 1)
+
+    // Subsequent reload with identical download metadata must NOT reuse the `.failed` slot.
+    await provider.reloadDownloads([download], sharedSecret: "sec", customerID: "cust")
+    let recovered = await provider.tile(layerID: "shom", z: 10, x: 1, y: 1)
+    XCTAssertEqual(recovered, Data("RECOVERED_TILE".utf8))
+    XCTAssertEqual(attemptsLock.withLock { $0 }, 2)
+
+    await provider.close()
+  }
+
+  func testReloadDownloads_supersededByNewerReloadOrCloseDuringDiskScan_neverResurrectsSlots() async throws {
+    final class TagReader: SQLCipherMBTilesReaderProtocol, @unchecked Sendable {
+      let effectiveRequiresV3Compatibility: Bool = false
+      let tag: String
+      init(tag: String) { self.tag = tag }
+      func tile(z: Int, x: Int, y: Int) async -> Data? { Data(tag.utf8) }
+      func close() async {}
+    }
+
+    let tempDirURL = try XCTUnwrap(self.tempDirURL)
+    let fileOld = tempDirURL.appendingPathComponent("scan_old.mbtiles")
+    let fileNew = tempDirURL.appendingPathComponent("scan_new.mbtiles")
+    try Data("stub".utf8).write(to: fileOld)
+    try Data("stub".utf8).write(to: fileNew)
+
+    let scanLock = OSAllocatedUnfairLock<(
+      enteredCount: Int,
+      continuation: CheckedContinuation<Void, Never>?
+    )>(initialState: (0, nil))
+
+    let provider = GeoGarageOfflineTileProvider(
+      readerFactory: { url, _, _ in
+        TagReader(tag: url.lastPathComponent)
+      },
+      fileExists: { url in
+        if url.lastPathComponent == fileOld.lastPathComponent {
+          await withCheckedContinuation { continuation in
+            scanLock.withLock { state in
+              state.enteredCount += 1
+              state.continuation = continuation
+            }
+          }
+        }
+        return FileManager.default.fileExists(atPath: url.path)
+      }
+    )
+
+    func releaseOldScan() {
+      let cont = scanLock.withLock { state -> CheckedContinuation<Void, Never>? in
+        let c = state.continuation
+        state.continuation = nil
+        return c
+      }
+      cont?.resume()
+    }
+
+    let oldDownload = OfflineChartDownload(
+      id: UUID(),
+      layerID: "shom",
+      layerName: "Old",
+      downloadDate: Date(),
+      relativePath: "\(testSubdirName)/\(fileOld.lastPathComponent)",
+      md5: "md5_old",
+      zoomMax: 12,
+      boundsWKT: ""
+    )
+    let newDownload = OfflineChartDownload(
+      id: UUID(),
+      layerID: "shom",
+      layerName: "New",
+      downloadDate: Date(),
+      relativePath: "\(testSubdirName)/\(fileNew.lastPathComponent)",
+      md5: "md5_new",
+      zoomMax: 12,
+      boundsWKT: ""
+    )
+
+    // 1. Reload A (oldDownload) suspends inside fileExists while Reload B (newDownload) commits.
+    let reloadATask = Task {
+      await provider.reloadDownloads([oldDownload], sharedSecret: "sec", customerID: "cust")
+    }
+    let entered1 = await waitUntil { scanLock.withLock { $0.enteredCount == 1 && $0.continuation != nil } }
+    XCTAssertTrue(entered1)
+
+    await provider.reloadDownloads([newDownload], sharedSecret: "sec", customerID: "cust")
+    releaseOldScan()
+    await reloadATask.value
+
+    let afterSupersededReload = await provider.tile(layerID: "shom", z: 10, x: 1, y: 1)
+    XCTAssertEqual(
+      afterSupersededReload,
+      Data(fileNew.lastPathComponent.utf8),
+      "Superseded reload must not overwrite a newer reload's registry"
+    )
+
+    // 2. Reload C (oldDownload) suspends inside fileExists while close() runs.
+    let reloadCTask = Task {
+      await provider.reloadDownloads([oldDownload], sharedSecret: "sec", customerID: "cust")
+    }
+    let entered2 = await waitUntil { scanLock.withLock { $0.enteredCount == 2 && $0.continuation != nil } }
+    XCTAssertTrue(entered2)
+
+    await provider.close()
+    releaseOldScan()
+    await reloadCTask.value
+
+    let afterClose = await provider.tile(layerID: "shom", z: 10, x: 1, y: 1)
+    XCTAssertNil(afterClose, "Reload superseded by close() must not resurrect slots")
+  }
+
+  func testTile_cancellationWhileWaitingOnGateOrLazyOpen_unblocksCancelledCallerOnly() async throws {
+    final class StubReader: SQLCipherMBTilesReaderProtocol, @unchecked Sendable {
+      let effectiveRequiresV3Compatibility: Bool = false
+      func tile(z: Int, x: Int, y: Int) async -> Data? { Data("OK".utf8) }
+      func close() async {}
+    }
+
+    let tempDirURL = try XCTUnwrap(self.tempDirURL)
+    let fileURL = tempDirURL.appendingPathComponent("cancel_waiter.mbtiles")
+    try Data("stub".utf8).write(to: fileURL)
+
+    let (enteredOpenStream, enteredOpenContinuation) = AsyncStream<Void>.makeStream()
+    let (releaseOpenStream, releaseOpenContinuation) = AsyncStream<Void>.makeStream()
+    defer { releaseOpenContinuation.finish() }
+
+    let provider = GeoGarageOfflineTileProvider(
+      readerFactory: { _, _, _ in
+        enteredOpenContinuation.yield()
+        enteredOpenContinuation.finish()
+        var iterator = releaseOpenStream.makeAsyncIterator()
+        _ = await iterator.next()
+        return StubReader()
+      }
+    )
+
+    // 1. Cancellation while suspended on initial sync gate unblocks immediately.
+    provider.beginInitialSync()
+    let gatedTask = Task {
+      await provider.tile(layerID: "shom", z: 10, x: 1, y: 1)
+    }
+    let enteredGate = await waitUntil { provider.initialSyncWaiterCount == 1 }
+    XCTAssertTrue(enteredGate)
+    gatedTask.cancel()
+    let gatedResult = await gatedTask.value
+    XCTAssertNil(gatedResult)
+    XCTAssertEqual(provider.initialSyncWaiterCount, 0)
+
+    let download = OfflineChartDownload(
+      id: UUID(),
+      layerID: "shom",
+      layerName: "SHOM Cancel",
+      downloadDate: Date(),
+      relativePath: "\(testSubdirName)/\(fileURL.lastPathComponent)",
+      md5: "md5_cancel",
+      zoomMax: 12,
+      boundsWKT: ""
+    )
+    await provider.reloadDownloads([download], sharedSecret: "sec", customerID: "cust")
+
+    // 2. Cancelling caller 1 while opening must unblock caller 1 immediately without aborting caller 2.
+    let caller1 = Task {
+      await provider.tile(layerID: "shom", z: 10, x: 1, y: 1)
+    }
+    var enteredIterator = enteredOpenStream.makeAsyncIterator()
+    _ = await enteredIterator.next()
+
+    let caller2 = Task {
+      await provider.tile(layerID: "shom", z: 10, x: 2, y: 2)
+    }
+    try? await Task.sleep(for: .milliseconds(20))
+
+    caller1.cancel()
+    let result1 = await caller1.value
+    XCTAssertNil(result1, "Cancelled caller must unblock immediately while lazy open is still running")
+
+    releaseOpenContinuation.finish()
+    let result2 = await caller2.value
+    XCTAssertEqual(result2, Data("OK".utf8), "Sibling caller must still receive tile from shared lazy open")
+
+    await provider.close()
   }
 }

@@ -32,14 +32,14 @@ final class SQLCipherMBTilesReader: SQLCipherMBTilesReaderProtocol, Sendable {
   ///   - fileURL: Local `.mbtiles` file path.
   ///   - encryptionKey: Key derived from partner secret and customer ID.
   ///   - maxConnections: Strict upper bound of concurrent open database handles (default 6).
-  ///   - prewarmCount: Number of connections to open immediately during init (default 2).
+  ///   - prewarmCount: Number of connections to open immediately during init (default 1).
   /// - Throws: `CaasError.fileSystemError` or `CaasError.decryptionFailed`.
   init(
     fileURL: URL,
     encryptionKey: String,
     requiresV3Compatibility: Bool = false,
     maxConnections: Int = 6,
-    prewarmCount: Int = 2
+    prewarmCount: Int = 1
   ) throws(CaasError) {
     self.pool = try SQLiteConnectionPool(
       fileURL: fileURL,
@@ -100,6 +100,9 @@ final class SQLCipherMBTilesReader: SQLCipherMBTilesReaderProtocol, Sendable {
       }
     }
 
+    // Reset the prepared statement off-actor before returning the handle so SQLite releases
+    // the read cursor and decrypted page buffer immediately rather than serializing cleanup on the pool actor.
+    sqlite3_reset(statement)
     await pool.returnHandle(handle)
     return tileData
   }

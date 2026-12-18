@@ -17,8 +17,11 @@ import os
 /// **Concurrency Architecture**:
 /// - Reading tiles (`tile(layerID:z:x:y:)`) is completely nonisolated and executed concurrently across threads
 ///   without actor queuing bottlenecks.
+/// - Package readers are opened **lazily** on the first tile request targeting their layer (`LazyReaderSlot`),
+///   coalescing concurrent first-tile requests so SQLCipher PBKDF2 runs once per needed package and unused layers
+///   consume zero launch time, file descriptors, or page-cache RAM.
 /// - Synchronization of active packages (`reloadDownloads`, `close`) is thread-safe using `OSAllocatedUnfairLock`
-///   to atomically update readers mapping without blocking read operations.
+///   to atomically update the slot registry without blocking read operations.
 final class GeoGarageOfflineTileProvider: GeoGarageOfflineTileProviderProtocol, @unchecked Sendable {
 
   /// Reconciliation item emitted when an opened package resolved to a different SQLCipher
@@ -36,41 +39,288 @@ final class GeoGarageOfflineTileProvider: GeoGarageOfflineTileProviderProtocol, 
     let encryptionKey: String
   }
 
-  private struct ReaderEntry: Sendable {
+  /// Lazily opens and caches a single package reader on first tile access, coalescing concurrent
+  /// callers so SQLCipher key derivation runs once and ensuring clean teardown on `close()`.
+  private final class LazyReaderSlot: Sendable {
+    private enum SlotState: Sendable {
+      case unopened
+      case opening(
+        task: Task<Void, Never>?,
+        waiters: [UUID: CheckedContinuation<(any SQLCipherMBTilesReaderProtocol)?, Never>]
+      )
+      case opened(any SQLCipherMBTilesReaderProtocol)
+      case failed
+      case closed
+    }
+
     let instanceID: UUID
     let cacheKey: ReaderCacheKey
-    let reader: any SQLCipherMBTilesReaderProtocol
+    let layerName: String
+    let expectedRequiresV3Compatibility: Bool
+
+    private let readerFactory: ReaderFactory
+    private let stateLock = OSAllocatedUnfairLock<SlotState>(initialState: .unopened)
 
     init(
       instanceID: UUID = UUID(),
       cacheKey: ReaderCacheKey,
-      reader: any SQLCipherMBTilesReaderProtocol
+      layerName: String,
+      expectedRequiresV3Compatibility: Bool,
+      readerFactory: @escaping ReaderFactory
     ) {
       self.instanceID = instanceID
       self.cacheKey = cacheKey
-      self.reader = reader
+      self.layerName = layerName
+      self.expectedRequiresV3Compatibility = expectedRequiresV3Compatibility
+      self.readerFactory = readerFactory
+    }
+
+    var openedReader: (any SQLCipherMBTilesReaderProtocol)? {
+      stateLock.withLock { state in
+        if case .opened(let reader) = state {
+          return reader
+        }
+        return nil
+      }
+    }
+
+    /// Returns `false` for terminal `.failed` / `.closed` slots so a subsequent `reloadDownloads`
+    /// replaces failed slots and retries opening instead of leaving an offline package permanently dead.
+    var isReusable: Bool {
+      stateLock.withLock { state in
+        switch state {
+        case .unopened, .opening, .opened:
+          return true
+        case .failed, .closed:
+          return false
+        }
+      }
+    }
+
+    func openIfNeeded(
+      onCompatibilityMismatch: CompatibilityReconciliationHandler?
+    ) async -> (any SQLCipherMBTilesReaderProtocol)? {
+      let fastPath = stateLock.withLock { state -> (done: Bool, reader: (any SQLCipherMBTilesReaderProtocol)?) in
+        switch state {
+        case .opened(let reader):
+          return (true, reader)
+        case .failed, .closed:
+          return (true, nil)
+        case .unopened, .opening:
+          return (false, nil)
+        }
+      }
+      if fastPath.done {
+        return fastPath.reader
+      }
+      guard !Task.isCancelled else { return nil }
+
+      let waiterID = UUID()
+      return await withTaskCancellationHandler {
+        await withCheckedContinuation { continuation in
+          let decision = stateLock.withLock { state -> (resolved: Bool, reader: (any SQLCipherMBTilesReaderProtocol)?, startTask: Bool) in
+            if Task.isCancelled {
+              return (true, nil, false)
+            }
+            switch state {
+            case .opened(let reader):
+              return (true, reader, false)
+            case .failed, .closed:
+              return (true, nil, false)
+            case .opening(let task, var waiters):
+              waiters[waiterID] = continuation
+              state = .opening(task: task, waiters: waiters)
+              return (false, nil, false)
+            case .unopened:
+              state = .opening(task: nil, waiters: [waiterID: continuation])
+              return (false, nil, true)
+            }
+          }
+
+          if decision.resolved {
+            continuation.resume(returning: decision.reader)
+            return
+          }
+
+          if decision.startTask {
+            startOpenTask(onCompatibilityMismatch: onCompatibilityMismatch)
+          }
+        }
+      } onCancel: { [weak self] in
+        self?.cancelWaiter(id: waiterID)
+      }
+    }
+
+    private func startOpenTask(
+      onCompatibilityMismatch: CompatibilityReconciliationHandler?
+    ) {
+      let stillNeedsTask = stateLock.withLock { state -> Bool in
+        if case .opening(nil, _) = state { return true }
+        return false
+      }
+      guard stillNeedsTask else { return }
+
+      let fileURL = cacheKey.fileURL
+      let encryptionKey = cacheKey.encryptionKey
+      let expectedV3 = expectedRequiresV3Compatibility
+      let factory = readerFactory
+
+      // Detached so cancelling a single MapLibre tile request does not abort an open shared by
+      // sibling requests; `close()` is the sole lifecycle event that cancels this task.
+      let task = Task.detached(priority: .userInitiated) { [weak self] in
+        do {
+          let reader = try await factory(fileURL, encryptionKey, expectedV3)
+          guard let self else {
+            await reader.close()
+            return
+          }
+          await self.finishOpen(
+            reader: reader,
+            onCompatibilityMismatch: onCompatibilityMismatch
+          )
+        } catch {
+          Logger.caas.error("Failed to open SQLCipher reader for \(fileURL.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
+          self?.failOpen()
+        }
+      }
+
+      let shouldCancelTask = stateLock.withLock { state -> Bool in
+        switch state {
+        case .opening(nil, let waiters):
+          state = .opening(task: task, waiters: waiters)
+          return false
+        case .closed:
+          return true
+        case .opening, .opened, .failed, .unopened:
+          return false
+        }
+      }
+      if shouldCancelTask {
+        task.cancel()
+      }
+    }
+
+    private func finishOpen(
+      reader: any SQLCipherMBTilesReaderProtocol,
+      onCompatibilityMismatch: CompatibilityReconciliationHandler?
+    ) async {
+      let outcome = stateLock.withLock { state -> (accepted: Bool, waiters: [CheckedContinuation<(any SQLCipherMBTilesReaderProtocol)?, Never>]) in
+        guard case .opening(_, let waiters) = state else {
+          return (false, [])
+        }
+        state = .opened(reader)
+        return (true, Array(waiters.values))
+      }
+
+      guard outcome.accepted else {
+        await reader.close()
+        return
+      }
+
+      Logger.caas.info("Opened offline reader lazily for layer \(self.cacheKey.layerID, privacy: .public) [\(self.layerName, privacy: .public)]")
+
+      // Resume waiting tile callers immediately once `.opened(reader)` is published so they are
+      // never delayed by the `@MainActor` + GRDB write in `onCompatibilityMismatch`.
+      for continuation in outcome.waiters {
+        continuation.resume(returning: reader)
+      }
+
+      if reader.effectiveRequiresV3Compatibility != expectedRequiresV3Compatibility {
+        let resolvedMode = reader.effectiveRequiresV3Compatibility
+        Logger.caas.notice("Detected SQLCipher version mismatch for package \(self.cacheKey.downloadID.uuidString, privacy: .public): persisted requiresV3=\(self.expectedRequiresV3Compatibility, privacy: .public), actual=\(resolvedMode, privacy: .public). Queued for reconciliation.")
+        let isStillOpen = stateLock.withLock { state -> Bool in
+          if case .opened = state { return true }
+          return false
+        }
+        if let onCompatibilityMismatch, isStillOpen {
+          await onCompatibilityMismatch([
+            CompatibilityReconciliation(
+              downloadID: cacheKey.downloadID,
+              requiresV3Compatibility: resolvedMode
+            )
+          ])
+        }
+      }
+    }
+
+    private func failOpen() {
+      let waitersToResume = stateLock.withLock { state -> [CheckedContinuation<(any SQLCipherMBTilesReaderProtocol)?, Never>] in
+        guard case .opening(_, let waiters) = state else {
+          return []
+        }
+        state = .failed
+        return Array(waiters.values)
+      }
+      for continuation in waitersToResume {
+        continuation.resume(returning: nil)
+      }
+    }
+
+    private func cancelWaiter(id: UUID) {
+      let continuation = stateLock.withLock { state -> CheckedContinuation<(any SQLCipherMBTilesReaderProtocol)?, Never>? in
+        guard case .opening(let task, var waiters) = state else {
+          return nil
+        }
+        let removed = waiters.removeValue(forKey: id)
+        state = .opening(task: task, waiters: waiters)
+        return removed
+      }
+      continuation?.resume(returning: nil)
+    }
+
+    func close() async {
+      let teardown = stateLock.withLock { state -> (
+        reader: (any SQLCipherMBTilesReaderProtocol)?,
+        task: Task<Void, Never>?,
+        waiters: [CheckedContinuation<(any SQLCipherMBTilesReaderProtocol)?, Never>]
+      ) in
+        switch state {
+        case .unopened, .failed, .closed:
+          state = .closed
+          return (nil, nil, [])
+        case .opening(let task, let waiters):
+          state = .closed
+          return (nil, task, Array(waiters.values))
+        case .opened(let reader):
+          state = .closed
+          return (reader, nil, [])
+        }
+      }
+
+      for continuation in teardown.waiters {
+        continuation.resume(returning: nil)
+      }
+      teardown.task?.cancel()
+      if let reader = teardown.reader {
+        await reader.close()
+      }
     }
   }
 
   private struct RegistryState: Sendable {
     var generation: UInt64 = 0
-    var readersByLayer: [String: [ReaderEntry]] = [:]
+    var slotsByLayer: [String: [LazyReaderSlot]] = [:]
+    var isInitialSyncPending: Bool = false
+    var initialSyncWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
   }
 
   typealias CompatibilityReconciliationHandler = @Sendable ([CompatibilityReconciliation]) async -> Void
   typealias ReaderFactory = @Sendable (URL, String, Bool) async throws -> any SQLCipherMBTilesReaderProtocol
+  typealias FileExistsChecker = @Sendable (URL) async -> Bool
 
-  /// Lock-protected registry mapping `layerID` to active package readers alongside a monotonic
-  /// generation counter so concurrent `reloadDownloads` / `close` calls never resurrect closed
-  /// readers or close readers reused by a newer reload.
+  /// Lock-protected registry mapping `layerID` to lazy package reader slots alongside a monotonic
+  /// generation counter and startup sync gate.
   private let registryLock = OSAllocatedUnfairLock<RegistryState>(initialState: RegistryState())
 
-  /// Optional handler invoked once per reload with all packages whose resolved compatibility mode
-  /// differs from their persisted metadata.
+  /// Optional handler invoked when an opened package's resolved compatibility mode
+  /// differs from its persisted metadata.
   private let onCompatibilityMismatch: CompatibilityReconciliationHandler?
 
   /// Factory for creating MBTiles readers (injectable for deterministic unit tests).
   private let readerFactory: ReaderFactory
+
+  /// Checks whether a package file exists on disk (injectable for deterministic reload-race tests).
+  private let fileExists: FileExistsChecker
 
   // MARK: - Initializer
 
@@ -82,10 +332,68 @@ final class GeoGarageOfflineTileProvider: GeoGarageOfflineTileProviderProtocol, 
         encryptionKey: encryptionKey,
         requiresV3Compatibility: requiresV3Compatibility
       )
-    }
+    },
+    fileExists: @escaping FileExistsChecker = { FileManager.default.fileExists(atPath: $0.path) }
   ) {
     self.onCompatibilityMismatch = onCompatibilityMismatch
     self.readerFactory = readerFactory
+    self.fileExists = fileExists
+  }
+
+  // MARK: - Startup Sync Gate
+
+  /// Number of tile requests currently suspended on the startup sync gate; exposed for deterministic tests.
+  var initialSyncWaiterCount: Int {
+    registryLock.withLock { $0.initialSyncWaiters.count }
+  }
+
+  func beginInitialSync() {
+    registryLock.withLock { state in
+      state.isInitialSyncPending = true
+    }
+  }
+
+  func completeInitialSync() {
+    let waiters = registryLock.withLock { state -> [CheckedContinuation<Void, Never>] in
+      state.isInitialSyncPending = false
+      guard !state.initialSyncWaiters.isEmpty else { return [] }
+      let pending = Array(state.initialSyncWaiters.values)
+      state.initialSyncWaiters.removeAll()
+      return pending
+    }
+    for continuation in waiters {
+      continuation.resume()
+    }
+  }
+
+  private func awaitInitialSyncIfNeeded() async {
+    let isPending = registryLock.withLock { $0.isInitialSyncPending }
+    guard isPending else { return }
+
+    let waiterID = UUID()
+    await withTaskCancellationHandler {
+      await withCheckedContinuation { continuation in
+        let shouldResumeImmediately = registryLock.withLock { state -> Bool in
+          if Task.isCancelled || !state.isInitialSyncPending {
+            return true
+          }
+          state.initialSyncWaiters[waiterID] = continuation
+          return false
+        }
+        if shouldResumeImmediately {
+          continuation.resume()
+        }
+      }
+    } onCancel: { [weak self] in
+      self?.cancelInitialSyncWaiter(id: waiterID)
+    }
+  }
+
+  private func cancelInitialSyncWaiter(id: UUID) {
+    let continuation = registryLock.withLock { state -> CheckedContinuation<Void, Never>? in
+      state.initialSyncWaiters.removeValue(forKey: id)
+    }
+    continuation?.resume()
   }
 
   // MARK: - Tile Retrieval (Concurrent & Non-blocking)
@@ -94,23 +402,39 @@ final class GeoGarageOfflineTileProvider: GeoGarageOfflineTileProviderProtocol, 
   func tile(layerID: String, z: Int, x: Int, y: Int) async -> Data? {
     guard !layerID.isEmpty, z >= 0, x >= 0, y >= 0 else { return nil }
 
+    await awaitInitialSyncIfNeeded()
+    guard !Task.isCancelled else { return nil }
+
     let normalizedKey = layerID.lowercased()
 
-    // Fast atomic snapshot of active readers for this layer
-    let entries = registryLock.withLock { state in
-      state.readersByLayer[normalizedKey] ?? []
+    // Fast atomic snapshot of registered package slots for this layer
+    let slots = registryLock.withLock { state in
+      state.slotsByLayer[normalizedKey] ?? []
     }
 
-    guard !entries.isEmpty else { return nil }
+    guard !slots.isEmpty else { return nil }
 
-    // Search across readers, skipping only packages whose exact SQLite index excludes (z, x, y).
+    // Search across package slots, opening unopened readers lazily only for this active layer
+    // and skipping any opened reader whose exact SQLite index excludes (z, x, y).
     // Fail-open whenever `tileBounds` is nil so no valid offline tile can ever be masked.
-    for entry in entries {
+    for slot in slots {
       guard !Task.isCancelled else { return nil }
-      if let bounds = entry.reader.tileBounds, !bounds.mayContain(z: z, x: x, y: y) {
+
+      let reader: any SQLCipherMBTilesReaderProtocol
+      if let opened = slot.openedReader {
+        reader = opened
+      } else {
+        guard let opened = await slot.openIfNeeded(onCompatibilityMismatch: onCompatibilityMismatch) else {
+          continue
+        }
+        guard !Task.isCancelled else { return nil }
+        reader = opened
+      }
+
+      if let bounds = reader.tileBounds, !bounds.mayContain(z: z, x: x, y: y) {
         continue
       }
-      if let tileData = await entry.reader.tile(z: z, x: x, y: y), !tileData.isEmpty {
+      if let tileData = await reader.tile(z: z, x: x, y: y), !tileData.isEmpty {
         return tileData
       }
     }
@@ -136,150 +460,149 @@ final class GeoGarageOfflineTileProvider: GeoGarageOfflineTileProviderProtocol, 
 
     let encryptionKey = GeoGarageKeyDeriver.derivePassphrase(sharedSecret: sharedSecret, customerID: customerID)
 
-    // Group downloads by normalized layerID
-    var targetDownloadsByLayer: [String: [OfflineChartDownload]] = [:]
-    for download in downloads {
-      targetDownloadsByLayer[download.layerID.lowercased(), default: []].append(download)
-    }
-
-    // Invariant 1: increment `generation` atomically at entry alongside the snapshot so any
-    // older in-flight reload is immediately invalidated and cannot close readers reused here.
-    let (myGeneration, currentRegistry) = registryLock.withLock { state -> (UInt64, [String: [ReaderEntry]]) in
+    // Capture a monotonic generation before disk checks so any newer `reloadDownloads` or `close()`
+    // supersedes this reload and prevents resurrecting stale or closed slots.
+    let myGeneration = registryLock.withLock { state -> UInt64 in
       state.generation &+= 1
-      return (state.generation, state.readersByLayer)
+      return state.generation
     }
 
-    let existingEntriesByKey: [ReaderCacheKey: ReaderEntry] = Dictionary(
-      currentRegistry.values.flatMap { $0 }.map { ($0.cacheKey, $0) },
-      uniquingKeysWith: { first, _ in first }
-    )
+    // Resolve local file URLs and deduplicate descriptors outside the lock (no SQLCipher open yet).
+    struct CandidateDescriptor {
+      let layerID: String
+      let cacheKey: ReaderCacheKey
+      let layerName: String
+      let requiresV3Compatibility: Bool
+    }
 
-    var newRegistry: [String: [ReaderEntry]] = [:]
-    var keptKeys: Set<ReaderCacheKey> = []
-    // Invariant 2: track newly opened readers separately so an aborted/superseded reload closes
-    // only what it created and never closes reused readers owned by a newer generation.
-    var newlyOpenedReaders: [any SQLCipherMBTilesReaderProtocol] = []
-    var reconciliations: [CompatibilityReconciliation] = []
-    var aborted = false
+    var descriptorsByLayer: [String: [CandidateDescriptor]] = [:]
+    var seenKeys: Set<ReaderCacheKey> = []
 
-    outerLoop: for (layerID, layerDownloads) in targetDownloadsByLayer {
-      var layerEntries: [ReaderEntry] = []
+    for download in downloads {
+      let isSuperseded = Task.isCancelled || registryLock.withLock { $0.generation != myGeneration }
+      guard !isSuperseded else { return }
 
-      for download in layerDownloads {
-        let isSuperseded = Task.isCancelled || registryLock.withLock { $0.generation != myGeneration }
-        if isSuperseded {
-          aborted = true
-          break outerLoop
-        }
+      let layerID = download.layerID.lowercased()
+      guard let fileURL = download.resolvedFileURL(),
+            await fileExists(fileURL) else {
+        Logger.caas.warning("Offline chart file not found for download \(download.id.uuidString, privacy: .public)")
+        continue
+      }
 
-        guard let fileURL = download.resolvedFileURL(),
-              FileManager.default.fileExists(atPath: fileURL.path) else {
-          Logger.caas.warning("Offline chart file not found for download \(download.id.uuidString, privacy: .public)")
-          continue
-        }
+      let cacheKey = ReaderCacheKey(
+        layerID: layerID,
+        downloadID: download.id,
+        fileURL: fileURL,
+        md5: download.md5,
+        encryptionKey: encryptionKey
+      )
+      guard seenKeys.insert(cacheKey).inserted else { continue }
 
-        let cacheKey = ReaderCacheKey(
+      descriptorsByLayer[layerID, default: []].append(
+        CandidateDescriptor(
           layerID: layerID,
-          downloadID: download.id,
-          fileURL: fileURL,
-          md5: download.md5,
-          encryptionKey: encryptionKey
+          cacheKey: cacheKey,
+          layerName: download.layerName,
+          requiresV3Compatibility: download.requiresV3Compatibility
         )
+      )
+    }
 
-        // Guard against duplicate keys in caller input so the same reader is never opened twice.
-        guard !keptKeys.contains(cacheKey) else { continue }
+    let descriptorsSnapshot = descriptorsByLayer
+    let factory = self.readerFactory
+    let swapResult = registryLock.withLock { state -> (
+      committed: Bool,
+      totalRegistered: Int,
+      staleSlots: [LazyReaderSlot],
+      syncWaiters: [CheckedContinuation<Void, Never>]
+    ) in
+      guard !Task.isCancelled, state.generation == myGeneration else {
+        return (false, 0, [], [])
+      }
 
-        // Reuse existing reader if already opened for this layer, download ID, file URL, md5, and key
-        if let existing = existingEntriesByKey[cacheKey] {
-          layerEntries.append(existing)
-          keptKeys.insert(cacheKey)
-        } else {
-          do {
-            let reader = try await readerFactory(
-              fileURL,
-              encryptionKey,
-              download.requiresV3Compatibility
+      let existingByKey: [ReaderCacheKey: LazyReaderSlot] = Dictionary(
+        state.slotsByLayer.values.flatMap { $0 }.map { ($0.cacheKey, $0) },
+        uniquingKeysWith: { first, _ in first }
+      )
+
+      var newRegistry: [String: [LazyReaderSlot]] = [:]
+      var retainedInstanceIDs: Set<UUID> = []
+      var totalCount = 0
+
+      for (layerID, descriptors) in descriptorsSnapshot {
+        var layerSlots: [LazyReaderSlot] = []
+        layerSlots.reserveCapacity(descriptors.count)
+
+        for descriptor in descriptors {
+          if let existing = existingByKey[descriptor.cacheKey], existing.isReusable {
+            layerSlots.append(existing)
+            retainedInstanceIDs.insert(existing.instanceID)
+          } else {
+            let slot = LazyReaderSlot(
+              cacheKey: descriptor.cacheKey,
+              layerName: descriptor.layerName,
+              expectedRequiresV3Compatibility: descriptor.requiresV3Compatibility,
+              readerFactory: factory
             )
-            newlyOpenedReaders.append(reader)
-            layerEntries.append(ReaderEntry(cacheKey: cacheKey, reader: reader))
-            keptKeys.insert(cacheKey)
-            Logger.caas.info("Opened offline reader for layer \(layerID, privacy: .public) [\(download.layerName, privacy: .public)]")
-
-            if reader.effectiveRequiresV3Compatibility != download.requiresV3Compatibility {
-              let resolvedMode = reader.effectiveRequiresV3Compatibility
-              Logger.caas.notice("Detected SQLCipher version mismatch for package \(download.id.uuidString, privacy: .public): persisted requiresV3=\(download.requiresV3Compatibility, privacy: .public), actual=\(resolvedMode, privacy: .public). Queued for reconciliation.")
-              reconciliations.append(
-                CompatibilityReconciliation(
-                  downloadID: download.id,
-                  requiresV3Compatibility: resolvedMode
-                )
-              )
-            }
-          } catch {
-            Logger.caas.error("Failed to open SQLCipher reader for \(fileURL.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            layerSlots.append(slot)
+            retainedInstanceIDs.insert(slot.instanceID)
           }
         }
+
+        if !layerSlots.isEmpty {
+          newRegistry[layerID] = layerSlots
+          totalCount += layerSlots.count
+        }
       }
 
-      if !layerEntries.isEmpty {
-        newRegistry[layerID] = layerEntries
-      }
-    }
-
-    if aborted {
-      for reader in newlyOpenedReaders {
-        await reader.close()
-      }
-      return
-    }
-
-    // Invariant 3: atomically verify generation/cancellation and compute stale readers from the
-    // live `state.readersByLayer` at commit time (by `instanceID`) to guarantee zero leaks and
-    // zero double-closes.
-    let finalRegistry = newRegistry
-    let newlyOpenedSnapshot = newlyOpenedReaders
-    let commitResult = registryLock.withLock { state -> (committed: Bool, readersToClose: [any SQLCipherMBTilesReaderProtocol]) in
-      guard !Task.isCancelled, state.generation == myGeneration else {
-        return (false, newlyOpenedSnapshot)
-      }
-
-      let retainedInstanceIDs = Set(finalRegistry.values.flatMap { $0 }.map(\.instanceID))
-      let staleReaders = state.readersByLayer.values
+      let staleSlots = state.slotsByLayer.values
         .flatMap { $0 }
         .filter { !retainedInstanceIDs.contains($0.instanceID) }
-        .map(\.reader)
 
-      state.readersByLayer = finalRegistry
-      return (true, staleReaders)
+      state.slotsByLayer = newRegistry
+      state.isInitialSyncPending = false
+      let syncWaiters = Array(state.initialSyncWaiters.values)
+      state.initialSyncWaiters.removeAll()
+
+      return (true, totalCount, staleSlots, syncWaiters)
     }
 
-    // Close decommissioned (or aborted newly opened) readers asynchronously
-    for reader in commitResult.readersToClose {
-      await reader.close()
+    for continuation in swapResult.syncWaiters {
+      continuation.resume()
     }
 
-    guard commitResult.committed else { return }
+    guard swapResult.committed else { return }
 
-    // Reconcile all compatibility mismatches in a single batched callback
-    if let onCompatibilityMismatch, !reconciliations.isEmpty, !Task.isCancelled {
-      await onCompatibilityMismatch(reconciliations)
+    // Close decommissioned slots asynchronously (no-op for slots that were never opened).
+    for slot in swapResult.staleSlots {
+      await slot.close()
     }
 
-    Logger.caas.info("Reloaded offline tile provider with \(finalRegistry.values.reduce(0, { $0 + $1.count }), privacy: .public) active package reader(s).")
+    Logger.caas.info("Registered \(swapResult.totalRegistered, privacy: .public) lazy offline package reader slot(s).")
   }
 
   // MARK: - Teardown
 
   func close() async {
-    let readers = registryLock.withLock { state -> [ReaderEntry] in
+    let teardown = registryLock.withLock { state -> (
+      slots: [LazyReaderSlot],
+      syncWaiters: [CheckedContinuation<Void, Never>]
+    ) in
       state.generation &+= 1
-      let all = state.readersByLayer.values.flatMap { $0 }
-      state.readersByLayer = [:]
-      return all
+      let all = state.slotsByLayer.values.flatMap { $0 }
+      state.slotsByLayer = [:]
+      state.isInitialSyncPending = false
+      let syncWaiters = Array(state.initialSyncWaiters.values)
+      state.initialSyncWaiters.removeAll()
+      return (all, syncWaiters)
     }
 
-    for entry in readers {
-      await entry.reader.close()
+    for continuation in teardown.syncWaiters {
+      continuation.resume()
+    }
+
+    for slot in teardown.slots {
+      await slot.close()
     }
 
     Logger.caas.info("All offline tile readers closed.")

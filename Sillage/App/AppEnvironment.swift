@@ -94,6 +94,7 @@ final class AppEnvironment {
     let chartDownloader: GeoGarageChartDownloader
     let networkMonitorService: NetworkMonitorService
     let downloadService: GeoGarageDownloadService
+    let customerIDStatus: KeychainHydrationStatus
     let requiresProtectedDataHydration: Bool
   }
 
@@ -543,6 +544,10 @@ final class AppEnvironment {
       self.metadata = resolved
     }
 
+    // Arm the startup sync gate before `.ready` so early MapLibre tile requests wait briefly
+    // for lazy slot registration instead of missing offline charts while SplashView stays unblocked.
+    geoGarage.offlineTileProvider.beginInitialSync()
+
     Logger.system.info("✅ AppEnvironment bootstrap complete. Transitioning to ready.")
     state = .ready(container)
     self.bootstrapOverrides = nil
@@ -579,6 +584,7 @@ final class AppEnvironment {
     container.anchorLiveActivityController.start()
     resumeReadyWaiters(with: container)
 
+    geoGarage.coordinator.scheduleInitialSync(customerIDStatus: geoGarage.customerIDStatus)
     if !self.needsProtectedDataHydration {
       geoGarage.coordinator.schedulePackageSecretRestore()
     }
@@ -750,12 +756,11 @@ final class AppEnvironment {
     self.geoGarageOfflineCoordinator = coordinator
     coordinator.configureTileProxy(tileProxyManager: tileProxyManager)
 
-    // Hydrate GeoGarage customer ID asynchronously from Keychain before checking offline credentials.
+    // Hydrate GeoGarage customer ID asynchronously from Keychain; actual offline tile provider
+    // synchronization is scheduled right after `.ready` so SplashView never blocks on it.
     let customerIDStatus = await preferencesService.loadGeoGarageCustomerID()
-    let secretStatus = await coordinator.syncOfflineTileProvider(customerIDStatus: customerIDStatus)
     let requiresProtectedDataHydration = authService.isDeferredForProtectedData
       || customerIDStatus == .deferredForProtectedData
-      || secretStatus == .deferredForProtectedData
 
     coordinator.start()
 
@@ -793,6 +798,7 @@ final class AppEnvironment {
       chartDownloader: chartDownloader,
       networkMonitorService: networkMonitorService,
       downloadService: downloadService,
+      customerIDStatus: customerIDStatus,
       requiresProtectedDataHydration: requiresProtectedDataHydration
     )
   }
@@ -930,6 +936,13 @@ final class AppEnvironment {
     isHydratingProtectedData = true
     defer { isHydratingProtectedData = false }
 
+    // If the startup offline sync is still in flight and hydration is not already flagged, let it
+    // finish so a packageSecret-only `errSecInteractionNotAllowed` deferral updates
+    // `needsProtectedDataHydration` before we decide whether re-hydration is required.
+    if !needsProtectedDataHydration, let pendingSync = geoGarageOfflineCoordinator?.syncTask {
+      await pendingSync.value
+    }
+
     let migrationStatus = await migrateKeychainIfProtectedDataAvailable()
 
     guard migrationStatus == .deferredForProtectedData
@@ -957,6 +970,11 @@ final class AppEnvironment {
   }
 
   // MARK: - Runtime Coordination Helpers
+
+  /// Startup offline tile sync scheduled right after `state = .ready`; exposed so tests can await it.
+  var initialOfflineSyncTask: Task<Void, Never>? {
+    geoGarageOfflineCoordinator?.syncTask
+  }
 
   /// Secret catch-up started after `state = .ready`; exposed so tests can await it.
   var packageSecretRestoreTask: Task<Void, Never>? {

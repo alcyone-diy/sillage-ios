@@ -23,10 +23,13 @@ nonisolated struct SQLiteConnectionHandle: @unchecked Sendable {
 ///
 /// **Concurrency Architecture**:
 /// - Enforces a strict upper bound (`maxConnections`, default 6) to prevent thread starvation and file descriptor leaks.
-/// - Pre-warms connection handles upon asynchronous initialization to eliminate SQLCipher key derivation latency at runtime.
+/// - Pre-warms connection handle(s) upon initialization (default 1) and opens additional connections
+///   off-actor (`@concurrent`) inside `borrow()` so warm handles stay unblocked during PBKDF2.
 /// - Implements FIFO async suspension (`CheckedContinuation`) when all connections are currently in use.
 /// - Manages proper cleanup upon `close()`, cancelling any pending waiters and finalizing all database handles.
 actor SQLiteConnectionPool {
+
+  typealias ConnectionOpener = @Sendable (URL, String, Bool) async throws -> SQLiteConnectionHandle
 
   private let fileURL: URL
   private let encryptionKey: String
@@ -35,6 +38,7 @@ actor SQLiteConnectionPool {
   /// or `nil` if the index query failed (fail-open).
   nonisolated let tileBounds: MBTilesTileBounds?
   private let maxConnections: Int
+  private let openConnection: ConnectionOpener
 
   private struct Waiter {
     let id: UUID
@@ -53,7 +57,8 @@ actor SQLiteConnectionPool {
     encryptionKey: String,
     requiresV3Compatibility: Bool = false,
     maxConnections: Int = 6,
-    prewarmCount: Int = 2
+    prewarmCount: Int = 1,
+    openConnection: @escaping ConnectionOpener = SQLiteConnectionPool.openAndPrepareOffActor
   ) throws(CaasError) {
     guard maxConnections > 0 else {
       throw CaasError.fileSystemError(underlying: "maxConnections must be greater than 0.")
@@ -61,6 +66,7 @@ actor SQLiteConnectionPool {
     self.fileURL = fileURL
     self.encryptionKey = encryptionKey
     self.maxConnections = maxConnections
+    self.openConnection = openConnection
 
     // Open first connection using adaptive fallback (trying requested mode first, then alternative)
     let (firstHandle, resolvedV3) = try Self.openWithAdaptiveFallback(
@@ -110,14 +116,43 @@ actor SQLiteConnectionPool {
       return handle
     }
 
-    // 2. Instantiate a new handle up to maxConnections
+    // 2. Reserve a connection slot inside the actor, then execute PBKDF2 + SQLite open
+    //    off-actor (`@concurrent`) so warm connections can be borrowed/returned concurrently.
     if totalCreated < maxConnections {
-      let handle = try Self.openAndPrepare(
-        fileURL: fileURL,
-        encryptionKey: encryptionKey,
-        requiresV3Compatibility: effectiveRequiresV3Compatibility
-      )
       totalCreated += 1
+      let handle: SQLiteConnectionHandle
+      do {
+        handle = try await openConnection(
+          fileURL,
+          encryptionKey,
+          effectiveRequiresV3Compatibility
+        )
+      } catch {
+        totalCreated -= 1
+        // Defensive anti-deadlock: if no handles remain checked out or available, wake waiters.
+        if !isClosed, totalCreated == 0, !waiters.isEmpty {
+          let pendingWaiters = waiters
+          waiters.removeAll()
+          for waiter in pendingWaiters {
+            waiter.continuation.resume(throwing: error)
+          }
+        }
+        throw error
+      }
+
+      if isClosed {
+        sqlite3_finalize(handle.statement)
+        sqlite3_close_v2(handle.db)
+        totalCreated -= 1
+        throw CaasError.fileSystemError(underlying: "Connection pool is closed.")
+      }
+
+      if Task.isCancelled {
+        // Keep the freshly derived SQLCipher handle warm for waiters/future callers instead of discarding it.
+        returnHandle(handle)
+        throw CancellationError()
+      }
+
       return handle
     }
 
@@ -226,6 +261,19 @@ actor SQLiteConnectionPool {
     throw CaasError.decryptionFailed(reason: "Invalid encryption key or corrupt MBTiles database.")
   }
 
+  @concurrent
+  static func openAndPrepareOffActor(
+    fileURL: URL,
+    encryptionKey: String,
+    requiresV3Compatibility: Bool
+  ) async throws(CaasError) -> SQLiteConnectionHandle {
+    try openAndPrepare(
+      fileURL: fileURL,
+      encryptionKey: encryptionKey,
+      requiresV3Compatibility: requiresV3Compatibility
+    )
+  }
+
   private static func openAndPrepare(
     fileURL: URL,
     encryptionKey: String,
@@ -278,6 +326,10 @@ actor SQLiteConnectionPool {
       sqlite3_close_v2(localDB)
       return nil
     }
+
+    // Cap SQLite's per-connection page cache at 512 KiB so multi-connection pools across
+    // offline packages stay well within iOS memory budgets.
+    sqlite3_exec(localDB, "PRAGMA cache_size = -512;", nil, nil, nil)
 
     let tileSQL = "SELECT tile_data FROM tiles WHERE zoom_level = ? AND tile_column = ? AND tile_row = ? LIMIT 1;"
     var localStmt: OpaquePointer?

@@ -32,6 +32,18 @@ protocol GeoGarageOfflineTileProviderProtocol: Sendable {
     customerID: String
   ) async
 
+  /// Marks that an asynchronous startup sync is about to populate offline package descriptors
+  /// so concurrent tile requests wait briefly instead of missing offline charts during cold launch.
+  func beginInitialSync()
+
+  /// Signals that the startup sync has finished (or been aborted) and unblocks any waiting tile requests.
+  func completeInitialSync()
+
   /// Closes all active database readers and releases all resources.
   func close() async
+}
+
+extension GeoGarageOfflineTileProviderProtocol {
+  func beginInitialSync() {}
+  func completeInitialSync() {}
 }

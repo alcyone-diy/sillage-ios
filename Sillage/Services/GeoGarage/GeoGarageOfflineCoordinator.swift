@@ -52,10 +52,12 @@ final class GeoGarageOfflineCoordinator {
   private var isRehydrating: Bool = false
   private var didConfigureTileProxy: Bool = false
   private var syncGeneration: UInt64 = 0
+  private var activeSyncTaskID: UUID?
   private var lastSyncedDownloadIdentities: [DownloadReaderIdentity]?
   private var downloadsObservationTask: Task<Void, Never>?
   private var customerIDObservationTask: Task<Void, Never>?
-  private var syncTask: Task<Void, Never>?
+  /// Active offline tile provider sync task (startup or reactive); exposed so tests can await it.
+  private(set) var syncTask: Task<Void, Never>?
 
   /// Secret catch-up task started after boot or protected-data unlock; exposed so tests can await it.
   private(set) var packageSecretRestoreTask: Task<Void, Never>?
@@ -84,8 +86,8 @@ final class GeoGarageOfflineCoordinator {
 
   // MARK: - Factory & TileProxy Configuration
 
-  /// Creates the `GeoGarageOfflineTileProvider` with batched V3 compatibility reconciliation
-  /// wired back into `downloadRepository` as a single database write.
+  /// Creates the `GeoGarageOfflineTileProvider` with V3 compatibility reconciliation
+  /// wired back into `downloadRepository` when a lazily opened package detects a format mismatch.
   static func makeOfflineTileProvider(
     downloadRepository: any GeoGarageDownloadRepositoryProtocol
   ) -> GeoGarageOfflineTileProvider {
@@ -202,8 +204,10 @@ final class GeoGarageOfflineCoordinator {
     downloadsObservationTask = nil
     customerIDObservationTask?.cancel()
     customerIDObservationTask = nil
+    activeSyncTaskID = nil
     syncTask?.cancel()
     syncTask = nil
+    offlineTileProvider.completeInitialSync()
     packageSecretRestoreTask?.cancel()
     packageSecretRestoreTask = nil
     if didConfigureTileProxy {
@@ -218,13 +222,20 @@ final class GeoGarageOfflineCoordinator {
   /// once protected data becomes available after a BFU or locked boot.
   @discardableResult
   func rehydrateAfterProtectedDataUnlock() async -> KeychainHydrationStatus {
+    // Enter rehydration and invalidate `activeSyncTaskID` BEFORE cancelling `syncTask` so an
+    // interrupted `scheduleInitialSync` does not prematurely release the initial-sync gate in its
+    // `defer` while credentials are still being re-hydrated.
+    isRehydrating = true
+    activeSyncTaskID = nil
     syncTask?.cancel()
     syncTask = nil
     packageSecretRestoreTask?.cancel()
     packageSecretRestoreTask = nil
 
-    isRehydrating = true
-    defer { isRehydrating = false }
+    defer {
+      isRehydrating = false
+      offlineTileProvider.completeInitialSync()
+    }
 
     await authService.bootstrap()
     let customerIDStatus = await preferencesService.loadGeoGarageCustomerID()
@@ -251,12 +262,39 @@ final class GeoGarageOfflineCoordinator {
     scheduleSync()
   }
 
+  /// Schedules the startup offline tile provider sync off the launch critical path so `SplashView`
+  /// transitions immediately without awaiting Keychain reads or package descriptor registration.
+  func scheduleInitialSync(customerIDStatus: KeychainHydrationStatus = .hydrated) {
+    guard !isRehydrating else { return }
+    launchSyncTask(customerIDStatus: customerIDStatus)
+  }
+
   private func scheduleSync() {
     guard !isRehydrating else { return }
+    launchSyncTask(customerIDStatus: .hydrated)
+  }
+
+  private func launchSyncTask(customerIDStatus: KeychainHydrationStatus) {
+    let taskID = UUID()
+    activeSyncTaskID = taskID
     syncTask?.cancel()
+    let provider = offlineTileProvider
     syncTask = Task { @MainActor [weak self] in
+      defer {
+        if let self {
+          // Only release the startup gate if this task is still the active sync and rehydration
+          // has not taken ownership of the gate.
+          if self.activeSyncTaskID == taskID, !self.isRehydrating {
+            self.activeSyncTaskID = nil
+            provider.completeInitialSync()
+          }
+        } else {
+          // Coordinator deallocated while sync was pending: unblock any waiting tile requests.
+          provider.completeInitialSync()
+        }
+      }
       guard let self else { return }
-      let status = await self.syncOfflineTileProvider()
+      let status = await self.syncOfflineTileProvider(customerIDStatus: customerIDStatus)
       guard !Task.isCancelled else { return }
       if status == .deferredForProtectedData {
         self.onProtectedDataHydrationRequired()
@@ -302,9 +340,9 @@ final class GeoGarageOfflineCoordinator {
     }
 
     let downloads = downloadRepository.downloads
-    // Record the synced reader identities before awaiting `reloadDownloads` so that batched V3
-    // reconciliation writes emitted inside `reloadDownloads` are recognized as metadata-only
-    // and never trigger a recursive reload loop.
+    // Record the synced reader identities before registering lazy slots so later V3 compatibility
+    // reconciliation writes emitted on lazy open are recognized as metadata-only and never trigger
+    // a recursive reload loop.
     syncGeneration &+= 1
     let mySyncGeneration = syncGeneration
     lastSyncedDownloadIdentities = downloads.map(DownloadReaderIdentity.init)
@@ -334,8 +372,24 @@ final class GeoGarageOfflineCoordinator {
 
   /// One-shot recovery of package credentials (secret and/or customerID) missing at launch.
   func restorePackageSecretIfMissing() async {
+    // Wait for any in-flight startup sync before inspecting Keychain or restoring readers so
+    // an initial sync observing a missing secret cannot race and close freshly restored readers.
+    if let pendingSync = syncTask {
+      await pendingSync.value
+    }
+    guard !Task.isCancelled else { return }
     guard authService.isGeoGarageAuthenticated else { return }
-    let currentSecret = try? await keychainManager.retrieveValidToken(for: GeoGaragePartnerSecretService.keychainAccount)
+
+    let currentSecret: String?
+    do {
+      currentSecret = try await keychainManager.retrieveValidToken(for: GeoGaragePartnerSecretService.keychainAccount)
+    } catch {
+      if error.isInteractionNotAllowed {
+        onProtectedDataHydrationRequired()
+        return
+      }
+      currentSecret = nil
+    }
     let currentCustomerID = preferencesService.geoGarageCustomerID
     let isSecretMissing = currentSecret == nil
     let isCustomerMissing = currentCustomerID == nil || currentCustomerID?.isEmpty == true

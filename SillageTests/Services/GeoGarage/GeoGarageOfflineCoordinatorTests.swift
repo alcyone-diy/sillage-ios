@@ -26,8 +26,12 @@ struct GeoGarageOfflineCoordinatorTests {
       let customerID: String
     }
 
-    private let state = OSAllocatedUnfairLock<(reloads: [ReloadCall], closeCount: Int)>(
-      initialState: (reloads: [], closeCount: 0)
+    private let state = OSAllocatedUnfairLock<(
+      reloads: [ReloadCall],
+      closeCount: Int,
+      completeInitialSyncCount: Int
+    )>(
+      initialState: (reloads: [], closeCount: 0, completeInitialSyncCount: 0)
     )
 
     var reloads: [ReloadCall] {
@@ -36,6 +40,14 @@ struct GeoGarageOfflineCoordinatorTests {
 
     var closeCount: Int {
       state.withLock { $0.closeCount }
+    }
+
+    var completeInitialSyncCount: Int {
+      state.withLock { $0.completeInitialSyncCount }
+    }
+
+    func completeInitialSync() {
+      state.withLock { $0.completeInitialSyncCount += 1 }
     }
 
     func tile(layerID: String, z: Int, x: Int, y: Int) async -> Data? {
@@ -739,14 +751,196 @@ struct GeoGarageOfflineCoordinatorTests {
     coordinator.start()
     await coordinator.syncOfflineTileProvider()
 
+    // Lazy opening: neither archive has been opened yet, so requiresV3Compatibility stays false.
+    #expect(countingProvider.reloadCount.withLock { $0 } == 1)
+    #expect(downloadRepository.downloads.allSatisfy { $0.requiresV3Compatibility == false })
+
+    // Triggering a tile lookup on "shom" lazily opens both archives and reconciles both to V3
+    // without triggering any reload loop back into `reloadDownloads`.
+    let missingTile = await countingProvider.tile(layerID: "shom", z: 10, x: 1, y: 1)
+    #expect(missingTile == nil)
+
+    let bothReconciled = await waitUntil {
+      downloadRepository.downloads.allSatisfy { $0.requiresV3Compatibility == true }
+    }
+    #expect(bothReconciled)
+
     try? await Task.sleep(for: .milliseconds(80))
     emissionTask.cancel()
     let streamEmissions = await emissionTask.value
 
     #expect(countingProvider.reloadCount.withLock { $0 } == 1)
-    #expect(streamEmissions == 1)
+    #expect(streamEmissions == 2)
     #expect(downloadRepository.downloads.allSatisfy { $0.requiresV3Compatibility == true })
 
     await countingProvider.close()
+  }
+
+  private actor GatingSecretKeychainManager: KeychainManaging {
+    private var tokens: [String: String]
+    private var gateAccount: String?
+    private var onEnter: AsyncStream<Void>.Continuation?
+    private var releaseStream: AsyncStream<Void>?
+
+    init(tokens: [String: String]) {
+      self.tokens = tokens
+    }
+
+    func installGate(
+      account: String,
+      onEnter: AsyncStream<Void>.Continuation,
+      releaseStream: AsyncStream<Void>
+    ) {
+      self.gateAccount = account
+      self.onEnter = onEnter
+      self.releaseStream = releaseStream
+    }
+
+    func save(token: String, for account: String) async throws(KeychainError) {
+      tokens[account] = token
+    }
+
+    func retrieveToken(for account: String) async throws(KeychainError) -> String? {
+      if account == gateAccount, let onEnter, let releaseStream {
+        self.gateAccount = nil
+        self.onEnter = nil
+        self.releaseStream = nil
+        onEnter.yield()
+        onEnter.finish()
+        var iterator = releaseStream.makeAsyncIterator()
+        _ = await iterator.next()
+      }
+      return tokens[account]
+    }
+
+    func deleteToken(for account: String) async throws(KeychainError) {
+      tokens.removeValue(forKey: account)
+    }
+
+    func migrateAccessibilityIfNeeded(for accounts: [String]) async throws(KeychainError) {}
+  }
+
+  @Test("Superseded scheduleInitialSync does not release initialSync gate until superseding sync or rehydration finishes")
+  func supersededInitialSyncPreservesGateUntilActiveSyncCompletes() async throws {
+    MockURLProtocol.reset()
+    installPortalHandler()
+
+    let databaseManager = try DatabaseManager.inMemory()
+    let keychain = GatingSecretKeychainManager(tokens: [
+      GeoGarageKeychainKeys.accessToken: "gate-access",
+      GeoGarageKeychainKeys.customerID: "cus_gate",
+      GeoGaragePartnerSecretService.keychainAccount: "gate-secret"
+    ])
+    let isolatedDefaults = IsolatedUserDefaults(prefix: "GeoGarageOfflineCoordinatorGateHandoff")
+    let preferences = PreferencesService(defaults: isolatedDefaults.defaults, keychainManager: keychain)
+    preferences.clearAll()
+    preferences.geoGarageCustomerID = "cus_gate"
+
+    let layerRepository = GeoGarageLayerRepository(databaseManager: databaseManager)
+    let downloadRepository = GeoGarageDownloadRepository(databaseManager: databaseManager)
+    let authService = GeoGarageAuthService(
+      preferencesService: preferences,
+      layerRepository: layerRepository,
+      keychainManager: keychain,
+      session: MockURLProtocol.makeMockSession(),
+      configuration: .fromBundle()
+    )
+    let tileProvider = SpyOfflineTileProvider()
+    let coordinator = GeoGarageOfflineCoordinator(
+      authService: authService,
+      downloadRepository: downloadRepository,
+      offlineTileProvider: tileProvider,
+      preferencesService: preferences,
+      partnerSecretService: MockGeoGaragePartnerSecretService(),
+      keychainManager: keychain,
+      onPackageSecretWarning: {},
+      onOfflineReadersOpened: {}
+    )
+    defer {
+      coordinator.stop()
+      isolatedDefaults.tearDown()
+      MockURLProtocol.reset()
+    }
+    coordinator.start()
+
+    // Case A: scheduleInitialSync is superseded by a reactive scheduleSync while reading Keychain.
+    let (entered1Stream, entered1Cont) = AsyncStream<Void>.makeStream()
+    let (release1Stream, release1Cont) = AsyncStream<Void>.makeStream()
+    await keychain.installGate(
+      account: GeoGaragePartnerSecretService.keychainAccount,
+      onEnter: entered1Cont,
+      releaseStream: release1Stream
+    )
+    defer { release1Cont.finish() }
+
+    coordinator.scheduleInitialSync()
+    let initialTask = try #require(coordinator.syncTask)
+    var entered1Iter = entered1Stream.makeAsyncIterator()
+    _ = await entered1Iter.next()
+
+    // Gate the superseding reactive sync too so we can assert completeInitialSync stays 0 while it runs.
+    let (entered2Stream, entered2Cont) = AsyncStream<Void>.makeStream()
+    let (release2Stream, release2Cont) = AsyncStream<Void>.makeStream()
+    await keychain.installGate(
+      account: GeoGaragePartnerSecretService.keychainAccount,
+      onEnter: entered2Cont,
+      releaseStream: release2Stream
+    )
+    defer { release2Cont.finish() }
+
+    // Trigger scheduleSync() via download save -> cancels initialTask.
+    try await downloadRepository.save(makeSampleDownload())
+    var entered2Iter = entered2Stream.makeAsyncIterator()
+    _ = await entered2Iter.next()
+
+    // Let the cancelled initialTask exit -> its defer must NOT release the gate yet.
+    release1Cont.finish()
+    await initialTask.value
+    #expect(tileProvider.completeInitialSyncCount == 0)
+
+    // Now let the superseding reactive sync finish -> its defer MUST release the gate once.
+    release2Cont.finish()
+    let completedAfterReactive = await waitUntil { tileProvider.completeInitialSyncCount == 1 }
+    #expect(completedAfterReactive)
+
+    // Case B: scheduleInitialSync is superseded by rehydrateAfterProtectedDataUnlock().
+    let (entered3Stream, entered3Cont) = AsyncStream<Void>.makeStream()
+    let (release3Stream, release3Cont) = AsyncStream<Void>.makeStream()
+    await keychain.installGate(
+      account: GeoGaragePartnerSecretService.keychainAccount,
+      onEnter: entered3Cont,
+      releaseStream: release3Stream
+    )
+    defer { release3Cont.finish() }
+
+    coordinator.scheduleInitialSync()
+    let initialTask2 = try #require(coordinator.syncTask)
+    var entered3Iter = entered3Stream.makeAsyncIterator()
+    _ = await entered3Iter.next()
+
+    // Gate rehydration's own Keychain read so we can verify completeInitialSync stays 1 until rehydration finishes.
+    let (enteredRehydrateStream, enteredRehydrateCont) = AsyncStream<Void>.makeStream()
+    let (releaseRehydrateStream, releaseRehydrateCont) = AsyncStream<Void>.makeStream()
+    await keychain.installGate(
+      account: GeoGaragePartnerSecretService.keychainAccount,
+      onEnter: enteredRehydrateCont,
+      releaseStream: releaseRehydrateStream
+    )
+    defer { releaseRehydrateCont.finish() }
+
+    let rehydrateTask = Task { @MainActor in
+      await coordinator.rehydrateAfterProtectedDataUnlock()
+    }
+    var enteredRehydrateIter = enteredRehydrateStream.makeAsyncIterator()
+    _ = await enteredRehydrateIter.next()
+
+    release3Cont.finish()
+    await initialTask2.value
+    #expect(tileProvider.completeInitialSyncCount == 1)
+
+    releaseRehydrateCont.finish()
+    let status = await rehydrateTask.value
+    #expect(status == .hydrated)
+    #expect(tileProvider.completeInitialSyncCount == 2)
   }
 }

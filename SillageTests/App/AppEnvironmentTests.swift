@@ -791,6 +791,100 @@ final class AppEnvironmentTests: XCTestCase {
 
     XCTAssertNil(weakToken, "Bootstrap-only overrides must be released once .ready is reached")
   }
+
+  func testBootstrap_reachesReadyWithoutWaitingForInitialOfflineTileSync() async throws {
+    let gatingKeychain = GatingMigrationKeychainManager(
+      initialTokens: [
+        GeoGarageKeychainKeys.accessToken: "sync_access_token",
+        GeoGarageKeychainKeys.customerID: "cus_nonblocking_sync",
+        GeoGaragePartnerSecretService.keychainAccount: "nonblocking_secret"
+      ]
+    )
+    let (enteredSecretReadStream, enteredSecretReadContinuation) = AsyncStream<Void>.makeStream()
+    let (releaseSecretReadStream, releaseSecretReadContinuation) = AsyncStream<Void>.makeStream()
+    await gatingKeychain.installRetrieveGate(
+      account: GeoGaragePartnerSecretService.keychainAccount,
+      onEnter: enteredSecretReadContinuation,
+      releaseStream: releaseSecretReadStream
+    )
+    defer { releaseSecretReadContinuation.finish() }
+
+    var overrides = try makeFixtureOverrides()
+    overrides.keychainManager = gatingKeychain
+    let env = AppEnvironment(overrides: overrides)
+
+    // Bootstrap must reach `.ready` even while `syncOfflineTileProvider` is blocked reading the package secret.
+    await env.bootstrap()
+
+    guard case .ready = env.state else {
+      XCTFail("AppEnvironment must transition to .ready without blocking SplashView on syncOfflineTileProvider")
+      return
+    }
+    let syncTask = try XCTUnwrap(env.initialOfflineSyncTask, "Initial offline tile sync must be scheduled asynchronously after .ready")
+
+    // Confirm the background sync actually entered the gated Keychain read after `.ready`.
+    var enteredIterator = enteredSecretReadStream.makeAsyncIterator()
+    _ = await enteredIterator.next()
+
+    // Release the gate and await deterministic completion of the startup sync.
+    releaseSecretReadContinuation.finish()
+    await syncTask.value
+    await env.packageSecretRestoreTask?.value
+  }
+
+  func testHandleProtectedDataDidBecomeAvailable_waitsForInFlightInitialSyncOnPackageSecretOnlyBFU() async throws {
+    let gatingKeychain = GatingMigrationKeychainManager(
+      initialTokens: [
+        GeoGarageKeychainKeys.accessToken: "pkg_only_access",
+        GeoGarageKeychainKeys.customerID: "cus_pkg_only",
+        GeoGaragePartnerSecretService.keychainAccount: "pkg_only_secret"
+      ]
+    )
+    let (enteredSecretReadStream, enteredSecretReadContinuation) = AsyncStream<Void>.makeStream()
+    let (releaseSecretReadStream, releaseSecretReadContinuation) = AsyncStream<Void>.makeStream()
+    await gatingKeychain.installRetrieveGate(
+      account: GeoGaragePartnerSecretService.keychainAccount,
+      onEnter: enteredSecretReadContinuation,
+      releaseStream: releaseSecretReadStream,
+      errorAfterRelease: .unexpectedStatus(errSecInteractionNotAllowed)
+    )
+    defer { releaseSecretReadContinuation.finish() }
+
+    let protectedDataAvailable = OSAllocatedUnfairLock<Bool>(initialState: false)
+    var overrides = try makeFixtureOverrides()
+    overrides.keychainManager = gatingKeychain
+    overrides.isProtectedDataAvailable = { protectedDataAvailable.withLock { $0 } }
+    let env = AppEnvironment(overrides: overrides)
+
+    // accessToken and customerID hydrate normally; only packageSecret will fail with errSecInteractionNotAllowed
+    // inside the post-ready `initialOfflineSyncTask`.
+    await env.bootstrap()
+    XCTAssertFalse(env.needsProtectedDataHydration)
+
+    var enteredIterator = enteredSecretReadStream.makeAsyncIterator()
+    _ = await enteredIterator.next()
+
+    // Protected data unlocks while `initialOfflineSyncTask` is still in flight reading packageSecret.
+    protectedDataAvailable.withLock { $0 = true }
+    let unlockTask = Task { @MainActor in
+      await env.handleProtectedDataDidBecomeAvailable()
+    }
+
+    // Release the gated initial sync so it throws `errSecInteractionNotAllowed` and marks
+    // `needsProtectedDataHydration = true`; `handleProtectedDataDidBecomeAvailable` must wait for it
+    // and then complete full protected-data re-hydration instead of returning early.
+    releaseSecretReadContinuation.finish()
+    await unlockTask.value
+    await env.packageSecretRestoreTask?.value
+
+    XCTAssertFalse(env.needsProtectedDataHydration)
+    let retrieveSecretCount = await gatingKeychain.retrieveCount(for: GeoGaragePartnerSecretService.keychainAccount)
+    XCTAssertGreaterThanOrEqual(
+      retrieveSecretCount,
+      2,
+      "handleProtectedDataDidBecomeAvailable must re-hydrate after waiting for the deferred initial sync"
+    )
+  }
 }
 
 private actor GatingMigrationKeychainManager: KeychainManaging {
@@ -798,6 +892,11 @@ private actor GatingMigrationKeychainManager: KeychainManaging {
   private var isLocked = false
   private var onEnterMigration: AsyncStream<Void>.Continuation?
   private var releaseMigrationStream: AsyncStream<Void>?
+  private var gatedRetrieveAccount: String?
+  private var onEnterRetrieve: AsyncStream<Void>.Continuation?
+  private var releaseRetrieveStream: AsyncStream<Void>?
+  private var gatedRetrieveErrorAfterRelease: KeychainError?
+  private var retrieveCounts: [String: Int] = [:]
   private(set) var migrationCallCount = 0
 
   init(initialTokens: [String: String]) {
@@ -808,6 +907,10 @@ private actor GatingMigrationKeychainManager: KeychainManaging {
     self.isLocked = locked
   }
 
+  func retrieveCount(for account: String) -> Int {
+    retrieveCounts[account] ?? 0
+  }
+
   func installMigrationGate(
     onEnter: AsyncStream<Void>.Continuation,
     releaseStream: AsyncStream<Void>
@@ -816,13 +919,40 @@ private actor GatingMigrationKeychainManager: KeychainManaging {
     self.releaseMigrationStream = releaseStream
   }
 
+  func installRetrieveGate(
+    account: String,
+    onEnter: AsyncStream<Void>.Continuation,
+    releaseStream: AsyncStream<Void>,
+    errorAfterRelease: KeychainError? = nil
+  ) {
+    self.gatedRetrieveAccount = account
+    self.onEnterRetrieve = onEnter
+    self.releaseRetrieveStream = releaseStream
+    self.gatedRetrieveErrorAfterRelease = errorAfterRelease
+  }
+
   func save(token: String, for account: String) async throws(KeychainError) {
     if isLocked { throw .unexpectedStatus(errSecInteractionNotAllowed) }
     tokens[account] = token
   }
 
   func retrieveToken(for account: String) async throws(KeychainError) -> String? {
+    retrieveCounts[account, default: 0] += 1
     if isLocked { throw .unexpectedStatus(errSecInteractionNotAllowed) }
+    if account == gatedRetrieveAccount, let onEnterRetrieve, let releaseRetrieveStream {
+      let errorToThrow = self.gatedRetrieveErrorAfterRelease
+      self.gatedRetrieveAccount = nil
+      self.onEnterRetrieve = nil
+      self.releaseRetrieveStream = nil
+      self.gatedRetrieveErrorAfterRelease = nil
+      onEnterRetrieve.yield()
+      onEnterRetrieve.finish()
+      var iterator = releaseRetrieveStream.makeAsyncIterator()
+      _ = await iterator.next()
+      if let errorToThrow {
+        throw errorToThrow
+      }
+    }
     return tokens[account]
   }
 
