@@ -198,8 +198,9 @@ enum MapLibreFeatureFactory {
         if currentSegment.count >= 2 {
           segments.append(currentSegment)
         }
+        // Do not pre-reserve `points.count` on each segment split: fragmented multi-segment
+        // tracks would otherwise allocate O(segments * points) memory.
         currentSegment = []
-        currentSegment.reserveCapacity(points.count)
       }
       currentSegmentIndex = point.segmentIndex
       currentSegment.append(point.coordinate)
@@ -208,7 +209,9 @@ enum MapLibreFeatureFactory {
     if currentSegment.count >= 2 {
       segments.append(currentSegment)
     }
-    
+
+    guard !segments.isEmpty else { return nil }
+
     if segments.count == 1 {
       var coordinates = segments[0]
       return MLNPolylineFeature(coordinates: &coordinates, count: UInt(coordinates.count))

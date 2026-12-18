@@ -37,4 +37,37 @@ final class AnchorGraphicsFactoryTests: XCTestCase {
     XCTAssertNotNil(image2)
     XCTAssertTrue(image1 === image2, "AnchorGraphicsFactory should return cached image instance for identical color and size")
   }
+
+  func testCreateAnchorImageForTheme_usesDeterministicCacheAcrossInterfaceStyleAndScale() throws {
+    let light2x = UITraitCollection(traitsFrom: [
+      UITraitCollection(userInterfaceStyle: .light),
+      UITraitCollection(displayScale: 2.0)
+    ])
+    let dark2x = UITraitCollection(traitsFrom: [
+      UITraitCollection(userInterfaceStyle: .dark),
+      UITraitCollection(displayScale: 2.0)
+    ])
+    let light3x = UITraitCollection(traitsFrom: [
+      UITraitCollection(userInterfaceStyle: .light),
+      UITraitCollection(displayScale: 3.0)
+    ])
+
+    let key = AnchorGraphicsFactory.anchorCacheKey(
+      for: .armed,
+      theme: .standard,
+      size: CGSize(width: 44, height: 44),
+      traitCollection: light2x
+    )
+    XCTAssertEqual(key, "anchor-day-light-2.0-standard-armed-44.00x44.00")
+
+    let image1 = try XCTUnwrap(AnchorGraphicsFactory.createAnchorImage(for: .armed, theme: .standard, traitCollection: light2x))
+    let image2 = try XCTUnwrap(AnchorGraphicsFactory.createAnchorImage(for: .armed, theme: .standard, traitCollection: light2x))
+    let darkImage = try XCTUnwrap(AnchorGraphicsFactory.createAnchorImage(for: .armed, theme: .standard, traitCollection: dark2x))
+    let image3x = try XCTUnwrap(AnchorGraphicsFactory.createAnchorImage(for: .armed, theme: .standard, traitCollection: light3x))
+
+    XCTAssertTrue(image1 === image2)
+    XCTAssertFalse(image1 === darkImage)
+    XCTAssertFalse(image1 === image3x)
+    XCTAssertEqual(image3x.scale, 3.0)
+  }
 }

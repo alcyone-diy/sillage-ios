@@ -16,6 +16,8 @@ import SwiftUI
 struct MapLibreView: UIViewRepresentable {
 
   @Environment(\.marineTheme) var marineTheme
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.displayScale) private var displayScale
   @Environment(ChartCatalogService.self) private var chartCatalogService
   @Environment(TrackRecordingService.self) private var trackRecordingService
   @Environment(ChartViewModel.self) private var chartViewModel
@@ -36,6 +38,36 @@ struct MapLibreView: UIViewRepresentable {
   var interactionState: ChartInteractionState {
     chartViewModel.interactionState(
       isOfflineSelectionActive: offlineSelectionViewModel.isSelectionModeActive
+    )
+  }
+
+  private var resolvedUserInterfaceStyle: UIUserInterfaceStyle {
+    colorScheme == .dark ? .dark : .light
+  }
+
+  /// Derives a `UITraitCollection` from `baseTraits` while pinning `userInterfaceStyle` and `displayScale`
+  /// to SwiftUI's current environment.
+  /// Why: preserves system traits (`accessibilityContrast`, `legibilityWeight`, etc.) while preventing stale
+  /// `.unspecified` or previous-mode traits when `updateUIView` or `didFinishLoading` fires before `MLNMapView`
+  /// updates its own `traitCollection`.
+  static func resolvedTraitCollection(
+    from baseTraits: UITraitCollection,
+    userInterfaceStyle: UIUserInterfaceStyle,
+    displayScale: CGFloat
+  ) -> UITraitCollection {
+    baseTraits.modifyingTraits { mutableTraits in
+      mutableTraits.userInterfaceStyle = userInterfaceStyle
+      if displayScale > 0 {
+        mutableTraits.displayScale = displayScale
+      }
+    }
+  }
+
+  private func resolvedTraitCollection(from baseTraits: UITraitCollection) -> UITraitCollection {
+    Self.resolvedTraitCollection(
+      from: baseTraits,
+      userInterfaceStyle: resolvedUserInterfaceStyle,
+      displayScale: displayScale
     )
   }
 
@@ -80,6 +112,19 @@ struct MapLibreView: UIViewRepresentable {
       return false
     }
     return hypot(touchPoint.x - anchorPoint.x, touchPoint.y - anchorPoint.y) <= hitRadius
+  }
+
+  /// Determines whether a network reconnection requires reloading the MapLibre style.
+  /// Why: when navigating solely on a local `.mbtiles` chart with the online OpenSeaMap overlay disabled,
+  /// coastal cellular dropouts/reconnects would otherwise trigger an unnecessary full style reload and flicker.
+  nonisolated static func shouldReloadStyleOnReconnect(
+    chartSource: ChartSource?,
+    isOpenSeaMapOverlayEnabled: Bool
+  ) -> Bool {
+    if case .localMBTiles = chartSource, !isOpenSeaMapOverlayEnabled {
+      return false
+    }
+    return true
   }
 
   /// Observes a network connectivity stream and triggers `onReconnect` strictly on `false -> true`
@@ -212,7 +257,9 @@ struct MapLibreView: UIViewRepresentable {
         routes: routeService.currentRoutes,
         draftPoints: chartViewModel.routeBuilderViewModel.isActive ? chartViewModel.routeBuilderViewModel.points : [],
         activeRouteID: overlayViewModel.activeRouteID
-      )
+      ),
+      userInterfaceStyle: resolvedUserInterfaceStyle,
+      displayScale: displayScale
     )
   }
 
@@ -234,12 +281,15 @@ struct MapLibreView: UIViewRepresentable {
 
     if let style = uiView.style {
       let hadPreviousSnapshot = coordinator.styleSynchronizer.lastSnapshot != nil
-      let dirty = coordinator.styleSynchronizer.apply(
-        snapshot,
-        activeTrackPoints: activeTrackPoints,
-        forceAll: false,
-        to: style
-      )
+      var dirty: MapStyleDirtyDomains = []
+      resolvedTraitCollection(from: uiView.traitCollection).performAsCurrent {
+        dirty = coordinator.styleSynchronizer.apply(
+          snapshot,
+          activeTrackPoints: activeTrackPoints,
+          forceAll: false,
+          to: style
+        )
+      }
 
       if dirty.contains(.offlineMask) {
         // Defer projection to next MainActor turn to avoid mutating `@Observable` state during `updateUIView`.
@@ -408,6 +458,13 @@ struct MapLibreView: UIViewRepresentable {
       networkObservationTask = TaskCancellable(
         MapLibreView.observeReconnects(from: parent.networkMonitorService) { [weak self, weak mapView] in
           guard let self, let mapView else { return }
+          guard MapLibreView.shouldReloadStyleOnReconnect(
+            chartSource: self.parent.chartCatalogService.currentChartSource,
+            isOpenSeaMapOverlayEnabled: self.parent.chartCatalogService.isOpenSeaMapOverlayEnabled
+          ) else {
+            Logger.chart.debug("Network reconnected on local MBTiles without OpenSeaMap overlay; skipping style reload")
+            return
+          }
           Logger.chart.info("Network reconnected, forcing MapLibre complete style reload")
           self.cameraController.captureReloadCameraIfNeeded(from: mapView)
           mapView.reloadStyle(nil)
@@ -703,7 +760,9 @@ struct MapLibreView: UIViewRepresentable {
 
       let activeTrackPoints = parent.trackRecordingService.trackPoints
       let snapshot = parent.makeStyleSnapshot(using: self, activeTrackPoints: activeTrackPoints)
-      styleSynchronizer.apply(snapshot, activeTrackPoints: activeTrackPoints, forceAll: true, to: style)
+      parent.resolvedTraitCollection(from: mapView.traitCollection).performAsCurrent {
+        styleSynchronizer.apply(snapshot, activeTrackPoints: activeTrackPoints, forceAll: true, to: style)
+      }
 
       #if DEBUG
       parent.chartViewModel.debugReportMapRenderState(hasBaseRaster: false, fullyRendered: false, isIdle: false)
@@ -778,12 +837,15 @@ struct MapLibreView: UIViewRepresentable {
       )
       cameraController.regionDidChange(in: mapView, reason: reason, viewModel: parent.chartViewModel)
       // Defer projection to next MainActor turn: regionDidChangeWith can fire synchronously during updateUIView.
-      Task { @MainActor [weak self, weak mapView] in
-        guard let self, let mapView else { return }
-        self.parent.offlineSelectionViewModel.updateOfflineRegionScreenPositions(
-          projection: { mapView.convert($0, toPointTo: mapView) },
-          bounds: mapView.bounds
-        )
+      // Skip scheduling the Task when the offline mask is inactive so routine navigation never allocates it.
+      if parent.offlineSelectionViewModel.offlineMaskVisualState?.isActive == true {
+        Task { @MainActor [weak self, weak mapView] in
+          guard let self, let mapView else { return }
+          self.parent.offlineSelectionViewModel.updateOfflineRegionScreenPositions(
+            projection: { mapView.convert($0, toPointTo: mapView) },
+            bounds: mapView.bounds
+          )
+        }
       }
       magneticPlacementController.regionDidChange(
         in: mapView,

@@ -11,6 +11,7 @@
 import CoreLocation
 import Foundation
 import Testing
+import UIKit
 @testable import Sillage
 
 @MainActor
@@ -43,7 +44,9 @@ struct MapStyleStateSynchronizerTests {
     vessel: VesselVisualState? = nil,
     isDataStale: Bool = false,
     aimingCoordinate: CLLocationCoordinate2D? = nil,
-    routes: [RouteVisualState] = []
+    routes: [RouteVisualState] = [],
+    userInterfaceStyle: UIUserInterfaceStyle = .light,
+    displayScale: CGFloat = 2.0
   ) -> MapStyleSnapshot {
     MapStyleSnapshot(
       chartSource: chartSource,
@@ -65,7 +68,9 @@ struct MapStyleStateSynchronizerTests {
       vessel: vessel,
       isDataStale: isDataStale,
       aimingCoordinate: aimingCoordinate,
-      routes: routes
+      routes: routes,
+      userInterfaceStyle: userInterfaceStyle,
+      displayScale: displayScale
     )
   }
 
@@ -148,6 +153,54 @@ struct MapStyleStateSynchronizerTests {
 
     let dirty = sut.computeDirtyDomains(for: makeBaselineSnapshot(marineTheme: .gloveMode), forceAll: false)
     #expect(dirty == [.theme])
+  }
+
+  @Test("Switching Light/Dark appearance or displayScale marks strictly .theme")
+  func interfaceStyleAndDisplayScaleChangesMarkOnlyThemeDomain() {
+    let sut = MapStyleStateSynchronizer()
+    _ = sut.computeDirtyDomains(
+      for: makeBaselineSnapshot(userInterfaceStyle: .light, displayScale: 2.0),
+      forceAll: false
+    )
+
+    let darkDirty = sut.computeDirtyDomains(
+      for: makeBaselineSnapshot(userInterfaceStyle: .dark, displayScale: 2.0),
+      forceAll: false
+    )
+    #expect(darkDirty == [.theme])
+
+    let scaleDirty = sut.computeDirtyDomains(
+      for: makeBaselineSnapshot(userInterfaceStyle: .dark, displayScale: 3.0),
+      forceAll: false
+    )
+    #expect(scaleDirty == [.theme])
+
+    let steadyDirty = sut.computeDirtyDomains(
+      for: makeBaselineSnapshot(userInterfaceStyle: .dark, displayScale: 3.0),
+      forceAll: false
+    )
+    #expect(steadyDirty.isEmpty)
+  }
+
+  @Test("MapLibreView.resolvedTraitCollection overrides style and scale while preserving other system traits")
+  func resolvedTraitCollectionPreservesUnrelatedTraits() {
+    let base = UITraitCollection(traitsFrom: [
+      UITraitCollection(userInterfaceStyle: .unspecified),
+      UITraitCollection(displayScale: 2.0),
+      UITraitCollection(accessibilityContrast: .high),
+      UITraitCollection(legibilityWeight: .bold)
+    ])
+
+    let resolved = MapLibreView.resolvedTraitCollection(
+      from: base,
+      userInterfaceStyle: .dark,
+      displayScale: 3.0
+    )
+
+    #expect(resolved.userInterfaceStyle == .dark)
+    #expect(resolved.displayScale == 3.0)
+    #expect(resolved.accessibilityContrast == .high)
+    #expect(resolved.legibilityWeight == .bold)
   }
 
   @Test("Each visual domain triggers strictly its corresponding dirty flag")

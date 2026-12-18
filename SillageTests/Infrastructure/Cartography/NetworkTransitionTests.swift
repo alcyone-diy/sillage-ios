@@ -8,6 +8,7 @@
 //  See LICENSE file in the project root for full license information.
 //
 
+import Foundation
 import Testing
 @testable import Sillage
 
@@ -121,5 +122,49 @@ struct NetworkTransitionTests {
     await task.value
 
     #expect(reloadCount == 2)
+  }
+
+  @Test("Reconnect skips MapLibre reload for local MBTiles when OpenSeaMap overlay is disabled")
+  func testShouldReloadStyleOnReconnect_skipsLocalMBTilesWithoutOverlay() {
+    let localURL = URL(fileURLWithPath: "/tmp/coastal-chart.mbtiles")
+    #expect(
+      MapLibreView.shouldReloadStyleOnReconnect(
+        chartSource: .localMBTiles(url: localURL),
+        isOpenSeaMapOverlayEnabled: false
+      ) == false
+    )
+  }
+
+  @Test("Reconnect reloads MapLibre for local MBTiles when OpenSeaMap overlay is enabled")
+  func testShouldReloadStyleOnReconnect_reloadsLocalMBTilesWithOverlay() {
+    let localURL = URL(fileURLWithPath: "/tmp/coastal-chart.mbtiles")
+    #expect(
+      MapLibreView.shouldReloadStyleOnReconnect(
+        chartSource: .localMBTiles(url: localURL),
+        isOpenSeaMapOverlayEnabled: true
+      ) == true
+    )
+  }
+
+  @Test("Reconnect reloads MapLibre for remote chart sources and nil source")
+  func testShouldReloadStyleOnReconnect_reloadsRemoteAndNilSources() {
+    #expect(
+      MapLibreView.shouldReloadStyleOnReconnect(
+        chartSource: .remoteGeoGarage(clientID: "client", layerID: "shom"),
+        isOpenSeaMapOverlayEnabled: false
+      ) == true
+    )
+    #expect(
+      MapLibreView.shouldReloadStyleOnReconnect(
+        chartSource: .openSeaMap,
+        isOpenSeaMapOverlayEnabled: false
+      ) == true
+    )
+    #expect(
+      MapLibreView.shouldReloadStyleOnReconnect(
+        chartSource: nil,
+        isOpenSeaMapOverlayEnabled: false
+      ) == true
+    )
   }
 }

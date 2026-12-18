@@ -8,8 +8,9 @@
 //  See LICENSE file in the project root for full license information.
 //
 
-import XCTest
+import SwiftUI
 import UIKit
+import XCTest
 @testable import Sillage
 
 @MainActor
@@ -67,18 +68,107 @@ final class MarinePinGraphicsFactoryTests: XCTestCase {
     XCTAssertFalse(img1 === img2, "Different styles must not return the same cached instance")
   }
 
-  func testColorSignatureIncludesCenterDotColorAndScale() {
-    let style = MarinePinGraphicsFactory.Style(
-      fillColor: .white,
+  func testColorSignatureIncludesCenterDotColorAndScaleAndIsDeterministic() {
+    let traits = UITraitCollection(traitsFrom: [
+      UITraitCollection(userInterfaceStyle: .light),
+      UITraitCollection(displayScale: 3.0)
+    ])
+    let styleYellow = MarinePinGraphicsFactory.Style(
+      fillColor: UIColor(MarineTheme.standard.colors.surfaceBackground),
       strokeColor: .blue,
       badgeColor: .blue,
       reticleColor: .cyan,
       centerDotColor: .yellow,
       scale: 1.08
     )
+    let styleYellowDuplicate = MarinePinGraphicsFactory.Style(
+      fillColor: UIColor(MarineTheme.standard.colors.surfaceBackground),
+      strokeColor: .blue,
+      badgeColor: .blue,
+      reticleColor: .cyan,
+      centerDotColor: .yellow,
+      scale: 1.08
+    )
+    let styleRed = MarinePinGraphicsFactory.Style(
+      fillColor: UIColor(MarineTheme.standard.colors.surfaceBackground),
+      strokeColor: .blue,
+      badgeColor: .blue,
+      reticleColor: .cyan,
+      centerDotColor: .red,
+      scale: 1.08
+    )
 
-    let signature = style.colorSignature
+    let signature = styleYellow.colorSignature(for: traits)
     XCTAssertTrue(signature.contains("1.08"), "Signature must include scale")
-    XCTAssertTrue(signature.contains(UIColor.yellow.description), "Signature must include centerDotColor")
+    XCTAssertEqual(signature, styleYellowDuplicate.colorSignature(for: traits), "Dynamic color signatures must be deterministic")
+    XCTAssertNotEqual(signature, styleRed.colorSignature(for: traits), "Signature must reflect centerDotColor")
+    XCTAssertFalse(signature.contains("0x"), "Signature must never embed heap pointer addresses")
+  }
+
+  func testMeasurePinCacheDifferentiatesInterfaceStyleScaleAndGloveMode() throws {
+    let light2x = UITraitCollection(traitsFrom: [
+      UITraitCollection(userInterfaceStyle: .light),
+      UITraitCollection(displayScale: 2.0)
+    ])
+    let dark2x = UITraitCollection(traitsFrom: [
+      UITraitCollection(userInterfaceStyle: .dark),
+      UITraitCollection(displayScale: 2.0)
+    ])
+    let light3x = UITraitCollection(traitsFrom: [
+      UITraitCollection(userInterfaceStyle: .light),
+      UITraitCollection(displayScale: 3.0)
+    ])
+
+    let keyLight = MarinePinGraphicsFactory.measurePinCacheKey(for: .start, isSelected: false, theme: .standard, traitCollection: light2x)
+    let keyDark = MarinePinGraphicsFactory.measurePinCacheKey(for: .start, isSelected: false, theme: .standard, traitCollection: dark2x)
+    let key3x = MarinePinGraphicsFactory.measurePinCacheKey(for: .start, isSelected: false, theme: .standard, traitCollection: light3x)
+    let keyGlove = MarinePinGraphicsFactory.measurePinCacheKey(for: .start, isSelected: false, theme: .gloveMode, traitCollection: light2x)
+
+    XCTAssertNotEqual(keyLight, keyDark)
+    XCTAssertNotEqual(keyLight, key3x)
+    XCTAssertNotEqual(keyLight, keyGlove)
+    XCTAssertFalse(keyLight.contains("0x"))
+
+    let imgLight1 = try XCTUnwrap(MarinePinGraphicsFactory.createMeasurePinImage(for: .start, isSelected: false, theme: .standard, traitCollection: light2x))
+    let imgLight2 = try XCTUnwrap(MarinePinGraphicsFactory.createMeasurePinImage(for: .start, isSelected: false, theme: .standard, traitCollection: light2x))
+    let imgDark = try XCTUnwrap(MarinePinGraphicsFactory.createMeasurePinImage(for: .start, isSelected: false, theme: .standard, traitCollection: dark2x))
+    let img3x = try XCTUnwrap(MarinePinGraphicsFactory.createMeasurePinImage(for: .start, isSelected: false, theme: .standard, traitCollection: light3x))
+
+    XCTAssertTrue(imgLight1 === imgLight2, "Identical measure pin requests must hit NSCache")
+    XCTAssertFalse(imgLight1 === imgDark, "Light and Dark mode sprites must not collide in NSCache")
+    XCTAssertFalse(imgLight1 === img3x, "Different display scales must not collide in NSCache")
+    XCTAssertEqual(img3x.scale, 3.0)
+  }
+
+  func testCreatePinImage_qualifiesCustomCacheKeyWithTraits() throws {
+    let light2x = UITraitCollection(traitsFrom: [
+      UITraitCollection(userInterfaceStyle: .light),
+      UITraitCollection(displayScale: 2.0)
+    ])
+    let dark2x = UITraitCollection(traitsFrom: [
+      UITraitCollection(userInterfaceStyle: .dark),
+      UITraitCollection(displayScale: 2.0)
+    ])
+    let light3x = UITraitCollection(traitsFrom: [
+      UITraitCollection(userInterfaceStyle: .light),
+      UITraitCollection(displayScale: 3.0)
+    ])
+    let style = MarinePinGraphicsFactory.Style(
+      fillColor: UIColor(MarineTheme.standard.colors.surfaceBackground),
+      strokeColor: .blue,
+      badgeColor: .blue,
+      reticleColor: .blue,
+      centerDotColor: .blue
+    )
+
+    let imgLight1 = try XCTUnwrap(MarinePinGraphicsFactory.createPinImage(badge: .text("X"), style: style, cacheKey: "custom-key", traitCollection: light2x))
+    let imgLight2 = try XCTUnwrap(MarinePinGraphicsFactory.createPinImage(badge: .text("X"), style: style, cacheKey: "custom-key", traitCollection: light2x))
+    let imgDark = try XCTUnwrap(MarinePinGraphicsFactory.createPinImage(badge: .text("X"), style: style, cacheKey: "custom-key", traitCollection: dark2x))
+    let img3x = try XCTUnwrap(MarinePinGraphicsFactory.createPinImage(badge: .text("X"), style: style, cacheKey: "custom-key", traitCollection: light3x))
+
+    XCTAssertTrue(imgLight1 === imgLight2)
+    XCTAssertFalse(imgLight1 === imgDark, "Custom cacheKey must still isolate Light and Dark modes")
+    XCTAssertFalse(imgLight1 === img3x, "Custom cacheKey must still isolate display scales")
+    XCTAssertEqual(img3x.scale, 3.0)
   }
 }

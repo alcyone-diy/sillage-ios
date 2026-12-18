@@ -11,6 +11,7 @@
 import CoreLocation
 import Foundation
 import MapLibre
+import UIKit
 
 /// Constant-time O(1) boundary fingerprint of the live recorded track buffer.
 /// Intentionally stores ONLY scalar metadata (`count`, `firstTimestamp`, `lastTimestamp`) and NEVER retains
@@ -59,6 +60,10 @@ struct MapStyleSnapshot: Equatable, Sendable {
   var aimingCoordinate: CLLocationCoordinate2D?
   /// Visible saved routes plus the in-progress draft; defaulted so call sites predating routes stay valid.
   var routes: [RouteVisualState] = []
+  /// Resolved interface style and display scale from SwiftUI's environment so dynamic colors
+  /// and GPU sprites re-render immediately on Light/Dark or screen-scale transitions.
+  var userInterfaceStyle: UIUserInterfaceStyle = .light
+  var displayScale: CGFloat = 0
 }
 
 /// Bitmask of independent MapLibre style domains requiring synchronization.
@@ -156,8 +161,10 @@ final class MapStyleStateSynchronizer {
       dirty.insert(.openSeaMapOverlay)
     }
     // Persistent layers use data-driven expressions and in-place sprite replacement,
-    // so theme switches (Glove Mode / Night palette) execute in O(1) without rebuilding GeoJSON shapes.
-    if newSnapshot.marineTheme != previous.marineTheme {
+    // so theme, appearance (Light/Dark), and display scale switches execute in O(1) without rebuilding GeoJSON shapes.
+    if newSnapshot.marineTheme != previous.marineTheme ||
+       newSnapshot.userInterfaceStyle != previous.userInterfaceStyle ||
+       newSnapshot.displayScale != previous.displayScale {
       dirty.insert(.theme)
     }
     if newSnapshot.offlineMask != previous.offlineMask {

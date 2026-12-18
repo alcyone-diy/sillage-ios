@@ -18,6 +18,52 @@ import UIKit
 @MainActor
 enum ChartToolsStyleRenderer {
 
+  static let crosshairCacheCountLimit = 16
+
+  private static let crosshairCache: NSCache<NSString, UIImage> = {
+    let cache = NSCache<NSString, UIImage>()
+    cache.countLimit = crosshairCacheCountLimit
+    return cache
+  }()
+
+  static func targetAimingCrosshairCacheKey(
+    for theme: MarineTheme,
+    traitCollection: UITraitCollection = .current
+  ) -> String {
+    let paletteKey = SpriteCacheKey.paletteToken(for: theme.palette)
+    let interfaceStyleKey = SpriteCacheKey.interfaceStyleToken(for: traitCollection.userInterfaceStyle)
+    let displayScale = SpriteCacheKey.resolvedDisplayScale(for: traitCollection)
+    let gloveKey = SpriteCacheKey.gloveToken(isGloveMode: theme.isGloveMode)
+    return "target-aiming-crosshair-\(paletteKey)-\(interfaceStyleKey)-\(displayScale)-\(gloveKey)"
+  }
+
+  static func targetAimingCrosshairImage(
+    for theme: MarineTheme,
+    traitCollection: UITraitCollection = .current
+  ) -> UIImage? {
+    let key = targetAimingCrosshairCacheKey(for: theme, traitCollection: traitCollection) as NSString
+    if let cached = crosshairCache.object(forKey: key) {
+      return cached
+    }
+
+    let colorScheme: ColorScheme = traitCollection.userInterfaceStyle == .dark ? .dark : .light
+    let crosshairView = MarineCrosshairView.targetAiming(theme: theme)
+      .padding(8)
+      .environment(\.marineTheme, theme)
+      .environment(\.colorScheme, colorScheme)
+    let renderer = ImageRenderer(content: crosshairView)
+    renderer.scale = SpriteCacheKey.resolvedDisplayScale(for: traitCollection)
+
+    var renderedImage: UIImage?
+    traitCollection.performAsCurrent {
+      renderedImage = renderer.uiImage
+    }
+
+    guard let image = renderedImage else { return nil }
+    crosshairCache.setObject(image, forKey: key)
+    return image
+  }
+
   static func ensureLayers(in style: MLNStyle) {
     // 1. Measure Line
     let measureLineSource = MapStyleStack.ensureShapeSource(.measureLine, in: style)
@@ -75,13 +121,8 @@ enum ChartToolsStyleRenderer {
       }
     }
 
-    // Regenerate target aiming crosshair sprite from SwiftUI view
-    let crosshairView = MarineCrosshairView.targetAiming(theme: theme)
-      .padding(8)
-      .environment(\.marineTheme, theme)
-    let renderer = ImageRenderer(content: crosshairView)
-    renderer.scale = UIScreen.main.scale
-    if let image = renderer.uiImage {
+    // Upload cached target aiming crosshair sprite (rendered once per palette/interface-style/scale/glove key)
+    if let image = targetAimingCrosshairImage(for: theme) {
       style.setImage(image, forName: MapSpriteIdentifier.targetAimingCrosshair)
       Logger.mapStyle.debug("Updated target aiming crosshair sprite image for theme")
     }
