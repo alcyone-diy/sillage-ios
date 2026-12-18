@@ -929,6 +929,38 @@ extension DatabaseManager {
   }
   
   func sanitizeUnfinishedSessions(excluding activeSessionID: String?) async throws {
+    // Pre-check on the concurrent reader pool so clean boots skip acquiring SQLite's exclusive writer lock.
+    let needsSanitization = try await self.reader.read { db in
+      if let activeID = activeSessionID {
+        return try Bool.fetchOne(
+          db,
+          sql: """
+          SELECT EXISTS(
+            SELECT 1 FROM track_session
+            WHERE id != ?
+              AND (
+                endTimestamp_unix IS NULL
+                OR NOT EXISTS(SELECT 1 FROM track_point WHERE sessionID = track_session.id)
+              )
+          )
+          """,
+          arguments: [activeID]
+        ) ?? false
+      } else {
+        return try Bool.fetchOne(
+          db,
+          sql: """
+          SELECT EXISTS(
+            SELECT 1 FROM track_session
+            WHERE endTimestamp_unix IS NULL
+              OR NOT EXISTS(SELECT 1 FROM track_point WHERE sessionID = track_session.id)
+          )
+          """
+        ) ?? false
+      }
+    }
+    guard needsSanitization else { return }
+
     try await self.writer.write { db in
       // 1. Update unfinished sessions with the true last point timestamp.
       var updateQuery = TrackSessionRecord.filter(TrackSessionRecord.Columns.endTimestamp_unix == nil)

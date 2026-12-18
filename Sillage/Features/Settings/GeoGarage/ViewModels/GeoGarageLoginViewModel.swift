@@ -149,40 +149,34 @@ final class GeoGarageLoginViewModel {
 
     // Delete downloaded CAAS MBTiles files and corresponding database records
     if let downloadRepository {
-      var targets: [(id: UUID, url: URL)] = []
-      var unresolvableIDs: [UUID] = []
+      let downloadsSnapshot = downloadRepository.downloads
 
-      for download in downloadRepository.downloads {
-        if let url = download.resolvedFileURL() {
-          targets.append((id: download.id, url: url))
-        } else {
-          unresolvableIDs.append(download.id)
-        }
-      }
-
-      let (successfulIDs, deletionErrors) = await Task.detached(priority: .utility) { () -> ([UUID], [String]) in
+      // Resolve file URLs and remove files off `@MainActor` because `resolvedFileURL()` checks disk existence.
+      let (idsToDeleteFromDB, deletionErrors) = await Task.detached(priority: .utility) { () -> ([UUID], [String]) in
         let fileManager = FileManager.default
-        var successful: [UUID] = []
+        var idsToDelete: [UUID] = []
         var errors: [String] = []
 
-        for target in targets {
+        for download in downloadsSnapshot {
+          guard let url = download.resolvedFileURL() else {
+            idsToDelete.append(download.id)
+            continue
+          }
+
           do {
-            try fileManager.removeItem(at: target.url)
-            successful.append(target.id)
+            try fileManager.removeItem(at: url)
+            idsToDelete.append(download.id)
           } catch let error as CocoaError where error.code == .fileNoSuchFile {
-            successful.append(target.id)
+            idsToDelete.append(download.id)
           } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileNoSuchFileError {
-            successful.append(target.id)
+            idsToDelete.append(download.id)
           } catch {
-            errors.append("\(target.url.lastPathComponent): \(error.localizedDescription)")
+            errors.append("\(url.lastPathComponent): \(error.localizedDescription)")
           }
         }
 
-        return (successful, errors)
+        return (idsToDelete, errors)
       }.value
-
-      var idsToDeleteFromDB = successfulIDs
-      idsToDeleteFromDB.append(contentsOf: unresolvableIDs)
 
       if !idsToDeleteFromDB.isEmpty {
         do {

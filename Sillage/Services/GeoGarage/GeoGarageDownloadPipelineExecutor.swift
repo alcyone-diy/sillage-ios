@@ -58,6 +58,9 @@ nonisolated struct GeoGarageDownloadPipelineExecutor: Sendable {
   ///     that must be persisted before advancing to the next network step.
   ///   - onProgress: Synchronous byte-progress callback forwarded directly from the archive downloader.
   /// - Returns: The finalized `OfflineChartDownload` record stored locally.
+  // Why `@concurrent`: keeps disk-space checks, WKT size estimation, and polling off `@MainActor`
+  // under `SWIFT_APPROACHABLE_CONCURRENCY = YES`.
+  @concurrent
   func execute(
     item: PendingCAASDownload,
     accessToken: String,

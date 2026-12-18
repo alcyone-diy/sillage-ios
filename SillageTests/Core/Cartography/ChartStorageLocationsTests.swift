@@ -187,4 +187,43 @@ struct ChartStorageLocationsTests {
     )
     #expect(resolved == appSupportDir.appendingPathComponent("GeoGarage/shom_abs.mbtiles"))
   }
+
+  @Test("migrateLegacyRootMBTilesIfNeeded moves root mbtiles into Charts, avoids collisions, and ignores other files")
+  func migrateLegacyRootMBTilesMovesAndDeduplicates() throws {
+    let fm = FileManager.default
+    let docsDir = try makeIsolatedDirectory()
+    defer { try? fm.removeItem(at: docsDir) }
+
+    let chartsDir = try ChartStorageLocations.prepareChartsDirectory(in: docsDir, fileManager: fm)
+    try Data("existing".utf8).write(to: chartsDir.appendingPathComponent("harbor.mbtiles"))
+    try Data("legacy-collision".utf8).write(to: docsDir.appendingPathComponent("harbor.mbtiles"))
+    try Data("legacy-unique".utf8).write(to: docsDir.appendingPathComponent("coastal.mbtiles"))
+    try Data("keep-me".utf8).write(to: docsDir.appendingPathComponent("readme.txt"))
+
+    ChartStorageLocations.migrateLegacyRootMBTilesIfNeeded(
+      fromDocuments: docsDir,
+      toCharts: chartsDir,
+      fileManager: fm
+    )
+
+    #expect(!fm.fileExists(atPath: docsDir.appendingPathComponent("harbor.mbtiles").path))
+    #expect(!fm.fileExists(atPath: docsDir.appendingPathComponent("coastal.mbtiles").path))
+    #expect(fm.fileExists(atPath: docsDir.appendingPathComponent("readme.txt").path))
+    #expect(try Data(contentsOf: chartsDir.appendingPathComponent("harbor.mbtiles")) == Data("existing".utf8))
+    #expect(try Data(contentsOf: chartsDir.appendingPathComponent("harbor_1.mbtiles")) == Data("legacy-collision".utf8))
+    #expect(try Data(contentsOf: chartsDir.appendingPathComponent("coastal.mbtiles")) == Data("legacy-unique".utf8))
+  }
+
+  @Test("uniqueDestinationURL omits trailing dot for files without an extension")
+  func uniqueDestinationURLHandlesExtensionlessFiles() throws {
+    let fm = FileManager.default
+    let dir = try makeIsolatedDirectory()
+    defer { try? fm.removeItem(at: dir) }
+
+    let existing = dir.appendingPathComponent("chart")
+    try Data("a".utf8).write(to: existing)
+
+    let resolved = ChartStorageLocations.uniqueDestinationURL(for: existing, in: dir, fileManager: fm)
+    #expect(resolved.lastPathComponent == "chart_1")
+  }
 }

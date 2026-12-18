@@ -115,6 +115,8 @@ struct AppBootstrapInfrastructureTests {
     let legacyGeoGarageDir = docsDir.appendingPathComponent("GeoGarage", isDirectory: true)
     try fm.createDirectory(at: legacyGeoGarageDir, withIntermediateDirectories: true)
     try Data("chart".utf8).write(to: legacyGeoGarageDir.appendingPathComponent("shom_legacy.mbtiles"))
+    let legacyRootChart = docsDir.appendingPathComponent("root_legacy.mbtiles")
+    try Data("root-chart".utf8).write(to: legacyRootChart)
 
     try AppBootstrapInfrastructure.setupFileSystem(
       documentsDirectory: docsDir,
@@ -129,5 +131,7 @@ struct AppBootstrapInfrastructureTests {
     #expect(try geoGarageURL.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
     #expect(fm.fileExists(atPath: geoGarageURL.appendingPathComponent("shom_legacy.mbtiles").path) == true)
     #expect(fm.fileExists(atPath: legacyGeoGarageDir.path) == false)
+    #expect(fm.fileExists(atPath: chartsURL.appendingPathComponent("root_legacy.mbtiles").path) == true)
+    #expect(fm.fileExists(atPath: legacyRootChart.path) == false)
   }
 }

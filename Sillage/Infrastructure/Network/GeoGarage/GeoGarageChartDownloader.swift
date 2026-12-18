@@ -31,6 +31,7 @@ final class GeoGarageChartDownloader: NSObject, GeoGarageChartDownloaderProtocol
   private let session: URLSession
 
   private let tasksLock = OSAllocatedUnfairLock<[Int: ActiveTaskContext]>(initialState: [:])
+  private let activePackageIDsLock = OSAllocatedUnfairLock<[String: Int]>(initialState: [:])
   private let backgroundCompletionHandlerLock = OSAllocatedUnfairLock<(@MainActor () -> Void)?>(initialState: nil)
 
   private var stagingDirectoryURL: URL {
@@ -99,15 +100,22 @@ final class GeoGarageChartDownloader: NSObject, GeoGarageChartDownloaderProtocol
 
   // MARK: - Orphan Cleanup
 
+  // Why `@concurrent`: `SWIFT_APPROACHABLE_CONCURRENCY = YES` would otherwise run staging
+  // directory scans and file deletions on the caller's `@MainActor`.
+  @concurrent
   func cleanupOrphanedDownloads(retainingPackageIDs: Set<UUID>) async {
     let retainedLowercased = Set(retainingPackageIDs.map { $0.uuidString.lowercased() })
+    let isProtectedPackage: (String) -> Bool = { [activePackageIDsLock] normalizedID in
+      if retainedLowercased.contains(normalizedID) { return true }
+      return activePackageIDsLock.withLock { $0[normalizedID] != nil }
+    }
 
     let existingTasks = await session.allTasks
     for task in existingTasks {
       let hasActiveContinuation = tasksLock.withLock { $0[task.taskIdentifier] != nil }
       guard !hasActiveContinuation else { continue }
 
-      if let desc = task.taskDescription?.lowercased(), retainedLowercased.contains(desc) {
+      if let desc = task.taskDescription?.lowercased(), isProtectedPackage(desc) {
         continue
       }
       Logger.caas.info("Cancelling orphaned background download task \(task.taskIdentifier, privacy: .public)")
@@ -122,7 +130,7 @@ final class GeoGarageChartDownloader: NSObject, GeoGarageChartDownloaderProtocol
 
     for fileURL in contents {
       let stem = fileURL.deletingPathExtension().lastPathComponent.lowercased()
-      if !retainedLowercased.contains(stem) {
+      if !isProtectedPackage(stem) {
         try? FileManager.default.removeItem(at: fileURL)
         Logger.caas.info("Removed orphaned staged file at \(fileURL.path, privacy: .public)")
       }
@@ -131,6 +139,7 @@ final class GeoGarageChartDownloader: NSObject, GeoGarageChartDownloaderProtocol
 
   // MARK: - Download Pipeline
 
+  @concurrent
   func download(
     packageID: UUID,
     downloadURL: URL,
@@ -145,6 +154,17 @@ final class GeoGarageChartDownloader: NSObject, GeoGarageChartDownloaderProtocol
   ) async throws(CaasError) -> OfflineChartDownload {
     let appliedZoomMax = zoomMax ?? AppConstants.Cartography.Zoom.defaultOfflineZoomMax
     let expectedStagingURL = stagingFileURL(for: packageID)
+    let normalizedPackageID = packageID.uuidString.lowercased()
+    activePackageIDsLock.withLock { $0[normalizedPackageID, default: 0] += 1 }
+    defer {
+      activePackageIDsLock.withLock { counts in
+        if let current = counts[normalizedPackageID], current > 1 {
+          counts[normalizedPackageID] = current - 1
+        } else {
+          counts.removeValue(forKey: normalizedPackageID)
+        }
+      }
+    }
 
     let stagedTempLocation: URL
     if FileManager.default.fileExists(atPath: expectedStagingURL.path) {
@@ -313,6 +333,7 @@ final class GeoGarageChartDownloader: NSObject, GeoGarageChartDownloaderProtocol
 
   // MARK: - Delete Local Chart
 
+  @concurrent
   func deleteLocalChart(id: UUID) async throws(CaasError) {
     let targetRecord = await MainActor.run {
       downloadRepository.downloads.first(where: { $0.id == id })

@@ -60,6 +60,8 @@ final class AppEnvironment {
   private var readyWaiters: [UUID: CheckedContinuation<AppContainer?, Never>] = [:]
   @ObservationIgnored
   private var hasPendingAnchorSilenceCommand: Bool = false
+  @ObservationIgnored
+  private(set) var deferredDownloadCleanupTask: Task<Void, Never>?
 
   // MARK: - Private Bootstrap Assembly Types
 
@@ -94,8 +96,6 @@ final class AppEnvironment {
     let chartDownloader: GeoGarageChartDownloader
     let networkMonitorService: NetworkMonitorService
     let downloadService: GeoGarageDownloadService
-    let customerIDStatus: KeychainHydrationStatus
-    let requiresProtectedDataHydration: Bool
   }
 
   // MARK: - Initialization
@@ -356,19 +356,64 @@ final class AppEnvironment {
     )
 
     let migrationStatus = await migrateKeychainIfProtectedDataAvailable()
-    let geoGarage = await assembleGeoGarageServices(
+    // Assemble independent subsystems synchronously before parallel hydration so `activeChartDownloader`
+    // is registered ahead of any suspension point (preserving background URLSession completion delivery).
+    let geoGarage = assembleGeoGarageServices(
       overrides: overrides,
       databaseManager: databaseManager,
       preferencesService: preferencesService,
-      messageService: messageService
+      messageService: messageService,
+      userDefaults: effectiveUserDefaults
     )
-    self.needsProtectedDataHydration = migrationStatus == .deferredForProtectedData
-      || geoGarage.requiresProtectedDataHydration
+    let chartStorageService = ChartStorageService()
+    let chartCatalogService = ChartCatalogService(
+      preferencesService: preferencesService,
+      chartStorageService: chartStorageService,
+      configuration: configuration
+    )
 
-    let anchorBundle = await makeAnchorService(
+    // Extract Sendable / `@MainActor` references into local bindings before spawning `async let`
+    // children so Swift 6 region isolation never attempts to send the enclosing assembly structs.
+    let routeService = navServices.routeService
+    let downloadRepository = geoGarage.downloadRepository
+    let authService = geoGarage.authService
+    let anchorStateStoreLoader = overrides.anchorStateStoreLoader
+    #if DEBUG
+    let screenshotScenario = debugContext.scenario
+    #else
+    let screenshotScenario: Never? = nil
+    #endif
+
+    // Parallelize strictly independent disk, Keychain, and SQLite loads to minimize cold-launch latency.
+    async let anchorStateStore = loadAnchorStateStore(
+      loaderOverride: anchorStateStoreLoader,
+      screenshotScenario: screenshotScenario
+    )
+    async let routesStarted: Void = routeService.start()
+    async let catalogStarted: Void = chartCatalogService.start()
+    async let downloadsLoaded: Void = downloadRepository.load()
+    async let authBootstrapped: Void = authService.bootstrap()
+    async let customerIDStatus = preferencesService.loadGeoGarageCustomerID()
+
+    let (resolvedAnchorStateStore, _, _, _, _, resolvedCustomerIDStatus) = await (
+      anchorStateStore,
+      routesStarted,
+      catalogStarted,
+      downloadsLoaded,
+      authBootstrapped,
+      customerIDStatus
+    )
+
+    self.needsProtectedDataHydration = migrationStatus == .deferredForProtectedData
+      || geoGarage.authService.isDeferredForProtectedData
+      || resolvedCustomerIDStatus == .deferredForProtectedData
+    geoGarage.coordinator.start()
+
+    let anchorBundle = makeAnchorService(
       overrides: overrides,
       navServices: navServices,
       preferencesService: preferencesService,
+      stateStore: resolvedAnchorStateStore,
       debugContext: debugContext
     )
     let anchorService = anchorBundle.anchorService
@@ -377,14 +422,6 @@ final class AppEnvironment {
       anchorService: anchorService,
       overrides: overrides,
       debugContext: debugContext
-    )
-
-    // Cartography & GeoGarage Session Orchestration
-    let chartStorageService = ChartStorageService()
-    let chartCatalogService = ChartCatalogService(
-      preferencesService: preferencesService,
-      chartStorageService: chartStorageService,
-      configuration: configuration
     )
 
     // ViewModels & post-assembly startup
@@ -397,12 +434,10 @@ final class AppEnvironment {
     )
 
     navServices.instrumentDampingService.start()
-    await navServices.routeService.start()
     // Subscribed before the service starts so no passage or arrival can be missed, and owned by the app (not a view).
     activeRouteAlertViewModel.start(events: navServices.activeNavigationService.routeEvents)
     // After the routes are loaded: any persisted active route progress is validated against them.
     await navServices.activeNavigationService.start(legacyDefaults: effectiveUserDefaults)
-    await chartCatalogService.start()
 
     let geoGarageSessionService = GeoGarageSessionService(
       authService: geoGarage.authService,
@@ -478,7 +513,10 @@ final class AppEnvironment {
     let secondaryTelemetryViewModel = SecondaryTelemetryViewModel(batteryService: batteryService)
 
     await navServices.trackRecordingService.attemptRecoveryIfNeeded()
-    await geoGarage.downloadService.resumePendingDownloadIfNeeded()
+    let hasPendingCAASDownloads = !preferencesService.pendingCAASDownloads.isEmpty
+    if hasPendingCAASDownloads {
+      await geoGarage.downloadService.resumePendingDownloadIfNeeded()
+    }
 
     if let displayedTrackID = preferencesService.displayedTrackSessionID {
       Task { @MainActor [weak savedTrackDisplayViewModel] in
@@ -584,14 +622,24 @@ final class AppEnvironment {
     container.anchorLiveActivityController.start()
     resumeReadyWaiters(with: container)
 
-    geoGarage.coordinator.scheduleInitialSync(customerIDStatus: geoGarage.customerIDStatus)
+    geoGarage.coordinator.scheduleInitialSync(customerIDStatus: resolvedCustomerIDStatus)
     if !self.needsProtectedDataHydration {
       geoGarage.coordinator.schedulePackageSecretRestore()
     }
 
+    var didResumeViaProtectedDataUnlock = false
     if self.didBecomeProtectedDataAvailableDuringBootstrap {
       self.didBecomeProtectedDataAvailableDuringBootstrap = false
-      await self.handleProtectedDataDidBecomeAvailable()
+      didResumeViaProtectedDataUnlock = await self.performProtectedDataHydrationIfNeeded()
+    }
+
+    if !hasPendingCAASDownloads && !didResumeViaProtectedDataUnlock {
+      // Defer orphan background URLSession / staging cleanup past `.ready` so cold launch
+      // does not block on `nsurlsessiond` XPC when no CAAS downloads are pending.
+      let downloadService = container.geoGarageDownloadService
+      deferredDownloadCleanupTask = Task { @MainActor [weak downloadService] in
+        await downloadService?.cleanupOrphanedDownloadsIfIdle()
+      }
     }
   }
 
@@ -709,15 +757,19 @@ final class AppEnvironment {
     overrides: Overrides,
     databaseManager: DatabaseManager,
     preferencesService: PreferencesService,
-    messageService: MessageService
-  ) async -> GeoGarageServices {
+    messageService: MessageService,
+    userDefaults: UserDefaults
+  ) -> GeoGarageServices {
     let authSession = overrides.authSession ?? .shared
     let tileProxyManager: any TileProxyManagerProtocol = overrides.tileProxyManager ?? TileProxyManager(
       keychainManager: self.keychainManager,
       configuration: self.configuration
     )
 
-    let layerRepository = GeoGarageLayerRepository(databaseManager: databaseManager)
+    let layerRepository = GeoGarageLayerRepository(
+      databaseManager: databaseManager,
+      userDefaults: userDefaults
+    )
     let authService = GeoGarageAuthService(
       preferencesService: preferencesService,
       layerRepository: layerRepository,
@@ -725,10 +777,8 @@ final class AppEnvironment {
       session: authSession,
       configuration: configuration
     )
-    await authService.bootstrap()
 
     let downloadRepository = GeoGarageDownloadRepository(databaseManager: databaseManager)
-    await downloadRepository.load()
 
     let offlineTileProvider = GeoGarageOfflineCoordinator.makeOfflineTileProvider(
       downloadRepository: downloadRepository
@@ -755,14 +805,6 @@ final class AppEnvironment {
     )
     self.geoGarageOfflineCoordinator = coordinator
     coordinator.configureTileProxy(tileProxyManager: tileProxyManager)
-
-    // Hydrate GeoGarage customer ID asynchronously from Keychain; actual offline tile provider
-    // synchronization is scheduled right after `.ready` so SplashView never blocks on it.
-    let customerIDStatus = await preferencesService.loadGeoGarageCustomerID()
-    let requiresProtectedDataHydration = authService.isDeferredForProtectedData
-      || customerIDStatus == .deferredForProtectedData
-
-    coordinator.start()
 
     let packageService = GeoGaragePackageService(session: authSession)
     let initialBackgroundCompletion = self.pendingBackgroundSessionCompletion
@@ -797,18 +839,42 @@ final class AppEnvironment {
       packageService: packageService,
       chartDownloader: chartDownloader,
       networkMonitorService: networkMonitorService,
-      downloadService: downloadService,
-      customerIDStatus: customerIDStatus,
-      requiresProtectedDataHydration: requiresProtectedDataHydration
+      downloadService: downloadService
     )
   }
+
+  #if DEBUG
+  private func loadAnchorStateStore(
+    loaderOverride: (@MainActor () async -> any AnchorStateStoreProtocol)?,
+    screenshotScenario: ScreenshotScenario?
+  ) async -> any AnchorStateStoreProtocol {
+    if let loaderOverride {
+      return await loaderOverride()
+    }
+    if let scenario = screenshotScenario, scenario.shotRequest != nil {
+      return ScreenshotBootstrapper.makeIsolatedAnchorStateStore(for: scenario)
+    }
+    return await AnchorStateStore.load()
+  }
+  #else
+  private func loadAnchorStateStore(
+    loaderOverride: (@MainActor () async -> any AnchorStateStoreProtocol)?,
+    screenshotScenario _: Never?
+  ) async -> any AnchorStateStoreProtocol {
+    if let loaderOverride {
+      return await loaderOverride()
+    }
+    return await AnchorStateStore.load()
+  }
+  #endif
 
   private func makeAnchorService(
     overrides: Overrides,
     navServices: NavigationAndSensorServices,
     preferencesService: PreferencesService,
+    stateStore: any AnchorStateStoreProtocol,
     debugContext: DebugBootstrapContext
-  ) async -> (anchorService: AnchorService, anchorAlertOrchestrator: any AnchorAlertOrchestrating) {
+  ) -> (anchorService: AnchorService, anchorAlertOrchestrator: any AnchorAlertOrchestrating) {
     let backgroundMonitoringService = DefaultBackgroundMonitoringService(
       positioningService: navServices.positioningService
     )
@@ -838,21 +904,6 @@ final class AppEnvironment {
       )
     }
 
-    let anchorStateStore: any AnchorStateStoreProtocol
-    if let loaderOverride = overrides.anchorStateStoreLoader {
-      anchorStateStore = await loaderOverride()
-    } else {
-      #if DEBUG
-      if let scenario = debugContext.scenario, scenario.shotRequest != nil {
-        anchorStateStore = ScreenshotBootstrapper.makeIsolatedAnchorStateStore(for: scenario)
-      } else {
-        anchorStateStore = await AnchorStateStore.load()
-      }
-      #else
-      anchorStateStore = await AnchorStateStore.load()
-      #endif
-    }
-
     let anchorService = AnchorService(
       positioningService: navServices.positioningService,
       preferencesService: preferencesService,
@@ -860,7 +911,7 @@ final class AppEnvironment {
       permissionService: navServices.permissionService,
       backgroundMonitoringService: backgroundMonitoringService,
       alarmAudioService: alarmAudioService,
-      stateStore: anchorStateStore,
+      stateStore: stateStore,
       alertOrchestrator: anchorAlertOrchestrator,
       deferDraggingAlertResume: true
     )
@@ -923,15 +974,21 @@ final class AppEnvironment {
   /// Re-hydrates Keychain-backed GeoGarage credentials after a Before-First-Unlock (BFU) or locked boot.
   /// Triggered both from `AppDelegate.applicationProtectedDataDidBecomeAvailable(_:)` and foreground `scenePhase == .active`.
   func handleProtectedDataDidBecomeAvailable() async {
-    guard isProtectedDataAvailable() else { return }
+    _ = await performProtectedDataHydrationIfNeeded()
+  }
+
+  /// Internal implementation returning `true` when protected-data re-hydration completed and
+  /// invoked `resumePendingDownloadIfNeeded()`, allowing `bootstrap()` to skip duplicate idle cleanup.
+  private func performProtectedDataHydrationIfNeeded() async -> Bool {
+    guard isProtectedDataAvailable() else { return false }
 
     if case .bootstrapping = state {
       didBecomeProtectedDataAvailableDuringBootstrap = true
-      return
+      return false
     }
 
-    guard case .ready(let container) = state else { return }
-    guard !isHydratingProtectedData else { return }
+    guard case .ready(let container) = state else { return false }
+    guard !isHydratingProtectedData else { return false }
 
     isHydratingProtectedData = true
     defer { isHydratingProtectedData = false }
@@ -948,7 +1005,7 @@ final class AppEnvironment {
     guard migrationStatus == .deferredForProtectedData
       || needsProtectedDataHydration
       || container.geoGarageAuthService.isDeferredForProtectedData else {
-      return
+      return false
     }
 
     Logger.system.info("Protected data available; re-hydrating deferred GeoGarage Keychain credentials.")
@@ -961,12 +1018,13 @@ final class AppEnvironment {
 
     guard !stillDeferred else {
       Logger.system.warning("Protected data re-hydration still blocked by Keychain; keeping needsProtectedDataHydration = true.")
-      return
+      return false
     }
 
     container.geoGarageSessionService.refreshLayersIfAuthenticated()
     geoGarageOfflineCoordinator?.schedulePackageSecretRestore()
     await container.geoGarageDownloadService.resumePendingDownloadIfNeeded()
+    return true
   }
 
   // MARK: - Runtime Coordination Helpers

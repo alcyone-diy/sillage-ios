@@ -11,13 +11,16 @@
 import Foundation
 import OSLog
 
-final class ChartImportService {
+nonisolated final class ChartImportService: Sendable {
   private let chartStorageService: any ChartStorageServiceProtocol
 
   init(chartStorageService: any ChartStorageServiceProtocol = ChartStorageService()) {
     self.chartStorageService = chartStorageService
   }
 
+  // Why `@concurrent`: keeps security-scoped URL access and Inbox file cleanup off `@MainActor`
+  // under `SWIFT_APPROACHABLE_CONCURRENCY = YES`.
+  @concurrent
   func handleIncomingURL(_ url: URL) async throws {
     guard url.isFileURL else {
       throw ChartImportError.notAFile

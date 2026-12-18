@@ -16,18 +16,30 @@ import GRDB
 @Observable
 @MainActor
 final class GeoGarageLayerRepository: GeoGarageLayerRepositoryProtocol {
+  static let legacyCacheMigrationCompletedDefaultsKey = "geogarage_layer_legacy_cache_migrated_v1"
+
   private(set) var layers: [GeoGarageLayer] = []
   private let databaseManager: DatabaseManager
   private let legacyCacheFileURL: URL?
+  private let userDefaults: UserDefaults?
+  @ObservationIgnored private var hasVerifiedLegacyCacheAbsent: Bool
 
-  init(databaseManager: DatabaseManager, legacyCacheFileURL: URL? = nil) {
+  init(
+    databaseManager: DatabaseManager,
+    legacyCacheFileURL: URL? = nil,
+    userDefaults: UserDefaults? = nil
+  ) {
     self.databaseManager = databaseManager
+    self.userDefaults = userDefaults
     if let legacyCacheFileURL {
       self.legacyCacheFileURL = legacyCacheFileURL
+      self.hasVerifiedLegacyCacheAbsent = userDefaults?.bool(forKey: Self.legacyCacheMigrationCompletedDefaultsKey) ?? false
     } else if let cachesDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
       self.legacyCacheFileURL = cachesDir.appendingPathComponent("geogarage_layers.json")
+      self.hasVerifiedLegacyCacheAbsent = userDefaults?.bool(forKey: Self.legacyCacheMigrationCompletedDefaultsKey) ?? false
     } else {
       self.legacyCacheFileURL = nil
+      self.hasVerifiedLegacyCacheAbsent = true
     }
   }
 
@@ -97,30 +109,20 @@ final class GeoGarageLayerRepository: GeoGarageLayerRepositoryProtocol {
     case readFailed
   }
 
-  private func migrateAndRemoveLegacyCacheFileIfNeeded() async {
-    guard let legacyURL = legacyCacheFileURL else { return }
+  private func markLegacyCacheAbsent() {
+    hasVerifiedLegacyCacheAbsent = true
+    userDefaults?.set(true, forKey: Self.legacyCacheMigrationCompletedDefaultsKey)
+  }
 
-    // Déporte toute lecture synchrone disque hors du MainActor
-    let loadResult: LegacyCacheLoadResult = await Task.detached(priority: .background) {
-      guard FileManager.default.fileExists(atPath: legacyURL.path) else { return .notFound }
-      let data: Data
-      do {
-        data = try Data(contentsOf: legacyURL)
-      } catch {
-        Logger.storage.error("Failed to read legacy GeoGarage layer cache file: \(error, privacy: .public)")
-        return .readFailed
-      }
-      do {
-        let layers = try JSONDecoder().decode([GeoGarageLayer].self, from: data)
-        return .loaded(layers)
-      } catch {
-        Logger.storage.error("Failed to decode corrupted legacy GeoGarage layer cache file: \(error, privacy: .public)")
-        return .corrupted
-      }
-    }.value
+  private func migrateAndRemoveLegacyCacheFileIfNeeded() async {
+    guard !hasVerifiedLegacyCacheAbsent, let legacyURL = legacyCacheFileURL else { return }
+
+    let loadResult = await Self.readLegacyCacheFile(at: legacyURL)
 
     switch loadResult {
-    case .notFound, .readFailed:
+    case .notFound:
+      markLegacyCacheAbsent()
+    case .readFailed:
       return
     case .corrupted:
       await removeLegacyCacheFile()
@@ -147,17 +149,45 @@ final class GeoGarageLayerRepository: GeoGarageLayerRepositoryProtocol {
   }
 
   private func removeLegacyCacheFile() async {
-    guard let legacyURL = legacyCacheFileURL else { return }
+    guard !hasVerifiedLegacyCacheAbsent, let legacyURL = legacyCacheFileURL else { return }
 
-    // Déporte toute suppression synchrone disque hors du MainActor
-    await Task.detached(priority: .background) {
-      guard FileManager.default.fileExists(atPath: legacyURL.path) else { return }
-      do {
-        try FileManager.default.removeItem(at: legacyURL)
-        Logger.storage.debug("Removed legacy GeoGarage layer cache file: \(legacyURL.path, privacy: .public)")
-      } catch {
-        Logger.storage.error("Failed to remove legacy GeoGarage layer cache file: \(error, privacy: .public)")
-      }
-    }.value
+    let removedOrMissing = await Self.deleteLegacyCacheFile(at: legacyURL)
+    if removedOrMissing {
+      markLegacyCacheAbsent()
+    }
+  }
+
+  // Why `@concurrent`: keeps legacy file I/O off `@MainActor` under `SWIFT_APPROACHABLE_CONCURRENCY`
+  // while inheriting the caller's priority instead of causing priority inversion via `.background` detached tasks.
+  @concurrent
+  private static func readLegacyCacheFile(at legacyURL: URL) async -> LegacyCacheLoadResult {
+    guard FileManager.default.fileExists(atPath: legacyURL.path) else { return .notFound }
+    let data: Data
+    do {
+      data = try Data(contentsOf: legacyURL)
+    } catch {
+      Logger.storage.error("Failed to read legacy GeoGarage layer cache file: \(error, privacy: .public)")
+      return .readFailed
+    }
+    do {
+      let layers = try JSONDecoder().decode([GeoGarageLayer].self, from: data)
+      return .loaded(layers)
+    } catch {
+      Logger.storage.error("Failed to decode corrupted legacy GeoGarage layer cache file: \(error, privacy: .public)")
+      return .corrupted
+    }
+  }
+
+  @concurrent
+  private static func deleteLegacyCacheFile(at legacyURL: URL) async -> Bool {
+    guard FileManager.default.fileExists(atPath: legacyURL.path) else { return true }
+    do {
+      try FileManager.default.removeItem(at: legacyURL)
+      Logger.storage.debug("Removed legacy GeoGarage layer cache file: \(legacyURL.path, privacy: .public)")
+      return true
+    } catch {
+      Logger.storage.error("Failed to remove legacy GeoGarage layer cache file: \(error, privacy: .public)")
+      return false
+    }
   }
 }

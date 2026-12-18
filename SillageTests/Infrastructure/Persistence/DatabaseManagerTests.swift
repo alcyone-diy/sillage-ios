@@ -12,6 +12,7 @@ import Testing
 import Foundation
 import GRDB
 import CoreLocation
+import os
 @testable import Sillage
 
 @Suite("Database Manager Tests")
@@ -73,6 +74,81 @@ final class DatabaseManagerTests: Sendable {
       try TrackSessionRecord.exists(db, key: session3Id)
     }
     #expect(session3Exists)
+  }
+
+  @Test("sanitizeUnfinishedSessions skips writer transaction when no unfinished or ghost sessions exist")
+  func testSanitizeUnfinishedSessions_cleanDatabaseSkipsWrite() async throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("DatabaseManagerTests-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    // Use a WAL-backed file database (`DatabasePool`) so `reader` and `writer` are distinct connections.
+    let poolDB = try DatabaseManager(url: tempDir.appendingPathComponent("clean_sanitize.sqlite"))
+
+    let now = Date(timeIntervalSince1970: 1000)
+    var mutableFinishedSession = TrackSessionRecord(
+      id: "finished-session",
+      startTime: now.addingTimeInterval(-600)
+    )
+    mutableFinishedSession.endTimestamp_unix = now.timeIntervalSince1970
+    let finishedSession = mutableFinishedSession
+    let activeSession = TrackSessionRecord(
+      id: "active-session",
+      startTime: now
+    )
+    let point = makeTrackPoint(sessionID: finishedSession.id, timestamp: now.addingTimeInterval(-100))
+
+    try await poolDB.write { db in
+      try finishedSession.insert(db)
+      try point.insert(db)
+      try activeSession.insert(db)
+    }
+
+    // Attach a SQL trace directly to the writer connection: any `writer.write` transaction
+    // (`BEGIN IMMEDIATE`, `UPDATE`, `DELETE`) is captured, whereas `reader.read` runs on a reader connection.
+    let writerStatements = OSAllocatedUnfairLock<[String]>(initialState: [])
+    try await poolDB.writer.writeWithoutTransaction { db in
+      db.trace { event in
+        let sql = event.description
+        writerStatements.withLock { $0.append(sql) }
+      }
+    }
+    writerStatements.withLock { $0.removeAll() }
+
+    try await poolDB.sanitizeUnfinishedSessions(excluding: activeSession.id)
+
+    #expect(writerStatements.withLock { $0 }.isEmpty)
+  }
+
+  @Test("ChecklistCatalogService.seedDefaultTemplatesIfNeeded skips writer once already seeded")
+  func testChecklistSeedingPreCheckSkipsWriteWhenAlreadySeeded() async throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("DatabaseManagerTests-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let poolDB = try DatabaseManager(url: tempDir.appendingPathComponent("clean_seed.sqlite"))
+    let catalogService = await ChecklistCatalogService(databaseManager: poolDB)
+    try await catalogService.seedDefaultTemplatesIfNeeded()
+
+    let needsSeedingAfterFirstRun = try await poolDB.reader.read { db in
+      try ChecklistSeeder.needsDefaultSeeding(in: db)
+    }
+    #expect(needsSeedingAfterFirstRun == false)
+
+    let writerStatements = OSAllocatedUnfairLock<[String]>(initialState: [])
+    try await poolDB.writer.writeWithoutTransaction { db in
+      db.trace { event in
+        let sql = event.description
+        writerStatements.withLock { $0.append(sql) }
+      }
+    }
+    writerStatements.withLock { $0.removeAll() }
+
+    try await catalogService.seedDefaultTemplatesIfNeeded()
+
+    #expect(writerStatements.withLock { $0 }.isEmpty)
   }
   
   @Test("fetchMaxSegmentIndex returns correct max index")

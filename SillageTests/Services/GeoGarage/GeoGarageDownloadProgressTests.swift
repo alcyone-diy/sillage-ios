@@ -95,6 +95,15 @@ final class GeoGarageDownloadProgressTests: XCTestCase {
     var shouldFailDownload = false
     var progressUpdatesToSimulate: [(Int64, Int64)] = []
     var onDownloadSuspended: (@Sendable (@escaping @Sendable (Int64, Int64) -> Void, CheckedContinuation<Void, Never>) -> Void)?
+    var cleanupCallCount = 0
+    var onCleanupOrphaned: (@Sendable () async -> Void)?
+
+    func cleanupOrphanedDownloads(retainingPackageIDs: Set<UUID>) async {
+      cleanupCallCount += 1
+      if let onCleanupOrphaned {
+        await onCleanupOrphaned()
+      }
+    }
 
     func download(
       packageID: UUID,
@@ -891,5 +900,87 @@ final class GeoGarageDownloadProgressTests: XCTestCase {
     // Releasing the last strong reference must trigger deinit, cancel network observation, and finish active streams
     XCTAssertNil(weakService, "GeoGarageDownloadService must not be retained by networkObservationTask")
     await fulfillment(of: [streamTerminated, stateStreamFinished, progressStreamFinished], timeout: 2.0)
+  }
+
+  func testCleanupOrphanedDownloadsIfIdle_doesNotClobberDownloadStartedDuringCleanup() async throws {
+    let (enteredCleanupStream, enteredCleanupContinuation) = AsyncStream<Void>.makeStream()
+    let (releaseCleanupStream, releaseCleanupContinuation) = AsyncStream<Void>.makeStream()
+
+    let packageService = MockPackageService()
+    packageService.pollResponses = [
+      PackageStatusResponse(
+        uuid: UUID(),
+        state: .success,
+        tileNumbers: 10,
+        tilesPerSec: 10,
+        monitor: "10/10",
+        eta: nil,
+        url: "https://caas.geogarage.com/download/test.mbtiles",
+        md5: "okmd5",
+        size: 1024,
+        error: nil
+      )
+    ]
+
+    let downloader = MockChartDownloader()
+    downloader.onCleanupOrphaned = {
+      enteredCleanupContinuation.yield()
+      enteredCleanupContinuation.finish()
+      var iterator = releaseCleanupStream.makeAsyncIterator()
+      _ = await iterator.next()
+    }
+
+    let dbManager = try DatabaseManager.inMemory()
+    let repository = GeoGarageDownloadRepository(databaseManager: dbManager)
+    let preferences = makePreferencesService()
+    let networkMonitor = MockNetworkMonitor()
+    let messageService = MessageService()
+
+    let service = GeoGarageDownloadService(
+      packageService: packageService,
+      downloader: downloader,
+      downloadRepository: repository,
+      preferencesService: preferences,
+      networkMonitor: networkMonitor,
+      messageService: messageService,
+      keychainManager: makeKeychainManager()
+    )
+
+    let cleanupTask = Task { @MainActor in
+      await service.cleanupOrphanedDownloadsIfIdle()
+    }
+    defer {
+      releaseCleanupContinuation.finish()
+    }
+
+    var enteredIterator = enteredCleanupStream.makeAsyncIterator()
+    _ = await enteredIterator.next()
+
+    // Start a download while idle cleanup is suspended in `downloader.cleanupOrphanedDownloads`.
+    service.startDownload(
+      layerID: "shom",
+      layerName: "SHOM",
+      zoneWKT: "POLYGON((-5 48, -4 48, -4 49, -5 49, -5 48))",
+      zoomMax: 12
+    )
+    for _ in 0..<100 {
+      if case .completed = service.downloadPhase { break }
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    guard case .completed = service.downloadPhase else {
+      XCTFail("Expected download started during cleanup to complete")
+      return
+    }
+
+    // Resume deferred idle cleanup: it must NOT reset `.completed` or clobber session counters.
+    releaseCleanupContinuation.finish()
+    await cleanupTask.value
+
+    XCTAssertEqual(downloader.cleanupCallCount, 1)
+    if case .completed = service.downloadPhase {
+      // Expected
+    } else {
+      XCTFail("cleanupOrphanedDownloadsIfIdle must not mutate downloadPhase, got \(service.downloadPhase)")
+    }
   }
 }

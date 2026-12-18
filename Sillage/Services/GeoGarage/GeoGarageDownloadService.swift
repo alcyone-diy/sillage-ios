@@ -329,6 +329,13 @@ final class GeoGarageDownloadService: GeoGarageDownloadServiceProtocol {
     processQueue()
   }
 
+  /// Cleans up orphaned background `URLSession` download tasks and staged files when no CAAS
+  /// downloads are active or pending, without mutating queue state, terminal phase, or counters.
+  func cleanupOrphanedDownloadsIfIdle() async {
+    guard activeDownloads.isEmpty, preferencesService.pendingCAASDownloads.isEmpty else { return }
+    await downloader.cleanupOrphanedDownloads(retainingPackageIDs: [])
+  }
+
   func resumePendingDownloadIfNeeded() async {
     lastTerminalPhase = nil
 

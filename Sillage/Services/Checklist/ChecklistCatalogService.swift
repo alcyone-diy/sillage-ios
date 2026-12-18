@@ -202,6 +202,12 @@ public struct ChecklistCatalogService: ChecklistCatalogServiceProtocol, Sendable
   }
 
   public func seedDefaultTemplatesIfNeeded() async throws {
+    // Pre-check on the concurrent reader pool so already-seeded boots never acquire SQLite's exclusive write lock.
+    let needsSeeding = try await databaseManager.reader.read { db in
+      try ChecklistSeeder.needsDefaultSeeding(in: db)
+    }
+    guard needsSeeding else { return }
+
     try await databaseManager.write { db in
       try ChecklistSeeder.seedDefaultTemplatesIfNeeded(in: db)
     }

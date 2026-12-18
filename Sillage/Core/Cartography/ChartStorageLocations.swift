@@ -80,6 +80,54 @@ public nonisolated enum ChartStorageLocations {
     return try prepareProtectedExcludedDirectory(at: geoGarageURL, fileManager: fileManager)
   }
 
+  /// Best-effort one-time startup migration moving legacy `.mbtiles` files placed directly in
+  /// `Documents/` into `Documents/Charts/`. Never throws so app startup is never blocked at sea.
+  public static func migrateLegacyRootMBTilesIfNeeded(
+    fromDocuments documentsDirectory: URL,
+    toCharts chartsDirectory: URL,
+    fileManager: FileManager = .default
+  ) {
+    guard let rootFiles = try? fileManager.contentsOfDirectory(
+      at: documentsDirectory,
+      includingPropertiesForKeys: nil,
+      options: .skipsHiddenFiles
+    ) else { return }
+
+    for fileURL in rootFiles where fileURL.pathExtension.lowercased() == "mbtiles" {
+      let destinationURL = uniqueDestinationURL(for: fileURL, in: chartsDirectory, fileManager: fileManager)
+      do {
+        try fileManager.moveItem(at: fileURL, to: destinationURL)
+        Logger.storage.info("Migrated legacy MBTiles from Documents root to \(destinationURL.lastPathComponent, privacy: .public)")
+      } catch {
+        Logger.storage.error("Failed to migrate legacy MBTiles \(fileURL.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
+      }
+    }
+  }
+
+  /// Resolves a collision-free destination URL for `sourceURL` inside `directory`.
+  public static func uniqueDestinationURL(
+    for sourceURL: URL,
+    in directory: URL,
+    fileManager: FileManager = .default
+  ) -> URL {
+    let originalFileName = sourceURL.lastPathComponent
+    var destinationURL = directory.appendingPathComponent(originalFileName)
+
+    var fileCount = 1
+    let nameWithoutExtension = sourceURL.deletingPathExtension().lastPathComponent
+    let fileExtension = sourceURL.pathExtension
+
+    while fileManager.fileExists(atPath: destinationURL.path) {
+      let newFileName = fileExtension.isEmpty
+        ? "\(nameWithoutExtension)_\(fileCount)"
+        : "\(nameWithoutExtension)_\(fileCount).\(fileExtension)"
+      destinationURL = directory.appendingPathComponent(newFileName)
+      fileCount += 1
+    }
+
+    return destinationURL
+  }
+
   /// Best-effort migration moving legacy GeoGarage `.mbtiles` from `Documents/GeoGarage/` into
   /// `Library/Application Support/GeoGarage/` so licensed charts stay hidden from `UIFileSharingEnabled`
   /// and excluded from iCloud backups. Never throws so app startup is never blocked at sea.

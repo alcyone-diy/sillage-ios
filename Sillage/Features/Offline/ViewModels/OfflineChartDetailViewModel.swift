@@ -143,7 +143,6 @@ final class OfflineChartDetailViewModel {
     self.chartDownload = download
     self.fileStatus = .checking
 
-    let fileURL = download.resolvedFileURL()
     let wkt = download.boundsWKT
     let layerName = download.layerName
 
@@ -152,7 +151,8 @@ final class OfflineChartDetailViewModel {
         var size: Int64? = nil
         var isMissing = true
 
-        if let fileURL, FileManager.default.fileExists(atPath: fileURL.path) {
+        // Resolve file URL off `@MainActor` because `resolvedFileURL()` probes `FileManager.fileExists`.
+        if let fileURL = download.resolvedFileURL(), FileManager.default.fileExists(atPath: fileURL.path) {
           isMissing = false
           if let attrs = try? FileManager.default.attributesOfItem(atPath: fileURL.path),
              let fileSize = attrs[.size] as? Int64 {

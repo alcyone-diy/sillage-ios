@@ -277,4 +277,49 @@ final class GeoGarageLayerRepositoryTests: XCTestCase {
       "Empty legacy JSON array file should be cleaned up."
     )
   }
+
+  func testLoadCachedLayers_recordsLegacyMigrationCompletedInUserDefaults() async throws {
+    guard let dbManager else {
+      XCTFail("DatabaseManager should not be nil")
+      return
+    }
+
+    let isolatedDefaults = IsolatedUserDefaults(prefix: "GeoGarageLayerRepositoryTests")
+    defer { isolatedDefaults.tearDown() }
+
+    let tempLegacyURL = FileManager.default.temporaryDirectory
+      .appendingPathComponent("isolated_legacy_layers_\(UUID().uuidString).json")
+    defer { try? FileManager.default.removeItem(at: tempLegacyURL) }
+
+    XCTAssertFalse(
+      isolatedDefaults.defaults.bool(forKey: GeoGarageLayerRepository.legacyCacheMigrationCompletedDefaultsKey)
+    )
+
+    let repo = GeoGarageLayerRepository(
+      databaseManager: dbManager,
+      legacyCacheFileURL: tempLegacyURL,
+      userDefaults: isolatedDefaults.defaults
+    )
+    _ = await repo.loadCachedLayers()
+
+    XCTAssertTrue(
+      isolatedDefaults.defaults.bool(forKey: GeoGarageLayerRepository.legacyCacheMigrationCompletedDefaultsKey),
+      "Verifying legacy cache absence should persist completion flag to skip filesystem checks on future boots."
+    )
+
+    // Subsequent repository instances sharing the same UserDefaults must skip legacy filesystem probing.
+    let lateLayers = [
+      GeoGarageLayer(layer: "late", brandName: "Late", versionDate: "2026-01-01", validUntil: "2027-01-01")
+    ]
+    try JSONEncoder().encode(lateLayers).write(to: tempLegacyURL)
+
+    let nextBootRepo = GeoGarageLayerRepository(
+      databaseManager: dbManager,
+      legacyCacheFileURL: tempLegacyURL,
+      userDefaults: isolatedDefaults.defaults
+    )
+    let loaded = await nextBootRepo.loadCachedLayers()
+    XCTAssertTrue(loaded.isEmpty, "Persisted completion flag must skip legacy cache migration on subsequent boots.")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: tempLegacyURL.path))
+  }
 }

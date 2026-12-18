@@ -133,6 +133,24 @@ public final class OfflineMapManager: OfflineMapManagerProtocol, @unchecked Send
   /// JSON decoding (`loadExistingPacks`, `updateRegionSize`, `tryAutoResumeIfNeeded`).
   private let contextDecoder = JSONDecoder()
 
+  /// Per-pack decoded `OfflinePackContext` cache keyed by pack identity, validated against raw
+  /// `pack.context` bytes to stay immune to ARC address reuse across pack deletions.
+  @ObservationIgnored
+  private var packContextCache: [ObjectIdentifier: (rawContext: Data, decoded: OfflinePackContext)] = [:]
+
+  private func cachedContext(for pack: MLNOfflinePack) -> OfflinePackContext? {
+    let key = ObjectIdentifier(pack)
+    let rawContext = pack.context
+    if let cached = packContextCache[key], cached.rawContext == rawContext {
+      return cached.decoded
+    }
+    guard let decoded = try? contextDecoder.decode(OfflinePackContext.self, from: rawContext) else {
+      return nil
+    }
+    packContextCache[key] = (rawContext: rawContext, decoded: decoded)
+    return decoded
+  }
+
   init(bindsToMapLibreStorage: Bool = true) {
     self.bindsToMapLibreStorage = bindsToMapLibreStorage
   }
@@ -167,23 +185,32 @@ public final class OfflineMapManager: OfflineMapManagerProtocol, @unchecked Send
     
     // Globally observe progress changes to update sizes of completed packs
     // when requestProgress() is called. High-frequency background notifications are throttled
-    // to protect MainActor runloop, and auto-resume is only evaluated when no download is active.
-    let notificationTask = Task { [weak self] in
+    // off MainActor (`Task.detached`) before hopping back, and auto-resume is only evaluated when no download is active.
+    let notificationTask = Task.detached(priority: .utility) { [weak self] in
       var lastNotificationDate = Date.distantPast
 
       for await notification in NotificationCenter.default.notifications(named: NSNotification.Name.MLNOfflinePackProgressChanged) {
         guard !Task.isCancelled else { break }
-        guard let self = self else { break }
+        guard self != nil else { break }
         guard let pack = notification.object as? MLNOfflinePack else { continue }
 
         let now = Date()
-        let isComplete = pack.state == .complete
-        // Throttle high-frequency progress notifications on background thread before jumping to MainActor
+        // Read pack state from MapLibre's immutable notification `userInfo` rather than accessing
+        // ObjC `MLNOfflinePack` properties off `@MainActor`. Fall back to `true` if absent so
+        // completion notifications are never dropped.
+        let stateRaw = (notification.userInfo?[MLNOfflinePackUserInfoKey.state] as? NSNumber)?.intValue
+        let isComplete: Bool
+        if let stateRaw, let packState = MLNOfflinePackState(rawValue: stateRaw) {
+          isComplete = packState == .complete
+        } else {
+          isComplete = true
+        }
+        // Throttle high-frequency progress notifications off MainActor before hopping back.
         guard isComplete || now.timeIntervalSince(lastNotificationDate) >= 0.5 else { continue }
         lastNotificationDate = now
 
-        Task { @MainActor [weak self] in
-          guard let self = self else { return }
+        await MainActor.run { [weak self] in
+          guard let self else { return }
           self.updateRegionSize(for: pack)
           if !self.isDownloading && self.activePack == nil {
             self.tryAutoResumeIfNeeded()
@@ -213,11 +240,14 @@ public final class OfflineMapManager: OfflineMapManagerProtocol, @unchecked Send
   
   @MainActor func loadExistingPacks() {
     guard let packs = MLNOfflineStorage.shared.packs else { return }
+    let activePackIDs = Set(packs.map(ObjectIdentifier.init))
+    packContextCache = packContextCache.filter { activePackIDs.contains($0.key) }
+
     var regions: [OfflineRegionInfo] = []
     var nextPackToResume: (pack: MLNOfflinePack, context: OfflinePackContext)? = nil
 
     for pack in packs {
-      if let context = try? contextDecoder.decode(OfflinePackContext.self, from: pack.context) {
+      if let context = cachedContext(for: pack) {
         let size = pack.progress.countOfBytesCompleted
         let expected = pack.progress.countOfResourcesExpected
         let completed = pack.progress.countOfResourcesCompleted
@@ -284,7 +314,7 @@ public final class OfflineMapManager: OfflineMapManagerProtocol, @unchecked Send
       guard isResumable else { continue }
 
       // Defer JSON decoding until the pack is verifiably resumable and selected
-      guard let context = try? contextDecoder.decode(OfflinePackContext.self, from: pack.context) else { continue }
+      guard let context = cachedContext(for: pack) else { continue }
 
       Logger.offline.info("Auto-resuming pack from queue: \(context.regionName, privacy: .public)")
       self.activePack = pack
@@ -300,7 +330,7 @@ public final class OfflineMapManager: OfflineMapManagerProtocol, @unchecked Send
   }
   
   private func updateRegionSize(for pack: MLNOfflinePack) {
-    guard let context = try? contextDecoder.decode(OfflinePackContext.self, from: pack.context),
+    guard let context = cachedContext(for: pack),
           let index = downloadedRegions.firstIndex(where: { $0.id == context.id }) else { return }
 
     let newSize = pack.progress.countOfBytesCompleted
@@ -324,7 +354,7 @@ public final class OfflineMapManager: OfflineMapManagerProtocol, @unchecked Send
 
     var packToRemove: MLNOfflinePack? = nil
     for pack in packs {
-      if let context = try? contextDecoder.decode(OfflinePackContext.self, from: pack.context),
+      if let context = cachedContext(for: pack),
          context.id == id {
         packToRemove = pack
         break
@@ -345,6 +375,7 @@ public final class OfflineMapManager: OfflineMapManagerProtocol, @unchecked Send
       }
     }
 
+    packContextCache.removeValue(forKey: ObjectIdentifier(pack))
     loadExistingPacks()
   }
   
@@ -379,6 +410,7 @@ public final class OfflineMapManager: OfflineMapManagerProtocol, @unchecked Send
       self.loadExistingPacks()
       throw error
     } else {
+      self.packContextCache.removeAll()
       self.downloadedRegions = []
     }
   }
@@ -442,28 +474,11 @@ public final class OfflineMapManager: OfflineMapManagerProtocol, @unchecked Send
     let cappedMaxZoom = min(maxZoom, 15)
     let minZoom = 0
 
-    let fileManager = FileManager.default
-    guard let documentsURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first else {
-      self.downloadError = OfflineMapManagerError.unknown
-      return
-    }
-
-    let chartsDirectory: URL
-    do {
-      chartsDirectory = try ChartStorageLocations.prepareChartsDirectory(in: documentsURL, fileManager: fileManager)
-    } catch {
-      Logger.offline.error("Failed to prepare Charts directory: \(error.localizedDescription, privacy: .public)")
-      self.downloadError = OfflineMapManagerError.unknown
-      return
-    }
-
     let sanitizedName = regionName
       .components(separatedBy: CharacterSet.alphanumerics.inverted)
       .filter { !$0.isEmpty }
       .joined(separator: "_")
     let fileName = sanitizedName.isEmpty ? "openseamap_\(UUID().uuidString.prefix(8))" : "\(sanitizedName)_\(UUID().uuidString.prefix(8))"
-    let destinationURL = chartsDirectory.appendingPathComponent("\(fileName).mbtiles")
-    let tempURL = chartsDirectory.appendingPathComponent(".\(UUID().uuidString).mbtiles.tmp")
 
     let worker = MBTilesDownloadWorker()
     self.activeWorker = worker
@@ -475,11 +490,29 @@ public final class OfflineMapManager: OfflineMapManagerProtocol, @unchecked Send
 
     let pipeline = OpenSeaMapRasterFetchPipeline()
 
-    self.activeWorkerTask = Task { [weak self, worker, pipeline] in
+    // Why `Task.detached`: `OfflineMapManager` is `@MainActor`, so an inherited `Task` would run
+    // directory preparation, replacement deletions, and `moveItem` on the main thread.
+    self.activeWorkerTask = Task.detached(priority: .userInitiated) { [weak self, worker, pipeline] in
       defer {
         pipeline.finishAndInvalidateSession()
       }
       do {
+        let fileManager = FileManager.default
+        guard let documentsURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first else {
+          throw OfflineMapManagerError.unknown
+        }
+
+        let chartsDirectory: URL
+        do {
+          chartsDirectory = try ChartStorageLocations.prepareChartsDirectory(in: documentsURL, fileManager: fileManager)
+        } catch {
+          Logger.offline.error("Failed to prepare Charts directory: \(error.localizedDescription, privacy: .public)")
+          throw OfflineMapManagerError.unknown
+        }
+
+        let destinationURL = chartsDirectory.appendingPathComponent("\(fileName).mbtiles")
+        let tempURL = chartsDirectory.appendingPathComponent(".\(UUID().uuidString).mbtiles.tmp")
+
         try await worker.executeDownload(
           bounds: bounds,
           minZoom: minZoom,
@@ -503,26 +536,25 @@ public final class OfflineMapManager: OfflineMapManagerProtocol, @unchecked Send
           for candidate in candidateNames {
             let oldURL = chartsDirectory.appendingPathComponent(candidate)
             for path in [oldURL.path, oldURL.path + "-wal", oldURL.path + "-shm"]
-            where FileManager.default.fileExists(atPath: path) {
-              try? FileManager.default.removeItem(atPath: path)
+            where fileManager.fileExists(atPath: path) {
+              try? fileManager.removeItem(atPath: path)
             }
           }
         }
 
         // 2. Atomically promote the hidden temporary MBTiles file to its final destination
-        let finalFileManager = FileManager.default
-        if finalFileManager.fileExists(atPath: destinationURL.path) {
-          try finalFileManager.removeItem(at: destinationURL)
+        if fileManager.fileExists(atPath: destinationURL.path) {
+          try fileManager.removeItem(at: destinationURL)
         }
-        try finalFileManager.moveItem(at: tempURL, to: destinationURL)
+        try fileManager.moveItem(at: tempURL, to: destinationURL)
         for sidecar in [tempURL.path + "-wal", tempURL.path + "-shm"]
-        where finalFileManager.fileExists(atPath: sidecar) {
-          try? finalFileManager.removeItem(atPath: sidecar)
+        where fileManager.fileExists(atPath: sidecar) {
+          try? fileManager.removeItem(atPath: sidecar)
         }
 
         // Single safe file size inspection on download completion
         var finalSizeInBytes: UInt64 = 0
-        if let attrs = try? finalFileManager.attributesOfItem(atPath: destinationURL.path),
+        if let attrs = try? fileManager.attributesOfItem(atPath: destinationURL.path),
            let fileSize = attrs[.size] as? NSNumber {
           finalSizeInBytes = fileSize.uint64Value
         }
@@ -585,6 +617,7 @@ public final class OfflineMapManager: OfflineMapManagerProtocol, @unchecked Send
     if let pack = activePack {
       Logger.offline.info("Suspending and removing active pack on cancellation")
       pack.suspend()
+      packContextCache.removeValue(forKey: ObjectIdentifier(pack))
 
       isDownloading = false
       isDownloadComplete = false

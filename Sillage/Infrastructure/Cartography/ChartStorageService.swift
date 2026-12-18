@@ -9,6 +9,7 @@
 //
 
 import Foundation
+import os
 import OSLog
 
 public enum ChartStorageError: Error, LocalizedError, Sendable {
@@ -31,50 +32,58 @@ public enum ChartStorageError: Error, LocalizedError, Sendable {
 public actor ChartStorageService: ChartStorageServiceProtocol {
   private static let unencryptedSQLiteMagicHeader = Data("SQLite format 3\0".utf8)
 
-  public init() {}
+  private struct HeaderValidationKey: Hashable, Sendable {
+    let filename: String
+    let fileSize: Int
+    let modificationDate: Date
+  }
+
+  private struct DirectoryObserverState: @unchecked Sendable {
+    var isTerminated = false
+    var setupTask: Task<Void, Never>?
+    var debounceTask: (id: UUID, task: Task<Void, Never>)?
+    var dispatchSource: (any DispatchSourceFileSystemObject)?
+    var hasEmittedDebouncedUpdate = false
+  }
+
+  private let documentsDirectoryOverride: URL?
+  private let debounceInterval: Duration
+  private var headerValidationCache: [HeaderValidationKey: Bool] = [:]
+  private let activeObserverFinishers = OSAllocatedUnfairLock<[UUID: @Sendable () -> Void]>(initialState: [:])
+
+  var cachedHeaderValidationCount: Int {
+    headerValidationCache.count
+  }
+
+  public init(
+    documentsDirectory: URL? = nil,
+    debounceInterval: Duration = .milliseconds(200)
+  ) {
+    self.documentsDirectoryOverride = documentsDirectory
+    self.debounceInterval = debounceInterval
+  }
+
+  deinit {
+    let finishers = activeObserverFinishers.withLock { map -> [@Sendable () -> Void] in
+      let all = Array(map.values)
+      map.removeAll()
+      return all
+    }
+    for finish in finishers {
+      finish()
+    }
+  }
+
+  private nonisolated func resolveDocumentsDirectory(fileManager: FileManager = .default) -> URL? {
+    documentsDirectoryOverride ?? fileManager.urls(for: .documentDirectory, in: .userDomainMask).first
+  }
 
   private func resolveChartsDirectory(fileManager: FileManager = .default) throws -> (documents: URL, charts: URL) {
-    guard let documentsDirectory = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first else {
+    guard let documentsDirectory = resolveDocumentsDirectory(fileManager: fileManager) else {
       throw ChartStorageError.documentsDirectoryNotFound
     }
     let chartsDirectory = try ChartStorageLocations.prepareChartsDirectory(in: documentsDirectory, fileManager: fileManager)
     return (documentsDirectory, chartsDirectory)
-  }
-
-  /// Migrates any legacy `.mbtiles` files placed directly in `Documents/` into `Documents/Charts/`.
-  private func migrateLegacyRootMBTiles(from documentsDirectory: URL, to chartsDirectory: URL, fileManager: FileManager) {
-    guard let rootFiles = try? fileManager.contentsOfDirectory(
-      at: documentsDirectory,
-      includingPropertiesForKeys: nil,
-      options: .skipsHiddenFiles
-    ) else { return }
-
-    for fileURL in rootFiles where fileURL.pathExtension.lowercased() == "mbtiles" {
-      let destinationURL = uniqueDestinationURL(for: fileURL, in: chartsDirectory, fileManager: fileManager)
-      do {
-        try fileManager.moveItem(at: fileURL, to: destinationURL)
-        Logger.storage.info("Migrated legacy MBTiles from Documents root to \(destinationURL.lastPathComponent, privacy: .public)")
-      } catch {
-        Logger.storage.error("Failed to migrate legacy MBTiles \(fileURL.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
-      }
-    }
-  }
-
-  private func uniqueDestinationURL(for sourceURL: URL, in directory: URL, fileManager: FileManager) -> URL {
-    let originalFileName = sourceURL.lastPathComponent
-    var destinationURL = directory.appendingPathComponent(originalFileName)
-
-    var fileCount = 1
-    let nameWithoutExtension = sourceURL.deletingPathExtension().lastPathComponent
-    let fileExtension = sourceURL.pathExtension
-
-    while fileManager.fileExists(atPath: destinationURL.path) {
-      let newFileName = "\(nameWithoutExtension)_\(fileCount).\(fileExtension)"
-      destinationURL = directory.appendingPathComponent(newFileName)
-      fileCount += 1
-    }
-
-    return destinationURL
   }
 
   /// Imports an external `.mbtiles` file into `Documents/Charts/` by copying it safely.
@@ -93,7 +102,7 @@ public actor ChartStorageService: ChartStorageServiceProtocol {
     }
 
     let (_, chartsDirectory) = try resolveChartsDirectory(fileManager: fileManager)
-    let destinationURL = uniqueDestinationURL(for: sourceURL, in: chartsDirectory, fileManager: fileManager)
+    let destinationURL = ChartStorageLocations.uniqueDestinationURL(for: sourceURL, in: chartsDirectory, fileManager: fileManager)
     let tempURL = chartsDirectory.appendingPathComponent(".\(UUID().uuidString).tmp")
 
     do {
@@ -109,100 +118,224 @@ public actor ChartStorageService: ChartStorageServiceProtocol {
   }
 
   /// Discovers MBTiles files located in the app's Documents/Charts directory.
+  /// Legacy root `.mbtiles` migration runs once during `AppBootstrapInfrastructure.setupFileSystem()`.
   /// - Returns: An array of `MBTileFile` containing file metadata.
   /// - Throws: An error if the documents directory cannot be accessed or if reading fails.
   public func discoverMBTiles() async throws -> [MBTileFile] {
     let fileManager = FileManager.default
-    let (documentsDirectory, chartsDirectory) = try resolveChartsDirectory(fileManager: fileManager)
+    let (_, chartsDirectory) = try resolveChartsDirectory(fileManager: fileManager)
 
-    migrateLegacyRootMBTiles(from: documentsDirectory, to: chartsDirectory, fileManager: fileManager)
+    // Pre-fetch file size and modification date to validate the SQLite header cache without opening unchanged files.
+    let files = try fileManager.contentsOfDirectory(
+      at: chartsDirectory,
+      includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey],
+      options: .skipsHiddenFiles
+    )
 
-    // Fetch directory contents, pre-fetching file size attributes to optimize disk I/O.
-    let files = try fileManager.contentsOfDirectory(at: chartsDirectory, includingPropertiesForKeys: [.fileSizeKey], options: .skipsHiddenFiles)
-    
-    return files.compactMap { fileURL in
+    var seenKeys: Set<HeaderValidationKey> = []
+    seenKeys.reserveCapacity(files.count)
+    var discovered: [MBTileFile] = []
+    discovered.reserveCapacity(files.count)
+
+    for fileURL in files {
       // Filter only .mbtiles files
-      guard fileURL.pathExtension.lowercased() == "mbtiles" else { return nil }
+      guard fileURL.pathExtension.lowercased() == "mbtiles" else { continue }
 
-      // Validate standard unencrypted SQLite header (first 16 bytes: "SQLite format 3\0")
-      // Encrypted SQLCipher files will not match this header and must not be loaded via mbtiles://
-      guard let handle = try? FileHandle(forReadingFrom: fileURL) else { return nil }
-      let header = (try? handle.read(upToCount: 16)) ?? Data()
-      try? handle.close()
-      guard header == Self.unencryptedSQLiteMagicHeader else { return nil }
-      
-      var fileSizeMeasurement: Measurement<UnitInformationStorage>? = nil
-      
-      // Retrieve the pre-fetched file size
-      if let resourceValues = try? fileURL.resourceValues(forKeys: [.fileSizeKey]),
-         let fileSizeInBytes = resourceValues.fileSize {
-        fileSizeMeasurement = Measurement(value: Double(fileSizeInBytes), unit: .bytes)
+      let resourceValues = try? fileURL.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+      let fileSizeInBytes = resourceValues?.fileSize
+      let modificationDate = resourceValues?.contentModificationDate
+
+      // Validate standard unencrypted SQLite header (first 16 bytes: "SQLite format 3\0").
+      // Encrypted SQLCipher files will not match this header and must not be loaded via mbtiles://.
+      let isValidHeader: Bool
+      if let fileSizeInBytes, let modificationDate {
+        let cacheKey = HeaderValidationKey(
+          filename: fileURL.lastPathComponent,
+          fileSize: fileSizeInBytes,
+          modificationDate: modificationDate
+        )
+        seenKeys.insert(cacheKey)
+        if let cachedResult = headerValidationCache[cacheKey] {
+          isValidHeader = cachedResult
+        } else {
+          let validated = isValidUnencryptedSQLiteFile(at: fileURL, fileManager: fileManager)
+          headerValidationCache[cacheKey] = validated
+          isValidHeader = validated
+        }
+      } else {
+        isValidHeader = isValidUnencryptedSQLiteFile(at: fileURL, fileManager: fileManager)
       }
-      
-      return MBTileFile(filename: fileURL.lastPathComponent, fileURL: fileURL, fileSize: fileSizeMeasurement)
+
+      guard isValidHeader else { continue }
+
+      let fileSizeMeasurement = fileSizeInBytes.map {
+        Measurement(value: Double($0), unit: UnitInformationStorage.bytes)
+      }
+      discovered.append(
+        MBTileFile(filename: fileURL.lastPathComponent, fileURL: fileURL, fileSize: fileSizeMeasurement)
+      )
     }
+
+    // Prune entries for files that were removed or modified since the previous scan.
+    headerValidationCache = headerValidationCache.filter { seenKeys.contains($0.key) }
+
+    return discovered
   }
 
   /// Creates an asynchronous stream that emits the list of MBTiles files whenever the directory changes.
+  /// Opens the `O_EVTONLY` descriptor off the caller's executor (avoiding `@MainActor` disk I/O) and
+  /// debounces bursty `.write` kqueue events so multi-chunk copies settle before scanning.
   /// - Returns: An `AsyncStream` yielding arrays of `MBTileFile`.
   nonisolated public func observeMBTilesDirectory() -> AsyncStream<[MBTileFile]> {
-    AsyncStream { continuation in
-      guard let documentsDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
-        continuation.finish()
-        return
+    let debounceInterval = self.debounceInterval
+    let observerID = UUID()
+    let finishersLock = self.activeObserverFinishers
+    return AsyncStream { continuation in
+      let stateLock = OSAllocatedUnfairLock(initialState: DirectoryObserverState())
+
+      finishersLock.withLock {
+        $0[observerID] = { continuation.finish() }
       }
-      
-      let chartsDirectory = (try? ChartStorageLocations.prepareChartsDirectory(in: documentsDirectory))
-        ?? documentsDirectory.appendingPathComponent(ChartStorageLocations.chartsFolderName, isDirectory: true)
-      
-      // Open a read-only file descriptor to monitor directory events.
-      let fileDescriptor = open(chartsDirectory.path, O_EVTONLY)
-      guard fileDescriptor != -1 else {
-        continuation.finish()
-        return
+
+      continuation.onTermination = { @Sendable _ in
+        finishersLock.withLock {
+          _ = $0.removeValue(forKey: observerID)
+        }
+        let (setupTask, debounceTask, dispatchSource) = stateLock.withLock { state -> (Task<Void, Never>?, Task<Void, Never>?, (any DispatchSourceFileSystemObject)?) in
+          state.isTerminated = true
+          let setup = state.setupTask
+          let debounce = state.debounceTask?.task
+          let source = state.dispatchSource
+          state.setupTask = nil
+          state.debounceTask = nil
+          state.dispatchSource = nil
+          return (setup, debounce, source)
+        }
+        setupTask?.cancel()
+        debounceTask?.cancel()
+        dispatchSource?.cancel()
       }
-      
-      // Why: `DispatchSource.makeFileSystemObjectSource` is the only high-level Apple file-watch API (kqueue-backed) and requires a
-      // DispatchQueue; Apple API boundary exception to the no-DispatchQueue rule.
-      // Create a dispatch source to monitor file system writes (additions, deletions, modifications).
-      let dispatchSource = DispatchSource.makeFileSystemObjectSource(
-        fileDescriptor: fileDescriptor,
-        eventMask: .write,
-        queue: DispatchQueue.global(qos: .background)
-      )
-      
-      // Define the handler triggered on directory changes.
-      dispatchSource.setEventHandler { [weak self] in
-        Task { [weak self] in
-          guard let self else { return }
-          do {
-            let updatedFiles = try await self.discoverMBTiles()
-            continuation.yield(updatedFiles)
-          } catch {
-            Logger.storage.error("Error reading files during observation: \(error.localizedDescription, privacy: .public)")
+
+      // Open directory and `O_EVTONLY` descriptor off `@MainActor`.
+      let setupTask = Task.detached(priority: .utility) { [weak self] in
+        defer {
+          stateLock.withLock { $0.setupTask = nil }
+        }
+        guard !Task.isCancelled else { return }
+        guard !stateLock.withLock({ $0.isTerminated }) else { return }
+
+        guard let documentsDirectory = self?.resolveDocumentsDirectory() else {
+          continuation.finish()
+          return
+        }
+
+        let chartsDirectory = (try? ChartStorageLocations.prepareChartsDirectory(in: documentsDirectory))
+          ?? documentsDirectory.appendingPathComponent(ChartStorageLocations.chartsFolderName, isDirectory: true)
+
+        // Open a read-only file descriptor to monitor directory events.
+        let fileDescriptor = open(chartsDirectory.path, O_EVTONLY)
+        guard fileDescriptor != -1 else {
+          continuation.finish()
+          return
+        }
+
+        if Task.isCancelled || stateLock.withLock({ $0.isTerminated }) {
+          close(fileDescriptor)
+          return
+        }
+
+        // Why: `DispatchSource.makeFileSystemObjectSource` is the only high-level Apple file-watch API (kqueue-backed) and requires a
+        // DispatchQueue; Apple API boundary exception to the no-DispatchQueue rule.
+        let dispatchSource = DispatchSource.makeFileSystemObjectSource(
+          fileDescriptor: fileDescriptor,
+          eventMask: .write,
+          queue: DispatchQueue.global(qos: .utility)
+        )
+
+        // IMPORTANT: Close the file descriptor when the observer is cancelled to prevent memory/resource leaks.
+        dispatchSource.setCancelHandler {
+          close(fileDescriptor)
+        }
+
+        // Debounce bursty directory `.write` events (~200 ms) so manual copies from the Files app
+        // settle before scanning and do not trigger redundant `discoverMBTiles()` runs.
+        dispatchSource.setEventHandler { [weak self] in
+          let debounceID = UUID()
+          let nextDebounceTask = Task.detached(priority: .utility) { [weak self] in
+            defer {
+              stateLock.withLock { state in
+                if state.debounceTask?.id == debounceID {
+                  state.debounceTask = nil
+                }
+              }
+            }
+            try? await Task.sleep(for: debounceInterval)
+            guard !Task.isCancelled else { return }
+            guard let service = self else {
+              continuation.finish()
+              return
+            }
+            guard !stateLock.withLock({ $0.isTerminated }) else { return }
+            do {
+              let updatedFiles = try await service.discoverMBTiles()
+              guard !Task.isCancelled else { return }
+              stateLock.withLock { state in
+                guard !state.isTerminated else { return }
+                state.hasEmittedDebouncedUpdate = true
+                continuation.yield(updatedFiles)
+              }
+            } catch {
+              Logger.storage.error("Error reading files during observation: \(error.localizedDescription, privacy: .public)")
+            }
+          }
+          let taskToCancel = stateLock.withLock { state -> Task<Void, Never>? in
+            guard !state.isTerminated else { return nextDebounceTask }
+            let previous = state.debounceTask?.task
+            state.debounceTask = (id: debounceID, task: nextDebounceTask)
+            return previous
+          }
+          taskToCancel?.cancel()
+        }
+
+        let shouldResume = stateLock.withLock { state -> Bool in
+          guard !state.isTerminated else { return false }
+          state.dispatchSource = dispatchSource
+          return true
+        }
+        guard shouldResume else {
+          // A `DispatchSource` must be cancelled and resumed so libdispatch invokes `cancelHandler`
+          // (`close(fileDescriptor)`) without trapping on deallocation of a suspended source.
+          dispatchSource.cancel()
+          dispatchSource.resume()
+          return
+        }
+
+        dispatchSource.resume()
+
+        // Emit the initial state immediately unless a newer debounced directory event already yielded.
+        guard !Task.isCancelled, !stateLock.withLock({ $0.isTerminated }) else { return }
+        guard let service = self else {
+          continuation.finish()
+          return
+        }
+        if let initialFiles = try? await service.discoverMBTiles() {
+          guard !Task.isCancelled else { return }
+          stateLock.withLock { state in
+            guard !state.isTerminated, !state.hasEmittedDebouncedUpdate else { return }
+            continuation.yield(initialFiles)
           }
         }
       }
-      
-      // IMPORTANT: Close the file descriptor when the observer is cancelled to prevent memory/resource leaks.
-      dispatchSource.setCancelHandler {
-        close(fileDescriptor)
-      }
-      
-      // Handle cancellation from the consumer side (e.g., when the UI view disappears).
-      continuation.onTermination = { @Sendable _ in
-        dispatchSource.cancel()
-      }
-      
-      // Start the observer.
-      dispatchSource.resume()
-      
-      // Emit the initial state immediately.
-      Task { [weak self] in
-        guard let self else { return }
-        if let initialFiles = try? await self.discoverMBTiles() {
-          continuation.yield(initialFiles)
+
+      let shouldCancelSetup = stateLock.withLock { state -> Bool in
+        if state.isTerminated {
+          return true
         }
+        state.setupTask = setupTask
+        return false
+      }
+      if shouldCancelSetup {
+        setupTask.cancel()
       }
     }
   }
@@ -211,7 +344,7 @@ public actor ChartStorageService: ChartStorageServiceProtocol {
   /// off the `@MainActor`, falling back to a bundled `.mbtiles` resource when present.
   public func resolveSavedMBTilesURL(named fileName: String) async -> URL? {
     let fileManager = FileManager.default
-    if let documentsDirectory = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first {
+    if let documentsDirectory = resolveDocumentsDirectory(fileManager: fileManager) {
       let chartURL = documentsDirectory
         .appendingPathComponent(ChartStorageLocations.chartsFolderName)
         .appendingPathComponent(fileName)

@@ -27,6 +27,15 @@ public struct ChecklistSeeder: Sendable {
     ]
   }
 
+  nonisolated public static func needsDefaultSeeding(in db: Database) throws -> Bool {
+    let seededCount = try Int.fetchOne(
+      db,
+      sql: "SELECT COUNT(*) FROM checklist_seeding_state WHERE id IN (?, ?)",
+      arguments: [defaultCategoriesSeedKey, defaultTemplatesSeedKey]
+    ) ?? 0
+    return seededCount < 2
+  }
+
   nonisolated public static func seedDefaultCategoriesIfNeeded(in db: Database) throws {
     let alreadySeeded = try Row.fetchOne(
       db,
