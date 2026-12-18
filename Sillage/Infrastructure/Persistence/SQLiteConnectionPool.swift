@@ -31,6 +31,9 @@ actor SQLiteConnectionPool {
   private let fileURL: URL
   private let encryptionKey: String
   nonisolated let effectiveRequiresV3Compatibility: Bool
+  /// Exact per-zoom XYZ tile bounds read from the SQLite `tiles` index at open time,
+  /// or `nil` if the index query failed (fail-open).
+  nonisolated let tileBounds: MBTilesTileBounds?
   private let maxConnections: Int
 
   private struct Waiter {
@@ -66,6 +69,7 @@ actor SQLiteConnectionPool {
       preferredV3Compatibility: requiresV3Compatibility
     )
     self.effectiveRequiresV3Compatibility = resolvedV3
+    self.tileBounds = Self.loadTileBounds(db: firstHandle.db, fileURL: fileURL)
     self.availableHandles.append(firstHandle)
     self.totalCreated += 1
 
@@ -284,5 +288,78 @@ actor SQLiteConnectionPool {
     }
 
     return (localDB, localStmt)
+  }
+
+  /// Reads exact `(minX, maxX, minY, maxY)` bounds per zoom level directly from the MBTiles
+  /// SQLite `tiles` index (ground truth, never external API metadata). Returns `nil` on any
+  /// SQLite or schema anomaly so callers fail-open and never hide a valid offline tile.
+  private static func loadTileBounds(
+    db: OpaquePointer,
+    fileURL: URL
+  ) -> MBTilesTileBounds? {
+    let boundsSQL = """
+    SELECT zoom_level, MIN(tile_column), MAX(tile_column), MIN(tile_row), MAX(tile_row)
+    FROM tiles
+    GROUP BY zoom_level;
+    """
+    var stmt: OpaquePointer?
+    guard sqlite3_prepare_v2(db, boundsSQL, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+      Logger.caas.warning("Failed to prepare MBTiles bounds query for '\(fileURL.lastPathComponent, privacy: .public)'; falling back to fail-open lookups.")
+      return nil
+    }
+    defer { sqlite3_finalize(stmt) }
+
+    var rangesByZoom: [Int: MBTilesTileBounds.ZoomRange] = [:]
+
+    while true {
+      let stepResult = sqlite3_step(stmt)
+      switch stepResult {
+      case SQLITE_ROW:
+        guard sqlite3_column_type(stmt, 0) == SQLITE_INTEGER,
+              sqlite3_column_type(stmt, 1) == SQLITE_INTEGER,
+              sqlite3_column_type(stmt, 2) == SQLITE_INTEGER,
+              sqlite3_column_type(stmt, 3) == SQLITE_INTEGER,
+              sqlite3_column_type(stmt, 4) == SQLITE_INTEGER else {
+          Logger.caas.warning("Non-integer tile coordinates encountered while indexing '\(fileURL.lastPathComponent, privacy: .public)'; falling back to fail-open lookups.")
+          return nil
+        }
+
+        let z = Int(sqlite3_column_int64(stmt, 0))
+        let minX = Int(sqlite3_column_int64(stmt, 1))
+        let maxX = Int(sqlite3_column_int64(stmt, 2))
+        let minTmsY = Int(sqlite3_column_int64(stmt, 3))
+        let maxTmsY = Int(sqlite3_column_int64(stmt, 4))
+
+        guard z >= 0, z <= 30 else {
+          Logger.caas.warning("Out-of-range zoom level \(z, privacy: .public) in '\(fileURL.lastPathComponent, privacy: .public)'; falling back to fail-open lookups.")
+          return nil
+        }
+
+        let maxCoord = (1 << z) - 1
+        guard minX >= 0, maxX <= maxCoord, minX <= maxX,
+              minTmsY >= 0, maxTmsY <= maxCoord, minTmsY <= maxTmsY else {
+          Logger.caas.warning("Out-of-range tile coordinates at zoom \(z, privacy: .public) in '\(fileURL.lastPathComponent, privacy: .public)'; falling back to fail-open lookups.")
+          return nil
+        }
+
+        // Convert TMS rows (bottom-left origin) to XYZ rows (top-left origin):
+        // y = maxCoord - tmsY reverses min and max.
+        let minY = maxCoord - maxTmsY
+        let maxY = maxCoord - minTmsY
+        rangesByZoom[z] = MBTilesTileBounds.ZoomRange(
+          minX: minX,
+          maxX: maxX,
+          minY: minY,
+          maxY: maxY
+        )
+
+      case SQLITE_DONE:
+        return MBTilesTileBounds(rangesByZoom: rangesByZoom)
+
+      default:
+        Logger.caas.warning("SQLite error (\(stepResult, privacy: .public)) while indexing tile bounds for '\(fileURL.lastPathComponent, privacy: .public)'; falling back to fail-open lookups.")
+        return nil
+      }
+    }
   }
 }

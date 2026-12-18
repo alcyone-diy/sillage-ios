@@ -113,6 +113,26 @@ final class GeoGarageDownloadRepository: GeoGarageDownloadRepositoryProtocol {
     }
   }
 
+  /// Persists multiple download entries atomically in a single SQLite write transaction,
+  /// refreshing in-memory state and notifying observers once.
+  func save(_ downloads: [OfflineChartDownload]) async throws {
+    guard !downloads.isEmpty else { return }
+    let records = downloads.map { GeoGarageDownloadRecord(domainModel: $0) }
+    do {
+      let sortedDownloads = try await databaseManager.writer.write { db in
+        for record in records {
+          try record.save(db)
+        }
+        return try fetchSortedDownloads(db)
+      }
+      self.downloads = sortedDownloads
+      Logger.caas.debug("Saved \(records.count, privacy: .public) download(s) to database.")
+    } catch {
+      Logger.caas.error("Failed to persist \(records.count, privacy: .public) download(s) to database: \(error, privacy: .public)")
+      throw error
+    }
+  }
+
   // MARK: - Delete
 
   /// Deletes a download record matching `id` from SQLite and updates memory state.

@@ -16,6 +16,7 @@ protocol GeoGarageDownloadRepositoryProtocol: AnyObject, Sendable {
   @MainActor var downloadsDidChangeStream: AsyncStream<Void> { get }
   @MainActor func load() async
   @MainActor func save(_ download: OfflineChartDownload) async throws
+  @MainActor func save(_ downloads: [OfflineChartDownload]) async throws
   @MainActor func delete(id: UUID) async throws
   @MainActor func delete(ids: [UUID]) async throws
   @MainActor func lastDownloadDate(for layerID: String) -> Date?
@@ -23,6 +24,13 @@ protocol GeoGarageDownloadRepositoryProtocol: AnyObject, Sendable {
 }
 
 extension GeoGarageDownloadRepositoryProtocol {
+  @MainActor
+  func save(_ downloads: [OfflineChartDownload]) async throws {
+    for download in downloads {
+      try await save(download)
+    }
+  }
+
   @MainActor
   func delete(ids: [UUID]) async throws {
     for id in ids {

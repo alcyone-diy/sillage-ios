@@ -11,6 +11,7 @@
 import Foundation
 import os
 import Security
+import SQLCipher
 import Testing
 @testable import Sillage
 
@@ -489,5 +490,263 @@ struct GeoGarageOfflineCoordinatorTests {
     try? await Task.sleep(for: .milliseconds(50))
     #expect(fixture.tileProvider.reloads.isEmpty)
     #expect(fixture.tileProvider.closeCount == 0)
+  }
+
+  @Test("Metadata-only download updates do not trigger reloadDownloads, while (id, layerID, relativePath, md5) changes do")
+  func metadataOnlyUpdatesSkipReload() async throws {
+    let fixture = try makeFixture()
+    defer {
+      fixture.coordinator.stop()
+      fixture.isolatedDefaults.tearDown()
+      MockURLProtocol.reset()
+    }
+
+    try await fixture.keychainManager.save(token: "shared-secret", for: GeoGaragePartnerSecretService.keychainAccount)
+    fixture.preferencesService.geoGarageCustomerID = "cus_meta"
+
+    let initial = makeSampleDownload()
+    try await fixture.downloadRepository.save(initial)
+    await fixture.coordinator.syncOfflineTileProvider()
+    #expect(fixture.tileProvider.reloads.count == 1)
+
+    fixture.coordinator.start()
+
+    // Renaming customName, updating fileSize, or toggling requiresV3Compatibility must NOT reload readers.
+    try await fixture.downloadRepository.save(initial.updatingCustomName("Bretagne Sud"))
+    try await fixture.downloadRepository.save(
+      initial
+        .updatingCustomName("Bretagne Sud")
+        .updatingFileSize(Measurement(value: 4_096, unit: .bytes))
+    )
+    try await fixture.downloadRepository.save(
+      initial
+        .updatingCustomName("Bretagne Sud")
+        .updatingRequiresV3Compatibility(true)
+    )
+    try? await Task.sleep(for: .milliseconds(60))
+    #expect(fixture.tileProvider.reloads.count == 1)
+
+    // Changing md5 at the same (id, layerID, relativePath) MUST trigger a reload (in-place replacement).
+    let replacedArchive = OfflineChartDownload(
+      id: initial.id,
+      layerID: initial.layerID,
+      layerName: initial.layerName,
+      downloadDate: initial.downloadDate,
+      relativePath: initial.relativePath,
+      md5: "new_md5_after_redownload",
+      zoomMax: initial.zoomMax,
+      boundsWKT: initial.boundsWKT,
+      fileSize: initial.fileSize,
+      customName: "Bretagne Sud",
+      requiresV3Compatibility: true
+    )
+    try await fixture.downloadRepository.save(replacedArchive)
+    let reloadedAfterMD5Change = await waitUntil {
+      fixture.tileProvider.reloads.count == 2
+    }
+    #expect(reloadedAfterMD5Change)
+
+    // Changing relativePath MUST trigger a reload.
+    let movedPath = OfflineChartDownload(
+      id: replacedArchive.id,
+      layerID: replacedArchive.layerID,
+      layerName: replacedArchive.layerName,
+      downloadDate: replacedArchive.downloadDate,
+      relativePath: "Charts/moved_\(replacedArchive.id.uuidString).mbtiles",
+      md5: replacedArchive.md5,
+      zoomMax: replacedArchive.zoomMax,
+      boundsWKT: replacedArchive.boundsWKT,
+      fileSize: replacedArchive.fileSize,
+      customName: "Bretagne Sud",
+      requiresV3Compatibility: true
+    )
+    try await fixture.downloadRepository.save(movedPath)
+    let reloadedAfterPathChange = await waitUntil {
+      fixture.tileProvider.reloads.count == 3
+    }
+    #expect(reloadedAfterPathChange)
+
+    // Changing layerID MUST trigger a reload.
+    let movedLayer = OfflineChartDownload(
+      id: movedPath.id,
+      layerID: "ukho",
+      layerName: movedPath.layerName,
+      downloadDate: movedPath.downloadDate,
+      relativePath: movedPath.relativePath,
+      md5: movedPath.md5,
+      zoomMax: movedPath.zoomMax,
+      boundsWKT: movedPath.boundsWKT,
+      fileSize: movedPath.fileSize,
+      customName: movedPath.customName,
+      requiresV3Compatibility: movedPath.requiresV3Compatibility
+    )
+    try await fixture.downloadRepository.save(movedLayer)
+    let reloadedAfterLayerChange = await waitUntil {
+      fixture.tileProvider.reloads.count == 4
+    }
+    #expect(reloadedAfterLayerChange)
+
+    // Deleting the download MUST trigger a reload.
+    try await fixture.downloadRepository.delete(id: movedLayer.id)
+    let reloadedAfterDelete = await waitUntil {
+      fixture.tileProvider.reloads.count == 5 && fixture.tileProvider.reloads.last?.downloadIDs == []
+    }
+    #expect(reloadedAfterDelete)
+  }
+
+  @Test("Batched V3 compatibility reconciliation persists in one write without triggering a reload loop")
+  func batchedV3ReconciliationAvoidsReloadLoop() async throws {
+    MockURLProtocol.reset()
+    installPortalHandler()
+
+    let databaseManager = try DatabaseManager.inMemory()
+    let keychain = MockKeychainManager()
+    let isolatedDefaults = IsolatedUserDefaults(prefix: "GeoGarageOfflineCoordinatorBatchV3")
+    let preferences = PreferencesService(defaults: isolatedDefaults.defaults, keychainManager: keychain)
+    preferences.clearAll()
+
+    let layerRepository = GeoGarageLayerRepository(databaseManager: databaseManager)
+    let downloadRepository = GeoGarageDownloadRepository(databaseManager: databaseManager)
+    let authService = GeoGarageAuthService(
+      preferencesService: preferences,
+      layerRepository: layerRepository,
+      keychainManager: keychain,
+      session: MockURLProtocol.makeMockSession(),
+      configuration: .fromBundle()
+    )
+
+    let secret = "batch_reconcile_secret"
+    let customerID = "cus_batch_reconcile"
+    try await keychain.save(token: secret, for: GeoGaragePartnerSecretService.keychainAccount)
+    preferences.geoGarageCustomerID = customerID
+
+    // Create two genuine SQLCipher v3 MBTiles files in a temporary Documents subdirectory.
+    let documentsDir = try #require(FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first)
+    let subdirName = "TestBatchV3_\(UUID().uuidString)"
+    let tempDir = documentsDir.appendingPathComponent(subdirName, isDirectory: true)
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer {
+      try? FileManager.default.removeItem(at: tempDir)
+      isolatedDefaults.tearDown()
+      MockURLProtocol.reset()
+    }
+
+    let encryptionKey = GeoGarageKeyDeriver.derivePassphrase(sharedSecret: secret, customerID: customerID)
+    func writeV3MBTiles(name: String) {
+      let url = tempDir.appendingPathComponent(name)
+      var db: OpaquePointer?
+      #expect(sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil) == SQLITE_OK)
+      guard let openDB = db else {
+        Issue.record("Failed to create test SQLCipher v3 database \(name)")
+        return
+      }
+      defer { sqlite3_close_v2(openDB) }
+      let keyData = Data(encryptionKey.utf8)
+      let rc = keyData.withUnsafeBytes { raw in
+        sqlite3_key(openDB, raw.baseAddress, Int32(keyData.count))
+      }
+      #expect(rc == SQLITE_OK)
+      #expect(sqlite3_exec(openDB, "PRAGMA cipher_compatibility = 3;", nil, nil, nil) == SQLITE_OK)
+      let createSQL = """
+      CREATE TABLE metadata (name text, value text);
+      CREATE TABLE tiles (zoom_level integer, tile_column integer, tile_row integer, tile_data blob);
+      """
+      #expect(sqlite3_exec(openDB, createSQL, nil, nil, nil) == SQLITE_OK)
+    }
+
+    writeV3MBTiles(name: "pack_a.mbtiles")
+    writeV3MBTiles(name: "pack_b.mbtiles")
+
+    let downloadA = OfflineChartDownload(
+      id: UUID(),
+      layerID: "shom",
+      layerName: "SHOM A",
+      downloadDate: Date(timeIntervalSince1970: 1_000),
+      relativePath: "\(subdirName)/pack_a.mbtiles",
+      md5: "md5_a",
+      zoomMax: 12,
+      boundsWKT: "POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))",
+      requiresV3Compatibility: false
+    )
+    let downloadB = OfflineChartDownload(
+      id: UUID(),
+      layerID: "shom",
+      layerName: "SHOM B",
+      downloadDate: Date(timeIntervalSince1970: 2_000),
+      relativePath: "\(subdirName)/pack_b.mbtiles",
+      md5: "md5_b",
+      zoomMax: 12,
+      boundsWKT: "POLYGON((1 0, 1 1, 2 1, 2 0, 1 0))",
+      requiresV3Compatibility: false
+    )
+    try await downloadRepository.save([downloadA, downloadB])
+
+    // Wrap the real provider so we can count reloadDownloads invocations accurately.
+    final class CountingProviderProxy: GeoGarageOfflineTileProviderProtocol, @unchecked Sendable {
+      let inner: GeoGarageOfflineTileProvider
+      let reloadCount = OSAllocatedUnfairLock<Int>(initialState: 0)
+
+      init(inner: GeoGarageOfflineTileProvider) {
+        self.inner = inner
+      }
+
+      func tile(layerID: String, z: Int, x: Int, y: Int) async -> Data? {
+        await inner.tile(layerID: layerID, z: z, x: x, y: y)
+      }
+
+      func reloadDownloads(
+        _ downloads: [OfflineChartDownload],
+        sharedSecret: String,
+        customerID: String
+      ) async {
+        reloadCount.withLock { $0 += 1 }
+        await inner.reloadDownloads(downloads, sharedSecret: sharedSecret, customerID: customerID)
+      }
+
+      func close() async {
+        await inner.close()
+      }
+    }
+
+    let realProvider = GeoGarageOfflineCoordinator.makeOfflineTileProvider(
+      downloadRepository: downloadRepository
+    )
+    let countingProvider = CountingProviderProxy(inner: realProvider)
+    let coordinator = GeoGarageOfflineCoordinator(
+      authService: authService,
+      downloadRepository: downloadRepository,
+      offlineTileProvider: countingProvider,
+      preferencesService: preferences,
+      partnerSecretService: MockGeoGaragePartnerSecretService(),
+      keychainManager: keychain,
+      onPackageSecretWarning: {},
+      onOfflineReadersOpened: {}
+    )
+    defer { coordinator.stop() }
+
+    // Count downloadsDidChangeStream emissions during reconciliation.
+    let stream = downloadRepository.downloadsDidChangeStream
+    let emissionTask = Task { @MainActor () -> Int in
+      var count = 0
+      for await _ in stream {
+        count += 1
+        if count >= 3 { break }
+      }
+      return count
+    }
+
+    // Start reactive observation BEFORE syncing to verify reconciliation does not bounce back.
+    coordinator.start()
+    await coordinator.syncOfflineTileProvider()
+
+    try? await Task.sleep(for: .milliseconds(80))
+    emissionTask.cancel()
+    let streamEmissions = await emissionTask.value
+
+    #expect(countingProvider.reloadCount.withLock { $0 } == 1)
+    #expect(streamEmissions == 1)
+    #expect(downloadRepository.downloads.allSatisfy { $0.requiresV3Compatibility == true })
+
+    await countingProvider.close()
   }
 }

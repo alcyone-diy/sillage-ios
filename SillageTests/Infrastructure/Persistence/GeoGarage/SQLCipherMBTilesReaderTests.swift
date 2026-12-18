@@ -314,4 +314,213 @@ final class SQLCipherMBTilesReaderTests: XCTestCase {
     XCTAssertEqual(retrievedData, tileData, "Reader must adaptively fall back to v3 and read tile when v4 default fails")
     await reader.close()
   }
+
+  // MARK: - Exact SQLite Tile Bounds Index
+
+  func testReader_loadsExactPerZoomXYZBoundsFromSQLiteIndex() async throws {
+    let tempDirURL = try XCTUnwrap(self.tempDirURL)
+    let dbURL = tempDirURL.appendingPathComponent("bounds_multi_zoom.mbtiles")
+    let encryptionKey = "test_bounds_key"
+
+    var db: OpaquePointer?
+    XCTAssertEqual(sqlite3_open_v2(dbURL.path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil), SQLITE_OK)
+    let openDB = try XCTUnwrap(db)
+
+    let keyData = Data(encryptionKey.utf8)
+    let keyResult = keyData.withUnsafeBytes { rawBuffer in
+      sqlite3_key(openDB, rawBuffer.baseAddress, Int32(keyData.count))
+    }
+    XCTAssertEqual(keyResult, SQLITE_OK)
+
+    let schemaSQL = """
+    CREATE TABLE metadata (name text, value text);
+    CREATE TABLE tiles (zoom_level integer, tile_column integer, tile_row integer, tile_data blob);
+    CREATE UNIQUE INDEX tile_index ON tiles (zoom_level, tile_column, tile_row);
+    """
+    XCTAssertEqual(sqlite3_exec(openDB, schemaSQL, nil, nil, nil), SQLITE_OK)
+
+    let tiles: [(z: Int, x: Int, y: Int, payload: String)] = [
+      (z: 10, x: 500, y: 300, payload: "Z10_MIN"),
+      (z: 10, x: 505, y: 312, payload: "Z10_MAX"),
+      (z: 12, x: 2048, y: 1360, payload: "Z12_ONLY")
+    ]
+    let insertSQL = "INSERT INTO tiles (zoom_level, tile_column, tile_row, tile_data) VALUES (?, ?, ?, ?);"
+    for tile in tiles {
+      var stmt: OpaquePointer?
+      XCTAssertEqual(sqlite3_prepare_v2(openDB, insertSQL, -1, &stmt, nil), SQLITE_OK)
+      let insertStmt = try XCTUnwrap(stmt)
+      let tmsY = (1 << tile.z) - 1 - tile.y
+      let payload = Data(tile.payload.utf8)
+      sqlite3_bind_int(insertStmt, 1, Int32(tile.z))
+      sqlite3_bind_int(insertStmt, 2, Int32(tile.x))
+      sqlite3_bind_int(insertStmt, 3, Int32(tmsY))
+      payload.withUnsafeBytes { rawBuffer in
+        sqlite3_bind_blob(insertStmt, 4, rawBuffer.baseAddress, Int32(payload.count), nil)
+        XCTAssertEqual(sqlite3_step(insertStmt), SQLITE_DONE)
+      }
+      sqlite3_finalize(insertStmt)
+    }
+    sqlite3_close_v2(openDB)
+
+    let reader = try SQLCipherMBTilesReader(
+      fileURL: dbURL,
+      encryptionKey: encryptionKey
+    )
+
+    let bounds = try XCTUnwrap(reader.tileBounds)
+    XCTAssertEqual(
+      bounds.rangesByZoom[10],
+      MBTilesTileBounds.ZoomRange(minX: 500, maxX: 505, minY: 300, maxY: 312)
+    )
+    XCTAssertEqual(
+      bounds.rangesByZoom[12],
+      MBTilesTileBounds.ZoomRange(minX: 2048, maxX: 2048, minY: 1360, maxY: 1360)
+    )
+    XCTAssertNil(bounds.rangesByZoom[11])
+
+    XCTAssertTrue(bounds.mayContain(z: 10, x: 500, y: 300))
+    XCTAssertTrue(bounds.mayContain(z: 10, x: 505, y: 312))
+    XCTAssertFalse(bounds.mayContain(z: 10, x: 499, y: 300))
+    XCTAssertFalse(bounds.mayContain(z: 10, x: 506, y: 312))
+    XCTAssertFalse(bounds.mayContain(z: 10, x: 500, y: 299))
+    XCTAssertFalse(bounds.mayContain(z: 10, x: 500, y: 313))
+    XCTAssertFalse(bounds.mayContain(z: 11, x: 1000, y: 600))
+
+    let hit = await reader.tile(z: 10, x: 500, y: 300)
+    XCTAssertEqual(hit, Data("Z10_MIN".utf8))
+    let miss = await reader.tile(z: 10, x: 499, y: 300)
+    XCTAssertNil(miss)
+
+    await reader.close()
+  }
+
+  func testReader_failsOpenWhenTileBoundsQueryEncountersInvalidRowTypes() async throws {
+    let tempDirURL = try XCTUnwrap(self.tempDirURL)
+    let dbURL = tempDirURL.appendingPathComponent("bounds_corrupt_row.mbtiles")
+    let encryptionKey = "test_fail_open_key"
+
+    var db: OpaquePointer?
+    XCTAssertEqual(sqlite3_open_v2(dbURL.path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil), SQLITE_OK)
+    let openDB = try XCTUnwrap(db)
+
+    let keyData = Data(encryptionKey.utf8)
+    let keyResult = keyData.withUnsafeBytes { rawBuffer in
+      sqlite3_key(openDB, rawBuffer.baseAddress, Int32(keyData.count))
+    }
+    XCTAssertEqual(keyResult, SQLITE_OK)
+
+    let schemaSQL = """
+    CREATE TABLE metadata (name text, value text);
+    CREATE TABLE tiles (zoom_level integer, tile_column integer, tile_row integer, tile_data blob);
+    """
+    XCTAssertEqual(sqlite3_exec(openDB, schemaSQL, nil, nil, nil), SQLITE_OK)
+
+    // Insert one valid tile plus one row with NULL coordinates so GROUP BY produces NULL min/max.
+    let validPayload = Data("VALID_FAIL_OPEN_TILE".utf8)
+    let z = 9
+    let x = 250
+    let y = 180
+    let tmsY = (1 << z) - 1 - y
+    var stmt: OpaquePointer?
+    let insertSQL = "INSERT INTO tiles (zoom_level, tile_column, tile_row, tile_data) VALUES (?, ?, ?, ?);"
+    XCTAssertEqual(sqlite3_prepare_v2(openDB, insertSQL, -1, &stmt, nil), SQLITE_OK)
+    let insertStmt = try XCTUnwrap(stmt)
+    sqlite3_bind_int(insertStmt, 1, Int32(z))
+    sqlite3_bind_int(insertStmt, 2, Int32(x))
+    sqlite3_bind_int(insertStmt, 3, Int32(tmsY))
+    validPayload.withUnsafeBytes { rawBuffer in
+      sqlite3_bind_blob(insertStmt, 4, rawBuffer.baseAddress, Int32(validPayload.count), nil)
+      XCTAssertEqual(sqlite3_step(insertStmt), SQLITE_DONE)
+    }
+    sqlite3_finalize(insertStmt)
+
+    let badRowSQL = "INSERT INTO tiles (zoom_level, tile_column, tile_row, tile_data) VALUES (NULL, NULL, NULL, NULL);"
+    XCTAssertEqual(sqlite3_exec(openDB, badRowSQL, nil, nil, nil), SQLITE_OK)
+    sqlite3_close_v2(openDB)
+
+    let reader = try SQLCipherMBTilesReader(
+      fileURL: dbURL,
+      encryptionKey: encryptionKey
+    )
+
+    XCTAssertNil(reader.tileBounds, "Unexpected NULL/non-integer rows must fail-open with nil bounds")
+    let retrieved = await reader.tile(z: z, x: x, y: y)
+    XCTAssertEqual(retrieved, validPayload, "Valid tiles must remain readable when bounds indexing fails open")
+
+    await reader.close()
+  }
+
+  func testReader_loadsEmptyBoundsForEmptyTilesTable() async throws {
+    let tempDirURL = try XCTUnwrap(self.tempDirURL)
+    let dbURL = tempDirURL.appendingPathComponent("bounds_empty.mbtiles")
+    let encryptionKey = "test_empty_bounds_key"
+
+    var db: OpaquePointer?
+    XCTAssertEqual(sqlite3_open_v2(dbURL.path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil), SQLITE_OK)
+    let openDB = try XCTUnwrap(db)
+    let keyData = Data(encryptionKey.utf8)
+    _ = keyData.withUnsafeBytes { rawBuffer in
+      sqlite3_key(openDB, rawBuffer.baseAddress, Int32(keyData.count))
+    }
+    let schemaSQL = """
+    CREATE TABLE metadata (name text, value text);
+    CREATE TABLE tiles (zoom_level integer, tile_column integer, tile_row integer, tile_data blob);
+    """
+    XCTAssertEqual(sqlite3_exec(openDB, schemaSQL, nil, nil, nil), SQLITE_OK)
+    sqlite3_close_v2(openDB)
+
+    let reader = try SQLCipherMBTilesReader(fileURL: dbURL, encryptionKey: encryptionKey)
+    XCTAssertEqual(reader.tileBounds, MBTilesTileBounds(rangesByZoom: [:]))
+    let missing = await reader.tile(z: 10, x: 500, y: 300)
+    XCTAssertNil(missing)
+    await reader.close()
+  }
+
+  func testReader_failsOpenWhenTileCoordinatesAreOutOfRange() async throws {
+    let tempDirURL = try XCTUnwrap(self.tempDirURL)
+    let dbURL = tempDirURL.appendingPathComponent("bounds_out_of_range.mbtiles")
+    let encryptionKey = "test_out_of_range_key"
+
+    var db: OpaquePointer?
+    XCTAssertEqual(sqlite3_open_v2(dbURL.path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil), SQLITE_OK)
+    let openDB = try XCTUnwrap(db)
+    let keyData = Data(encryptionKey.utf8)
+    _ = keyData.withUnsafeBytes { rawBuffer in
+      sqlite3_key(openDB, rawBuffer.baseAddress, Int32(keyData.count))
+    }
+    let schemaSQL = """
+    CREATE TABLE metadata (name text, value text);
+    CREATE TABLE tiles (zoom_level integer, tile_column integer, tile_row integer, tile_data blob);
+    """
+    XCTAssertEqual(sqlite3_exec(openDB, schemaSQL, nil, nil, nil), SQLITE_OK)
+
+    // Insert one valid tile plus one out-of-range row (zoom > 30 and negative column).
+    let validPayload = Data("VALID_OOR_TILE".utf8)
+    let z = 8
+    let x = 100
+    let y = 70
+    let tmsY = (1 << z) - 1 - y
+    var stmt: OpaquePointer?
+    let insertSQL = "INSERT INTO tiles (zoom_level, tile_column, tile_row, tile_data) VALUES (?, ?, ?, ?);"
+    XCTAssertEqual(sqlite3_prepare_v2(openDB, insertSQL, -1, &stmt, nil), SQLITE_OK)
+    let insertStmt = try XCTUnwrap(stmt)
+    sqlite3_bind_int(insertStmt, 1, Int32(z))
+    sqlite3_bind_int(insertStmt, 2, Int32(x))
+    sqlite3_bind_int(insertStmt, 3, Int32(tmsY))
+    validPayload.withUnsafeBytes { rawBuffer in
+      sqlite3_bind_blob(insertStmt, 4, rawBuffer.baseAddress, Int32(validPayload.count), nil)
+      XCTAssertEqual(sqlite3_step(insertStmt), SQLITE_DONE)
+    }
+    sqlite3_finalize(insertStmt)
+
+    let oorSQL = "INSERT INTO tiles (zoom_level, tile_column, tile_row, tile_data) VALUES (31, -1, 0, X'01');"
+    XCTAssertEqual(sqlite3_exec(openDB, oorSQL, nil, nil, nil), SQLITE_OK)
+    sqlite3_close_v2(openDB)
+
+    let reader = try SQLCipherMBTilesReader(fileURL: dbURL, encryptionKey: encryptionKey)
+    XCTAssertNil(reader.tileBounds, "Out-of-range zoom or coordinates must fail-open with nil bounds")
+    let retrieved = await reader.tile(z: z, x: x, y: y)
+    XCTAssertEqual(retrieved, validPayload)
+    await reader.close()
+  }
 }

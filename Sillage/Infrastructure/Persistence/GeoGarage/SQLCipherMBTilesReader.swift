@@ -21,6 +21,10 @@ final class SQLCipherMBTilesReader: SQLCipherMBTilesReaderProtocol, Sendable {
     pool.effectiveRequiresV3Compatibility
   }
 
+  var tileBounds: MBTilesTileBounds? {
+    pool.tileBounds
+  }
+
   // MARK: - Initializer
 
   /// Initializes the reader and pre-warms the SQLite connection pool.
@@ -55,6 +59,12 @@ final class SQLCipherMBTilesReader: SQLCipherMBTilesReaderProtocol, Sendable {
     guard z >= 0, z <= 30 else { return nil }
     let gridSize = 1 << z
     guard x >= 0, x < gridSize, y >= 0, y < gridSize else { return nil }
+
+    // Short-circuit before borrowing a SQLite handle when exact SQLite bounds exclude this tile.
+    // Fails open when `tileBounds` is nil.
+    if let bounds = pool.tileBounds, !bounds.mayContain(z: z, x: x, y: y) {
+      return nil
+    }
 
     let handle: SQLiteConnectionHandle
     do {

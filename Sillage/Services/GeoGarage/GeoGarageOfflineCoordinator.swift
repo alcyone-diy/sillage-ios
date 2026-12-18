@@ -30,9 +30,29 @@ final class GeoGarageOfflineCoordinator {
   private let onOfflineReadersOpened: @MainActor () -> Void
   private let onProtectedDataHydrationRequired: @MainActor () -> Void
 
+  /// Download attributes that affect which MBTiles readers are open and their lookup precedence.
+  /// Including `md5` ensures an in-place archive replacement at the same `relativePath` reopens
+  /// the SQLite handle instead of reading a stale unlinked inode, while metadata-only edits
+  /// (`customName`, `fileSize`, `requiresV3Compatibility`) do not trigger redundant reloads.
+  private struct DownloadReaderIdentity: Equatable, Sendable {
+    let id: UUID
+    let layerID: String
+    let relativePath: String
+    let md5: String
+
+    init(_ download: OfflineChartDownload) {
+      self.id = download.id
+      self.layerID = download.layerID
+      self.relativePath = download.relativePath
+      self.md5 = download.md5
+    }
+  }
+
   private var isStarted: Bool = false
   private var isRehydrating: Bool = false
   private var didConfigureTileProxy: Bool = false
+  private var syncGeneration: UInt64 = 0
+  private var lastSyncedDownloadIdentities: [DownloadReaderIdentity]?
   private var downloadsObservationTask: Task<Void, Never>?
   private var customerIDObservationTask: Task<Void, Never>?
   private var syncTask: Task<Void, Never>?
@@ -64,26 +84,43 @@ final class GeoGarageOfflineCoordinator {
 
   // MARK: - Factory & TileProxy Configuration
 
-  /// Creates the `GeoGarageOfflineTileProvider` with V3 compatibility reconciliation
-  /// wired back into `downloadRepository`.
+  /// Creates the `GeoGarageOfflineTileProvider` with batched V3 compatibility reconciliation
+  /// wired back into `downloadRepository` as a single database write.
   static func makeOfflineTileProvider(
     downloadRepository: any GeoGarageDownloadRepositoryProtocol
   ) -> GeoGarageOfflineTileProvider {
     GeoGarageOfflineTileProvider(
-      onCompatibilityMismatch: { [weak downloadRepository] downloadID, correctedRequiresV3 in
-        guard let repo = downloadRepository else { return }
-        guard let download = await MainActor.run(body: {
-          repo.downloads.first(where: { $0.id == downloadID })
-        }) else { return }
-        let updated = download.updatingRequiresV3Compatibility(correctedRequiresV3)
-        do {
-          try await repo.save(updated)
-          Logger.caas.info("Reconciled requiresV3Compatibility=\(correctedRequiresV3, privacy: .public) for package \(downloadID.uuidString, privacy: .public) in database.")
-        } catch {
-          Logger.caas.error("Failed to reconcile requiresV3Compatibility for package \(downloadID.uuidString, privacy: .public): \(error.localizedDescription, privacy: .public)")
-        }
+      onCompatibilityMismatch: { [weak downloadRepository] reconciliations in
+        guard let repo = downloadRepository, !reconciliations.isEmpty else { return }
+        await Self.reconcileCompatibilityMismatches(reconciliations, in: repo)
       }
     )
+  }
+
+  /// Reads current download records and initiates the single batched `save` in one `@MainActor`
+  /// turn so no concurrent metadata edit (e.g. `customName`) can slip between read and write start.
+  private static func reconcileCompatibilityMismatches(
+    _ reconciliations: [GeoGarageOfflineTileProvider.CompatibilityReconciliation],
+    in repository: any GeoGarageDownloadRepositoryProtocol
+  ) async {
+    let downloadsByID = Dictionary(
+      repository.downloads.map { ($0.id, $0) },
+      uniquingKeysWith: { first, _ in first }
+    )
+    let updates = reconciliations.compactMap { item -> OfflineChartDownload? in
+      guard let download = downloadsByID[item.downloadID],
+            download.requiresV3Compatibility != item.requiresV3Compatibility else {
+        return nil
+      }
+      return download.updatingRequiresV3Compatibility(item.requiresV3Compatibility)
+    }
+    guard !updates.isEmpty else { return }
+    do {
+      try await repository.save(updates)
+      Logger.caas.info("Reconciled requiresV3Compatibility for \(updates.count, privacy: .public) package(s) in database.")
+    } catch {
+      Logger.caas.error("Failed to reconcile requiresV3Compatibility for \(updates.count, privacy: .public) package(s): \(error.localizedDescription, privacy: .public)")
+    }
   }
 
   /// Configures `TileProxyURLProtocol` with the offline tile provider and a rate-limited
@@ -143,7 +180,7 @@ final class GeoGarageOfflineCoordinator {
     downloadsObservationTask = Task { @MainActor [weak self] in
       for await _ in downloadsStream {
         guard !Task.isCancelled, let self else { break }
-        self.scheduleSync()
+        self.handleDownloadsDidChange()
       }
     }
 
@@ -159,6 +196,8 @@ final class GeoGarageOfflineCoordinator {
   /// and resets static `TileProxyURLProtocol` dependencies if configured by this coordinator.
   func stop() {
     isStarted = false
+    syncGeneration &+= 1
+    lastSyncedDownloadIdentities = nil
     downloadsObservationTask?.cancel()
     downloadsObservationTask = nil
     customerIDObservationTask?.cancel()
@@ -203,6 +242,15 @@ final class GeoGarageOfflineCoordinator {
     return stillDeferred ? .deferredForProtectedData : .hydrated
   }
 
+  private func handleDownloadsDidChange() {
+    guard !isRehydrating else { return }
+    let currentIdentities = downloadRepository.downloads.map(DownloadReaderIdentity.init)
+    if let lastSyncedDownloadIdentities, currentIdentities == lastSyncedDownloadIdentities {
+      return
+    }
+    scheduleSync()
+  }
+
   private func scheduleSync() {
     guard !isRehydrating else { return }
     syncTask?.cancel()
@@ -232,6 +280,8 @@ final class GeoGarageOfflineCoordinator {
       }
       Logger.caas.error("Failed to read GeoGarage package secret from Keychain: \(error.localizedDescription, privacy: .public)")
       guard !Task.isCancelled else { return .hydrated }
+      syncGeneration &+= 1
+      lastSyncedDownloadIdentities = nil
       await offlineTileProvider.close()
       return .hydrated
     }
@@ -242,18 +292,32 @@ final class GeoGarageOfflineCoordinator {
       return .deferredForProtectedData
     }
 
-    guard let secret,
+    guard let secret, !secret.isEmpty,
           let customerID = preferencesService.geoGarageCustomerID,
           !customerID.isEmpty else {
+      syncGeneration &+= 1
+      lastSyncedDownloadIdentities = nil
       await offlineTileProvider.close()
       return .hydrated
     }
 
+    let downloads = downloadRepository.downloads
+    // Record the synced reader identities before awaiting `reloadDownloads` so that batched V3
+    // reconciliation writes emitted inside `reloadDownloads` are recognized as metadata-only
+    // and never trigger a recursive reload loop.
+    syncGeneration &+= 1
+    let mySyncGeneration = syncGeneration
+    lastSyncedDownloadIdentities = downloads.map(DownloadReaderIdentity.init)
     await offlineTileProvider.reloadDownloads(
-      downloadRepository.downloads,
+      downloads,
       sharedSecret: secret,
       customerID: customerID
     )
+    // If this reload was cancelled and not superseded by a newer sync, clear the cached
+    // identities so the aborted state is not treated as synced.
+    if Task.isCancelled, syncGeneration == mySyncGeneration {
+      lastSyncedDownloadIdentities = nil
+    }
     return .hydrated
   }
 
@@ -344,14 +408,23 @@ final class GeoGarageOfflineCoordinator {
   /// Reopens the offline readers with freshly fetched credentials.
   private func openOfflineReaders(with packageSecret: String, customerID: String) async {
     onOfflineReadersOpened()
-    guard !customerID.isEmpty else {
+    guard !packageSecret.isEmpty, !customerID.isEmpty else {
+      syncGeneration &+= 1
+      lastSyncedDownloadIdentities = nil
       await offlineTileProvider.close()
       return
     }
+    let downloads = downloadRepository.downloads
+    syncGeneration &+= 1
+    let mySyncGeneration = syncGeneration
+    lastSyncedDownloadIdentities = downloads.map(DownloadReaderIdentity.init)
     await offlineTileProvider.reloadDownloads(
-      downloadRepository.downloads,
+      downloads,
       sharedSecret: packageSecret,
       customerID: customerID
     )
+    if Task.isCancelled, syncGeneration == mySyncGeneration {
+      lastSyncedDownloadIdentities = nil
+    }
   }
 }

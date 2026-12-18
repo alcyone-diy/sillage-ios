@@ -101,6 +101,56 @@ final class GeoGarageDownloadRepositoryTests: XCTestCase {
     XCTAssertEqual(repository.downloads.count, 2)
   }
 
+  func testSaveBatch_persistsAtomicallyAndNotifiesStreamOnce() async throws {
+    let older = makeDownload(layerID: "shom", downloadDate: Date(timeIntervalSince1970: 1_000_000))
+    let newer = makeDownload(layerID: "noaa", downloadDate: Date(timeIntervalSince1970: 2_000_000))
+
+    let stream = repository.downloadsDidChangeStream
+    let emissionCounterTask = Task { @MainActor () -> Int in
+      var count = 0
+      for await _ in stream {
+        count += 1
+        if count >= 2 { break }
+      }
+      return count
+    }
+
+    try await repository.save([older, newer])
+
+    // Allow any buffered stream delivery to drain.
+    await Task.yield()
+    try await Task.sleep(for: .milliseconds(25))
+    emissionCounterTask.cancel()
+    let emissions = await emissionCounterTask.value
+
+    XCTAssertEqual(emissions, 1, "Batch save must notify downloadsDidChangeStream exactly once")
+    XCTAssertEqual(repository.downloads.map(\.id), [newer.id, older.id])
+
+    let freshRepository = GeoGarageDownloadRepository(databaseManager: dbManager)
+    await freshRepository.load()
+    XCTAssertEqual(freshRepository.downloads.map(\.id), [newer.id, older.id])
+  }
+
+  func testSaveBatch_emptyArrayIsNoOpAndDoesNotEmit() async throws {
+    let stream = repository.downloadsDidChangeStream
+    let emissionCounterTask = Task { @MainActor () -> Int in
+      var count = 0
+      for await _ in stream {
+        count += 1
+      }
+      return count
+    }
+
+    try await repository.save([])
+    await Task.yield()
+    try await Task.sleep(for: .milliseconds(25))
+    emissionCounterTask.cancel()
+    let emissions = await emissionCounterTask.value
+
+    XCTAssertEqual(emissions, 0, "Empty batch save must not notify downloadsDidChangeStream")
+    XCTAssertTrue(repository.downloads.isEmpty)
+  }
+
   func testSave_maintainsDescendingOrderWhenInsertingOlderDownload() async throws {
     let newer = makeDownload(layerID: "shom", downloadDate: Date(timeIntervalSince1970: 2_000_000))
     let older = makeDownload(layerID: "noaa", downloadDate: Date(timeIntervalSince1970: 1_000_000))
