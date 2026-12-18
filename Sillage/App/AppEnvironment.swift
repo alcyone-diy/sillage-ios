@@ -474,6 +474,8 @@ final class AppEnvironment {
       preferencesService: preferencesService,
       anchorService: anchorService,
       waypointService: navServices.waypointService,
+      routeService: navServices.routeService,
+      routeBuilderViewModel: chartViewModel.routeBuilderViewModel,
       activeNavigationService: navServices.activeNavigationService
     )
 

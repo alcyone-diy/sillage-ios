@@ -316,8 +316,7 @@ struct MapStyleStateSynchronizerTests {
     let anchor = AnchorVisualState(
       status: .armed,
       pointCoordinate: Self.laRochelle,
-      radius: Measurement(value: 40.0, unit: .meters),
-      vesselCoordinate: Self.ileDeRe
+      radius: Measurement(value: 40.0, unit: .meters)
     )
     current = makeBaselineSnapshot(
       offlineMask: mask,

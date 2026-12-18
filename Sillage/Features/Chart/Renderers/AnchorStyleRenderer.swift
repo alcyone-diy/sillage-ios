@@ -135,25 +135,157 @@ enum AnchorStyleRenderer {
     }
   }
 
-  static func updateAnchor(state: AnchorVisualState?, in style: MLNStyle) {
-    let features = MapLibreFeatureFactory.createAnchorFeatures(from: state)
+  /// Sub-domains independently diffed inside `AnchorStyleRenderer.updateAnchor` so updating a single
+  /// property (e.g. appending a swing point or adjusting radius) never rebuilds unchanged MapLibre sources.
+  struct DirtyDomains: OptionSet, Equatable, Sendable {
+    let rawValue: UInt8
 
-    if let radiusSource = style.source(withIdentifier: MapSourceIdentifier.anchorRadius.rawValue) as? MLNShapeSource {
-      radiusSource.shape = features.radiusFeature
+    static let point           = DirtyDomains(rawValue: 1 << 0)
+    static let radius          = DirtyDomains(rawValue: 1 << 1)
+    static let swing           = DirtyDomains(rawValue: 1 << 2)
+    static let rode            = DirtyDomains(rawValue: 1 << 3)
+    static let rodeDashPattern = DirtyDomains(rawValue: 1 << 4)
+  }
+
+  /// Per-map-style diff cache owned by `MapStyleStateSynchronizer` and explicitly reset on every
+  /// `reloadStyle` so fresh `MLNStyle` instances always receive a full populate without stale skips.
+  struct RenderCache: Equatable, Sendable {
+    private struct PointKey: Equatable, Sendable {
+      let status: AnchorVisualStatus
+      let pointCoordinate: CLLocationCoordinate2D
     }
-    if let swingSource = style.source(withIdentifier: MapSourceIdentifier.anchorSwing.rawValue) as? MLNShapeSource {
-      swingSource.shape = features.swingLineFeature
+
+    private struct RadiusKey: Equatable, Sendable {
+      let status: AnchorVisualStatus
+      let pointCoordinate: CLLocationCoordinate2D
+      let radius: Measurement<UnitLength>
     }
-    if let rodeSource = style.source(withIdentifier: MapSourceIdentifier.anchorRode.rawValue) as? MLNShapeSource {
-      rodeSource.shape = features.rodeLineFeature
+
+    private struct SwingKey: Equatable, Sendable {
+      let status: AnchorVisualStatus
+      let coordinates: [CLLocationCoordinate2D]
+
+      static func == (lhs: SwingKey, rhs: SwingKey) -> Bool {
+        guard lhs.status == rhs.status, lhs.coordinates.count == rhs.coordinates.count else {
+          return false
+        }
+        let sameBuffer = lhs.coordinates.withUnsafeBufferPointer { l in
+          rhs.coordinates.withUnsafeBufferPointer { r in l.baseAddress == r.baseAddress }
+        }
+        return sameBuffer || lhs.coordinates == rhs.coordinates
+      }
     }
-    if let pointSource = style.source(withIdentifier: MapSourceIdentifier.anchorPoint.rawValue) as? MLNShapeSource {
-      pointSource.shape = features.pointFeature
+
+    private enum RodeDashKind: Equatable, Sendable {
+      case unapplied
+      case standard
+      case armed
+      case solid
+
+      init(status: AnchorVisualStatus) {
+        switch status {
+        case .setup, .dropped:
+          self = .standard
+        case .armed:
+          self = .armed
+        case .dragging:
+          self = .solid
+        }
+      }
+    }
+
+    private(set) var hasApplied = false
+    private var lastPointKey: PointKey?
+    private var lastRadiusKey: RadiusKey?
+    private var lastSwingKey: SwingKey?
+    private var lastRodeDash: RodeDashKind = .unapplied
+
+    mutating func reset() {
+      hasApplied = false
+      lastPointKey = nil
+      lastRadiusKey = nil
+      lastSwingKey = nil
+      lastRodeDash = .unapplied
+    }
+
+    mutating func computeDirtyDomains(for state: AnchorVisualState?) -> DirtyDomains {
+      let nextPointKey = state.map { PointKey(status: $0.status, pointCoordinate: $0.pointCoordinate) }
+      let nextRadiusKey = state.flatMap { anchorState in
+        anchorState.radius.map {
+          RadiusKey(status: anchorState.status, pointCoordinate: anchorState.pointCoordinate, radius: $0)
+        }
+      }
+      let nextSwingKey: SwingKey? = {
+        guard let state, state.swingCoordinates.count >= 2 else { return nil }
+        return SwingKey(status: state.status, coordinates: state.swingCoordinates)
+      }()
+
+      if !hasApplied {
+        hasApplied = true
+        lastPointKey = nextPointKey
+        lastRadiusKey = nextRadiusKey
+        lastSwingKey = nextSwingKey
+        var dirty: DirtyDomains = [.point, .radius, .swing, .rode]
+        if let status = state?.status {
+          lastRodeDash = RodeDashKind(status: status)
+          dirty.insert(.rodeDashPattern)
+        }
+        return dirty
+      }
+
+      var dirty: DirtyDomains = []
+      if nextPointKey != lastPointKey {
+        lastPointKey = nextPointKey
+        dirty.insert(.point)
+      }
+      if nextRadiusKey != lastRadiusKey {
+        lastRadiusKey = nextRadiusKey
+        dirty.insert(.radius)
+      }
+      if nextSwingKey != lastSwingKey {
+        lastSwingKey = nextSwingKey
+        dirty.insert(.swing)
+      }
+      if let status = state?.status {
+        let nextDash = RodeDashKind(status: status)
+        if nextDash != lastRodeDash {
+          lastRodeDash = nextDash
+          dirty.insert(.rodeDashPattern)
+        }
+      }
+      return dirty
+    }
+  }
+
+  static func updateAnchor(
+    state: AnchorVisualState?,
+    in style: MLNStyle,
+    cache: inout RenderCache
+  ) {
+    let dirty = cache.computeDirtyDomains(for: state)
+    guard !dirty.isEmpty else { return }
+
+    if dirty.contains(.radius),
+       let radiusSource = style.source(withIdentifier: MapSourceIdentifier.anchorRadius.rawValue) as? MLNShapeSource {
+      radiusSource.shape = MapLibreFeatureFactory.createAnchorRadiusFeature(from: state)
+    }
+    if dirty.contains(.swing),
+       let swingSource = style.source(withIdentifier: MapSourceIdentifier.anchorSwing.rawValue) as? MLNShapeSource {
+      swingSource.shape = MapLibreFeatureFactory.createAnchorSwingFeature(from: state)
+    }
+    if dirty.contains(.rode),
+       let rodeSource = style.source(withIdentifier: MapSourceIdentifier.anchorRode.rawValue) as? MLNShapeSource {
+      rodeSource.shape = nil
+    }
+    if dirty.contains(.point),
+       let pointSource = style.source(withIdentifier: MapSourceIdentifier.anchorPoint.rawValue) as? MLNShapeSource {
+      pointSource.shape = MapLibreFeatureFactory.createAnchorPointFeature(from: state)
     }
 
     // `MLNLineStyleLayer.lineDashPattern` does not support feature-attribute expressions in MapLibre Native;
-    // update the non-theme dash pattern structurally when anchor status changes.
-    if let status = state?.status,
+    // update the non-theme dash pattern structurally only when the anchor dash style actually changes.
+    if dirty.contains(.rodeDashPattern),
+       let status = state?.status,
        let rodeLayer = style.layer(withIdentifier: MapLayerIdentifier.anchorRodeLine.rawValue) as? MLNLineStyleLayer {
       if let pattern = rodeDashPattern(for: status) {
         rodeLayer.lineDashPattern = NSExpression(forConstantValue: pattern)

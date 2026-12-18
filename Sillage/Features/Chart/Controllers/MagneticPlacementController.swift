@@ -47,7 +47,7 @@ final class MagneticPlacementController {
     in mapView: MLNMapView,
     chartViewModel: ChartViewModel,
     theme: MarineTheme,
-    snapCandidatesProvider: @escaping @MainActor (MLNMapView) -> [WaypointSnapCandidate]
+    snapSourceProvider: @escaping @MainActor () -> WaypointSnapSource
   ) {
     let isActive = chartViewModel.interactionState.isMagneticPlacementActive
     guard isActive != wasPlacementActive else { return }
@@ -61,7 +61,7 @@ final class MagneticPlacementController {
         chartViewModel: chartViewModel,
         theme: theme,
         acquires: false,
-        snapCandidatesProvider: snapCandidatesProvider
+        snapSourceProvider: snapSourceProvider
       )
     }
   }
@@ -82,14 +82,14 @@ final class MagneticPlacementController {
     in mapView: MLNMapView,
     chartViewModel: ChartViewModel,
     theme: MarineTheme,
-    snapCandidatesProvider: (MLNMapView) -> [WaypointSnapCandidate]
+    snapSourceProvider: () -> WaypointSnapSource
   ) {
     guard let (snap, reticlePoint) = evaluate(
       in: mapView,
       chartViewModel: chartViewModel,
       theme: theme,
       acquires: capture.isUserPanMoveActive,
-      snapCandidatesProvider: snapCandidatesProvider
+      snapSourceProvider: snapSourceProvider
     ) else {
       capture.forgetPanStartTarget()
       return
@@ -104,7 +104,7 @@ final class MagneticPlacementController {
     in mapView: MLNMapView,
     chartViewModel: ChartViewModel,
     theme: MarineTheme,
-    snapCandidatesProvider: (MLNMapView) -> [WaypointSnapCandidate]
+    snapSourceProvider: () -> WaypointSnapSource
   ) {
     // Read before `regionDidChange()` clears it: only the end of a user pan may acquire a waypoint.
     let acquires = capture.isUserPanMoveActive
@@ -117,7 +117,7 @@ final class MagneticPlacementController {
       chartViewModel: chartViewModel,
       theme: theme,
       acquires: acquires,
-      snapCandidatesProvider: snapCandidatesProvider
+      snapSourceProvider: snapSourceProvider
     )
     // Unlike the callout, a waypoint that was merely kept (after a zoom, a programmatic move) never pulls the map at rest:
     // a pinch to refine a position next to a waypoint must not end with the map jumping.
@@ -143,7 +143,7 @@ final class MagneticPlacementController {
     chartViewModel: ChartViewModel,
     theme: MarineTheme,
     acquires: Bool,
-    snapCandidatesProvider: (MLNMapView) -> [WaypointSnapCandidate]
+    snapSourceProvider: () -> WaypointSnapSource
   ) -> (snap: WaypointSnapResult, reticlePoint: CGPoint)? {
     guard chartViewModel.interactionState.isMagneticPlacementActive, mapView.bounds.width > 0, mapView.bounds.height > 0 else {
       if chartViewModel.magneticAimWaypointID != nil {
@@ -154,22 +154,26 @@ final class MagneticPlacementController {
 
     // The placement crosshair is drawn at the center of the viewport.
     let reticlePoint = CGPoint(x: mapView.bounds.midX, y: mapView.bounds.midY)
-    let candidates = snapCandidatesProvider(mapView)
+    let source = snapSourceProvider()
     let attachedTarget = chartViewModel.magneticAimWaypointID.map { MagneticSnapTarget.waypoint($0) }
     let rawSnap: WaypointSnapResult?
     if acquires {
       rawSnap = WaypointMagneticSnap.evaluate(
         reticlePoint: reticlePoint,
-        candidates: candidates,
+        source: source,
         currentlySnappedTarget: attachedTarget,
-        isGloveMode: theme.isGloveMode
+        isGloveMode: theme.isGloveMode,
+        project: { mapView.convert($0, toPointTo: mapView) },
+        unproject: { mapView.convert($0, toCoordinateFrom: mapView) }
       )
     } else {
       rawSnap = WaypointMagneticSnap.evaluateHolding(
         reticlePoint: reticlePoint,
-        candidates: candidates,
+        source: source,
         attachedTarget: attachedTarget,
-        isGloveMode: theme.isGloveMode
+        isGloveMode: theme.isGloveMode,
+        project: { mapView.convert($0, toPointTo: mapView) },
+        unproject: { mapView.convert($0, toCoordinateFrom: mapView) }
       )
     }
 

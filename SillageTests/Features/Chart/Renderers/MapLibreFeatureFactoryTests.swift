@@ -29,8 +29,7 @@ final class MapLibreFeatureFactoryTests: XCTestCase {
     let state = AnchorVisualState(
       status: .setup,
       pointCoordinate: anchorCoord,
-      radius: nil,
-      vesselCoordinate: nil
+      radius: nil
     )
 
     let features = MapLibreFeatureFactory.createAnchorFeatures(from: state)
@@ -47,8 +46,7 @@ final class MapLibreFeatureFactoryTests: XCTestCase {
     let state = AnchorVisualState(
       status: .setup,
       pointCoordinate: anchorCoord,
-      radius: Measurement(value: 50, unit: .meters),
-      vesselCoordinate: nil
+      radius: Measurement(value: 50, unit: .meters)
     )
 
     let features = MapLibreFeatureFactory.createAnchorFeatures(from: state)
@@ -59,29 +57,28 @@ final class MapLibreFeatureFactoryTests: XCTestCase {
     XCTAssertNil(features.rodeLineFeature)
   }
 
-  func testCreateAnchorFeatures_whenDroppedStatusWithVessel_returnsPointRadiusAndRodeLine() {
+  func testCreateAnchorFeatures_whenDroppedStatus_returnsPointAndRadiusWithoutRodeLine() {
     let anchorCoord = CLLocationCoordinate2D(latitude: 47.218, longitude: -1.553)
-    let vesselCoord = CLLocationCoordinate2D(latitude: 47.219, longitude: -1.554)
     let state = AnchorVisualState(
       status: .dropped,
       pointCoordinate: anchorCoord,
-      radius: Measurement(value: 30, unit: .meters),
-      vesselCoordinate: vesselCoord
+      radius: Measurement(value: 30, unit: .meters)
     )
 
     let features = MapLibreFeatureFactory.createAnchorFeatures(from: state)
 
+    XCTAssertNotNil(features.pointFeature)
+    XCTAssertNotNil(features.radiusFeature)
     XCTAssertNil(features.rodeLineFeature)
   }
 
 
-  func testCreateAnchorFeatures_whenArmedStatusWithoutVessel_returnsPointAndRadiusOnly() {
+  func testCreateAnchorFeatures_whenArmedStatus_returnsPointAndRadiusOnly() {
     let anchorCoord = CLLocationCoordinate2D(latitude: 47.218, longitude: -1.553)
     let state = AnchorVisualState(
       status: .armed,
       pointCoordinate: anchorCoord,
-      radius: Measurement(value: 50, unit: .meters),
-      vesselCoordinate: nil
+      radius: Measurement(value: 50, unit: .meters)
     )
 
     let features = MapLibreFeatureFactory.createAnchorFeatures(from: state)
@@ -337,7 +334,6 @@ final class MapLibreFeatureFactoryTests: XCTestCase {
       status: .dragging,
       pointCoordinate: anchorCoord,
       radius: Measurement(value: 40, unit: .meters),
-      vesselCoordinate: swing.last,
       swingCoordinates: swing
     )
 

@@ -83,8 +83,12 @@ enum MapStyleController {
 
   // MARK: - Navigation
 
-  static func updateActiveTrack(points: ArraySlice<TrackPoint>, in style: MLNStyle) {
-    NavigationStyleRenderer.updateActiveTrack(points: points, in: style)
+  static func updateActiveTrack(
+    points: ArraySlice<TrackPoint>,
+    in style: MLNStyle,
+    cache: NavigationStyleRenderer.ActiveTrackPolylineCache
+  ) {
+    NavigationStyleRenderer.updateActiveTrack(points: points, in: style, cache: cache)
   }
 
   static func updateSavedTrack(state: SavedTrackVisualState?, in style: MLNStyle) {
@@ -121,7 +125,11 @@ enum MapStyleController {
     ChartToolsStyleRenderer.updateTargetAimingCrosshair(coordinate: coordinate, in: style)
   }
 
-  static func updateAnchor(state: AnchorVisualState?, in style: MLNStyle) {
-    AnchorStyleRenderer.updateAnchor(state: state, in: style)
+  static func updateAnchor(
+    state: AnchorVisualState?,
+    in style: MLNStyle,
+    cache: inout AnchorStyleRenderer.RenderCache
+  ) {
+    AnchorStyleRenderer.updateAnchor(state: state, in: style, cache: &cache)
   }
 }

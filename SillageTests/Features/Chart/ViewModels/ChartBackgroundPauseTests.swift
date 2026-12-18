@@ -25,6 +25,7 @@ struct ChartBackgroundPauseTests {
     let preferencesService: MockPreferencesService
     let anchorService: AnchorService
     let waypointService: WaypointService
+    let routeService: RouteService
     let activeNavigationService: ActiveNavigationService
   }
 
@@ -67,6 +68,8 @@ struct ChartBackgroundPauseTests {
       anchorService: anchorService,
       databaseManager: db,
       waypointService: waypointService,
+      routeService: routeService,
+      routeBuilderViewModel: chartVM.routeBuilderViewModel,
       activeNavigationService: activeNavigationService,
       autoStart: autoStart
     )
@@ -78,6 +81,7 @@ struct ChartBackgroundPauseTests {
       preferencesService: preferencesService,
       anchorService: anchorService,
       waypointService: waypointService,
+      routeService: routeService,
       activeNavigationService: activeNavigationService
     )
   }
@@ -106,10 +110,12 @@ struct ChartBackgroundPauseTests {
   func testOverlayPausesProjectionsAndHydratesSynchronouslyOnResume() async throws {
     let fixture = try makeFixture()
     fixture.preferencesService.isCOGVectorEnabled = true
+    await fixture.routeService.start()
     fixture.instrumentDampingService.start()
     defer {
       fixture.anchorService.clear()
       fixture.instrumentDampingService.stop()
+      fixture.routeService.stop()
       fixture.overlayVM.stop()
       fixture.chartVM.stop()
     }
@@ -165,11 +171,19 @@ struct ChartBackgroundPauseTests {
     )
     try await fixture.waypointService.saveWaypoint(backgroundWaypoint)
     try await fixture.activeNavigationService.setDestination(waypointID: backgroundWaypoint.id)
+    let backgroundRoute = try await fixture.routeService.createRoute(
+      name: "Background Route",
+      points: [
+        RoutePoint(id: "rp-bg-1", coordinate: CLLocationCoordinate2D(latitude: 46.21, longitude: -1.21)),
+        RoutePoint(id: "rp-bg-2", coordinate: CLLocationCoordinate2D(latitude: 46.22, longitude: -1.22))
+      ]
+    )
 
     // Domain services MUST have processed everything uninterrupted.
     try await waitFor {
       fixture.instrumentDampingService.state?.gpsState == .degraded
         && fixture.anchorService.status == .dragging
+        && fixture.routeService.currentRoutes.contains(where: { $0.id == backgroundRoute.id })
     }
     try await Task.sleep(for: .milliseconds(50))
 
@@ -178,6 +192,7 @@ struct ChartBackgroundPauseTests {
     #expect(fixture.overlayVM.gpsAccuracyVisualState == frozenAccuracy)
     #expect(fixture.overlayVM.anchorVisualState == frozenAnchor)
     #expect(fixture.overlayVM.visibleWaypointVisualStates.isEmpty)
+    #expect(fixture.overlayVM.routeVisualStates.isEmpty)
     #expect(fixture.overlayVM.activeTargetVisualState == nil)
     #expect(fixture.overlayVM.bearingLineVisualState == nil)
 
@@ -190,6 +205,7 @@ struct ChartBackgroundPauseTests {
     #expect(fixture.overlayVM.anchorVisualState?.status == .dragging)
     #expect((fixture.overlayVM.anchorVisualState?.swingCoordinates.count ?? 0) >= 1)
     #expect(fixture.overlayVM.visibleWaypointVisualStates.map(\.id) == ["wp-bg"])
+    #expect(fixture.overlayVM.routeVisualStates.map(\.id) == [backgroundRoute.id])
     #expect(fixture.overlayVM.activeTargetVisualState?.visualState.id == "wp-bg")
     #expect(fixture.overlayVM.bearingLineVisualState != nil)
 

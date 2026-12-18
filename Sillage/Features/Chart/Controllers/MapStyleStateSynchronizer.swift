@@ -141,6 +141,38 @@ struct MapStyleDirtyDomains: OptionSet, Sendable, Equatable {
 final class MapStyleStateSynchronizer {
 
   private(set) var lastSnapshot: MapStyleSnapshot?
+  private var lastStyleIdentifier: ObjectIdentifier?
+  var anchorRenderCache = AnchorStyleRenderer.RenderCache()
+  let activeTrackPolylineCache = NavigationStyleRenderer.ActiveTrackPolylineCache()
+
+  /// O(1) CoW buffer identity fast-path for cached visual state arrays (`visibleWaypoints`, `routes`):
+  /// both snapshots hold strong references simultaneously, so equal count + baseAddress guarantees identical contents.
+  private static func areArrayContentsEqual<T: Equatable>(_ lhs: [T], _ rhs: [T]) -> Bool {
+    guard lhs.count == rhs.count else { return false }
+    if lhs.isEmpty { return true }
+    let sameBuffer = lhs.withUnsafeBufferPointer { l in
+      rhs.withUnsafeBufferPointer { r in l.baseAddress == r.baseAddress }
+    }
+    return sameBuffer || lhs == rhs
+  }
+
+  /// Explicitly clears all per-style renderer caches (called automatically on initial load and every `reloadStyle`).
+  func resetRendererCaches() {
+    anchorRenderCache.reset()
+    activeTrackPolylineCache.reset()
+  }
+
+  /// Tracks the active `MLNStyle` identity and resets renderer caches whenever `forceAll` is requested
+  /// or a new `MLNStyle` instance replaces the previous one (e.g. after `reloadStyle`).
+  @discardableResult
+  func prepareStyleSync(for styleIdentifier: ObjectIdentifier, forceAll: Bool) -> Bool {
+    let didStyleReload = forceAll || lastStyleIdentifier != styleIdentifier
+    lastStyleIdentifier = styleIdentifier
+    if didStyleReload {
+      resetRendererCaches()
+    }
+    return didStyleReload
+  }
 
   // MARK: - Pure Testable Diffing
 
@@ -191,7 +223,7 @@ final class MapStyleStateSynchronizer {
     if newSnapshot.measureState != previous.measureState || newSnapshot.measureActivePin != previous.measureActivePin {
       dirty.insert(.measure)
     }
-    if newSnapshot.visibleWaypoints != previous.visibleWaypoints {
+    if !Self.areArrayContentsEqual(newSnapshot.visibleWaypoints, previous.visibleWaypoints) {
       dirty.insert(.visibleWaypoints)
     }
     if newSnapshot.goToWaypoint != previous.goToWaypoint {
@@ -212,7 +244,7 @@ final class MapStyleStateSynchronizer {
     if newSnapshot.aimingCoordinate != previous.aimingCoordinate {
       dirty.insert(.aimingReticle)
     }
-    if newSnapshot.routes != previous.routes {
+    if !Self.areArrayContentsEqual(newSnapshot.routes, previous.routes) {
       dirty.insert(.routes)
     }
 
@@ -231,7 +263,8 @@ final class MapStyleStateSynchronizer {
     forceAll: Bool,
     to style: MLNStyle
   ) -> MapStyleDirtyDomains {
-    let dirty = computeDirtyDomains(for: snapshot, forceAll: forceAll)
+    let didStyleReload = prepareStyleSync(for: ObjectIdentifier(style), forceAll: forceAll)
+    let dirty = computeDirtyDomains(for: snapshot, forceAll: didStyleReload)
     guard !dirty.isEmpty else { return [] }
 
     // 1. Base Raster & Seamark Overlay
@@ -280,7 +313,11 @@ final class MapStyleStateSynchronizer {
       MapStyleController.updateSavedTrack(state: snapshot.savedTrack, in: style)
     }
     if dirty.contains(.activeTrack) {
-      MapStyleController.updateActiveTrack(points: activeTrackPoints, in: style)
+      MapStyleController.updateActiveTrack(
+        points: activeTrackPoints,
+        in: style,
+        cache: activeTrackPolylineCache
+      )
     }
     if dirty.contains(.routes) {
       MapStyleController.updateRoutes(states: snapshot.routes, in: style)
@@ -303,7 +340,11 @@ final class MapStyleStateSynchronizer {
       MapStyleController.updateGoToWaypoint(state: snapshot.goToWaypoint, in: style)
     }
     if dirty.contains(.anchor) {
-      MapStyleController.updateAnchor(state: snapshot.anchor, in: style)
+      MapStyleController.updateAnchor(
+        state: snapshot.anchor,
+        in: style,
+        cache: &anchorRenderCache
+      )
     }
     if dirty.contains(.headingVector) {
       MapStyleController.updateHeadingVector(data: snapshot.headingVector, in: style)

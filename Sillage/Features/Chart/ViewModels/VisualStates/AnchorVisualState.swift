@@ -32,21 +32,32 @@ struct AnchorVisualState: Equatable, Sendable {
   let status: AnchorVisualStatus
   let pointCoordinate: CLLocationCoordinate2D
   let radius: Measurement<UnitLength>?
-  let vesselCoordinate: CLLocationCoordinate2D?
   let swingCoordinates: [CLLocationCoordinate2D]
 
   init(
     status: AnchorVisualStatus,
     pointCoordinate: CLLocationCoordinate2D,
     radius: Measurement<UnitLength>?,
-    vesselCoordinate: CLLocationCoordinate2D?,
     swingCoordinates: [CLLocationCoordinate2D] = []
   ) {
     self.status = status
     self.pointCoordinate = pointCoordinate
     self.radius = radius
-    self.vesselCoordinate = vesselCoordinate
     self.swingCoordinates = swingCoordinates
+  }
+
+  static func == (lhs: AnchorVisualState, rhs: AnchorVisualState) -> Bool {
+    guard lhs.status == rhs.status,
+          lhs.pointCoordinate == rhs.pointCoordinate,
+          lhs.radius == rhs.radius,
+          lhs.swingCoordinates.count == rhs.swingCoordinates.count else {
+      return false
+    }
+    if lhs.swingCoordinates.isEmpty { return true }
+    let sameBuffer = lhs.swingCoordinates.withUnsafeBufferPointer { l in
+      rhs.swingCoordinates.withUnsafeBufferPointer { r in l.baseAddress == r.baseAddress }
+    }
+    return sameBuffer || lhs.swingCoordinates == rhs.swingCoordinates
   }
 }
 

@@ -197,7 +197,7 @@ final class MeasureMapInteractionController {
     measureViewModel: MeasureToolViewModel,
     hitRadius: CGFloat,
     attachRadius: CGFloat,
-    snapCandidatesProvider: (MLNMapView) -> [WaypointSnapCandidate],
+    snapSourceProvider: () -> WaypointSnapSource,
     onUserInteraction: () -> Void,
     onRequestVerticalFraming: (MeasurePinVerticalFramingRequest, CGFloat) -> Void
   ) {
@@ -232,10 +232,12 @@ final class MeasureMapInteractionController {
         // so zooming out near an open-water pin never causes a false lock on grab.
         snappedTarget = WaypointMagneticSnap.evaluate(
           reticlePoint: tipPoint,
-          candidates: snapCandidatesProvider(mapView),
+          source: snapSourceProvider(),
           currentlySnappedTarget: nil,
           attachRadius: 1.0,
-          detachHysteresis: 0
+          detachHysteresis: 0,
+          project: { mapView.convert($0, toPointTo: mapView) },
+          unproject: { mapView.convert($0, toCoordinateFrom: mapView) }
         )?.target
       } else {
         dragOffset = .zero
@@ -263,7 +265,7 @@ final class MeasureMapInteractionController {
         for: clampedTip,
         in: mapView,
         attachRadius: attachRadius,
-        snapCandidatesProvider: snapCandidatesProvider
+        snapSourceProvider: snapSourceProvider
       )
       updatePin(pin, to: coord, in: measureViewModel)
 
@@ -278,7 +280,7 @@ final class MeasureMapInteractionController {
           for: clampedTip,
           in: mapView,
           attachRadius: attachRadius,
-          snapCandidatesProvider: snapCandidatesProvider
+          snapSourceProvider: snapSourceProvider
         )
         updatePin(pin, to: coord, in: measureViewModel)
       }
@@ -315,7 +317,7 @@ final class MeasureMapInteractionController {
     in mapView: MLNMapView,
     measureViewModel: MeasureToolViewModel,
     attachRadius: CGFloat,
-    snapCandidatesProvider: (MLNMapView) -> [WaypointSnapCandidate],
+    snapSourceProvider: () -> WaypointSnapSource,
     onUserInteraction: () -> Void,
     onRequestVerticalFraming: (MeasurePinVerticalFramingRequest, CGFloat) -> Void
   ) {
@@ -344,7 +346,7 @@ final class MeasureMapInteractionController {
         for: clampedTip,
         in: mapView,
         attachRadius: attachRadius,
-        snapCandidatesProvider: snapCandidatesProvider
+        snapSourceProvider: snapSourceProvider
       )
       measureViewModel.handleMapLongPress(at: coord)
       lastPanUpdateTime = CACurrentMediaTime()
@@ -359,7 +361,7 @@ final class MeasureMapInteractionController {
         for: clampedTip,
         in: mapView,
         attachRadius: attachRadius,
-        snapCandidatesProvider: snapCandidatesProvider
+        snapSourceProvider: snapSourceProvider
       )
       measureViewModel.handleMapLongPress(at: coord)
 
@@ -369,7 +371,7 @@ final class MeasureMapInteractionController {
         for: clampedTip,
         in: mapView,
         attachRadius: attachRadius,
-        snapCandidatesProvider: snapCandidatesProvider
+        snapSourceProvider: snapSourceProvider
       )
       measureViewModel.handleMapLongPress(at: coord)
       snappedTarget = nil
@@ -439,14 +441,16 @@ final class MeasureMapInteractionController {
     for tipPoint: CGPoint,
     in mapView: MLNMapView,
     attachRadius: CGFloat,
-    snapCandidatesProvider: (MLNMapView) -> [WaypointSnapCandidate]
+    snapSourceProvider: () -> WaypointSnapSource
   ) -> CLLocationCoordinate2D {
     if let snap = WaypointMagneticSnap.evaluate(
       reticlePoint: tipPoint,
-      candidates: snapCandidatesProvider(mapView),
+      source: snapSourceProvider(),
       currentlySnappedTarget: snappedTarget,
       attachRadius: attachRadius,
-      detachHysteresis: AppConstants.Map.waypointMagneticDetachHysteresis
+      detachHysteresis: AppConstants.Map.waypointMagneticDetachHysteresis,
+      project: { mapView.convert($0, toPointTo: mapView) },
+      unproject: { mapView.convert($0, toCoordinateFrom: mapView) }
     ) {
       if snap.target != snappedTarget {
         snapFeedbackGenerator.selectionChanged()

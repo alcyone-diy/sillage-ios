@@ -68,6 +68,8 @@ extension ChartOverlayViewModel {
     anchorService: AnchorService,
     databaseManager: DatabaseManager? = nil,
     waypointService: WaypointService? = nil,
+    routeService: RouteService? = nil,
+    routeBuilderViewModel: RouteBuilderViewModel? = nil,
     activeNavigationService: ActiveNavigationService? = nil,
     autoStart: Bool = true
   ) {
@@ -75,9 +77,11 @@ extension ChartOverlayViewModel {
       fatalError("Failed to initialize in-memory DatabaseManager for test")
     }()
     let resolvedWaypointService = waypointService ?? WaypointService(databaseManager: db)
+    let resolvedRouteService = routeService ?? RouteService(databaseManager: db)
+    let resolvedRouteBuilder = routeBuilderViewModel ?? RouteBuilderViewModel()
     let resolvedActiveNavigationService = activeNavigationService ?? ActiveNavigationService(
       databaseManager: db,
-      routeService: RouteService(databaseManager: db),
+      routeService: resolvedRouteService,
       instrumentDampingService: instrumentDampingService
     )
     self.init(
@@ -85,6 +89,8 @@ extension ChartOverlayViewModel {
       preferencesService: preferencesService,
       anchorService: anchorService,
       waypointService: resolvedWaypointService,
+      routeService: resolvedRouteService,
+      routeBuilderViewModel: resolvedRouteBuilder,
       activeNavigationService: resolvedActiveNavigationService
     )
     // Mirrors the app bootstrap; pass `autoStart: false` to exercise the pure-init contract.

@@ -253,11 +253,7 @@ struct MapLibreView: UIViewRepresentable {
       vessel: overlayViewModel.vesselVisualState,
       isDataStale: overlayViewModel.isDataStale,
       aimingCoordinate: chartViewModel.calloutViewModel.aimingCoordinate,
-      routes: RouteVisualState.makeStates(
-        routes: routeService.currentRoutes,
-        draftPoints: chartViewModel.routeBuilderViewModel.isActive ? chartViewModel.routeBuilderViewModel.points : [],
-        activeRouteID: overlayViewModel.activeRouteID
-      ),
+      routes: overlayViewModel.routeVisualStates,
       userInterfaceStyle: resolvedUserInterfaceStyle,
       displayScale: displayScale
     )
@@ -480,22 +476,17 @@ struct MapLibreView: UIViewRepresentable {
     ///   - includeDisplayedRoutePoints: `true` for the callout / point information reticle and the measure tool, so
     ///     both snap magnetically to every point of displayed routes in addition to waypoints; `false` for route point
     ///     placement, which only links to saved visible waypoints.
-    private func snapCandidates(
-      in mapView: MLNMapView,
+    private func snapSource(
       includeGoToTarget: Bool = true,
       includeDisplayedRoutePoints: Bool = true
-    ) -> [WaypointSnapCandidate] {
-      let visibleBounds = mapView.visibleCoordinateBounds
+    ) -> WaypointSnapSource {
       let activeRouteID = parent.overlayViewModel.activeRouteID
-      return WaypointMagneticSnap.makeCandidates(
+      return WaypointSnapSource(
         visibleWaypoints: parent.overlayViewModel.visibleWaypointVisualStates,
         activeTarget: includeGoToTarget ? parent.overlayViewModel.activeTargetVisualState : nil,
         routes: includeDisplayedRoutePoints ? parent.routeService.currentRoutes : [],
         activeRouteID: includeDisplayedRoutePoints ? activeRouteID : nil,
-        draftWaypointID: parent.overlayViewModel.draftWaypointID,
-        southWest: visibleBounds.sw,
-        northEast: visibleBounds.ne,
-        project: { mapView.convert($0, toPointTo: mapView) }
+        draftWaypointID: parent.overlayViewModel.draftWaypointID
       )
     }
 
@@ -506,8 +497,8 @@ struct MapLibreView: UIViewRepresentable {
         in: mapView,
         chartViewModel: parent.chartViewModel,
         theme: parent.marineTheme,
-        snapCandidatesProvider: { @MainActor [weak self] map in
-          self?.snapCandidates(in: map, includeGoToTarget: false, includeDisplayedRoutePoints: false) ?? []
+        snapSourceProvider: { @MainActor [weak self] in
+          self?.snapSource(includeGoToTarget: false, includeDisplayedRoutePoints: false) ?? .empty
         }
       )
     }
@@ -677,8 +668,8 @@ struct MapLibreView: UIViewRepresentable {
         measureViewModel: parent.chartViewModel.measureToolViewModel,
         hitRadius: parent.marineTheme.metrics.mapHandleHitRadius,
         attachRadius: attachRadius,
-        snapCandidatesProvider: { [weak self] map in
-          self?.snapCandidates(in: map) ?? []
+        snapSourceProvider: { [weak self] in
+          self?.snapSource() ?? .empty
         },
         onUserInteraction: { [weak self] in
           self?.parent.chartViewModel.chartInteractedByUser()
@@ -719,8 +710,8 @@ struct MapLibreView: UIViewRepresentable {
         in: mapView,
         measureViewModel: parent.chartViewModel.measureToolViewModel,
         attachRadius: attachRadius,
-        snapCandidatesProvider: { [weak self] map in
-          self?.snapCandidates(in: map) ?? []
+        snapSourceProvider: { [weak self] in
+          self?.snapSource() ?? .empty
         },
         onUserInteraction: { [weak self] in
           self?.parent.chartViewModel.chartInteractedByUser()
@@ -747,8 +738,8 @@ struct MapLibreView: UIViewRepresentable {
         chartViewModel: parent.chartViewModel,
         draftWaypointID: parent.overlayViewModel.draftWaypointID,
         theme: parent.marineTheme,
-        snapCandidatesProvider: { [weak self] map in
-          self?.snapCandidates(in: map) ?? []
+        snapSourceProvider: { [weak self] in
+          self?.snapSource() ?? .empty
         }
       )
     }
@@ -788,8 +779,8 @@ struct MapLibreView: UIViewRepresentable {
         reason: reason,
         chartViewModel: parent.chartViewModel,
         theme: parent.marineTheme,
-        snapCandidatesProvider: { [weak self] map in
-          self?.snapCandidates(in: map) ?? []
+        snapSourceProvider: { [weak self] in
+          self?.snapSource() ?? .empty
         }
       )
       magneticPlacementController.regionWillChange(in: mapView, reason: reason, chartViewModel: parent.chartViewModel)
@@ -811,16 +802,16 @@ struct MapLibreView: UIViewRepresentable {
         chartViewModel: parent.chartViewModel,
         theme: parent.marineTheme,
         excludedGestureRecognizer: pinPanGesture,
-        snapCandidatesProvider: { [weak self] map in
-          self?.snapCandidates(in: map) ?? []
+        snapSourceProvider: { [weak self] in
+          self?.snapSource() ?? .empty
         }
       )
       magneticPlacementController.regionIsChanging(
         in: mapView,
         chartViewModel: parent.chartViewModel,
         theme: parent.marineTheme,
-        snapCandidatesProvider: { [weak self] map in
-          self?.snapCandidates(in: map, includeGoToTarget: false, includeDisplayedRoutePoints: false) ?? []
+        snapSourceProvider: { [weak self] in
+          self?.snapSource(includeGoToTarget: false, includeDisplayedRoutePoints: false) ?? .empty
         }
       )
     }
@@ -831,8 +822,8 @@ struct MapLibreView: UIViewRepresentable {
         reason: reason,
         chartViewModel: parent.chartViewModel,
         theme: parent.marineTheme,
-        snapCandidatesProvider: { [weak self] map in
-          self?.snapCandidates(in: map) ?? []
+        snapSourceProvider: { [weak self] in
+          self?.snapSource() ?? .empty
         }
       )
       cameraController.regionDidChange(in: mapView, reason: reason, viewModel: parent.chartViewModel)
@@ -851,8 +842,8 @@ struct MapLibreView: UIViewRepresentable {
         in: mapView,
         chartViewModel: parent.chartViewModel,
         theme: parent.marineTheme,
-        snapCandidatesProvider: { [weak self] map in
-          self?.snapCandidates(in: map, includeGoToTarget: false, includeDisplayedRoutePoints: false) ?? []
+        snapSourceProvider: { [weak self] in
+          self?.snapSource(includeGoToTarget: false, includeDisplayedRoutePoints: false) ?? .empty
         }
       )
     }

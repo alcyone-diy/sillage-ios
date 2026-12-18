@@ -28,8 +28,7 @@ struct MapLibreViewAnchorTapTests {
     AnchorVisualState(
       status: status,
       pointCoordinate: coordinate ?? anchorCoordinate,
-      radius: Measurement(value: 30, unit: .meters),
-      vesselCoordinate: nil
+      radius: Measurement(value: 30, unit: .meters)
     )
   }
 

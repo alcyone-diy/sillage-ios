@@ -254,7 +254,7 @@ final class CalloutAimingController {
     chartViewModel: ChartViewModel,
     draftWaypointID: String?,
     theme: MarineTheme,
-    snapCandidatesProvider: (MLNMapView) -> [WaypointSnapCandidate]
+    snapSourceProvider: () -> WaypointSnapSource
   ) {
     if sender.state == .ended || sender.state == .cancelled || sender.state == .failed {
       isLongPressActive = false
@@ -278,10 +278,12 @@ final class CalloutAimingController {
       let halfHitSize = hitSize / 2.0
       let initialSnap = WaypointMagneticSnap.evaluate(
         reticlePoint: touchPoint,
-        candidates: snapCandidatesProvider(mapView),
+        source: snapSourceProvider(),
         currentlySnappedTarget: nil,
         attachRadius: halfHitSize,
-        detachHysteresis: 0
+        detachHysteresis: 0,
+        project: { mapView.convert($0, toPointTo: mapView) },
+        unproject: { mapView.convert($0, toCoordinateFrom: mapView) }
       )
       let draftDistance = draftWaypointID.flatMap {
         draftWaypointDistance(draftID: $0, at: touchPoint, hitSize: hitSize, in: mapView)
@@ -318,7 +320,7 @@ final class CalloutAimingController {
         in: mapView,
         theme: theme,
         currentlySnappedTarget: previousSnap,
-        snapCandidatesProvider: snapCandidatesProvider
+        snapSourceProvider: snapSourceProvider
       )
 
       let updatedCoordinate: CLLocationCoordinate2D
@@ -357,7 +359,7 @@ final class CalloutAimingController {
           in: mapView,
           theme: theme,
           currentlySnappedTarget: calloutVM.snappedTarget,
-          snapCandidatesProvider: snapCandidatesProvider
+          snapSourceProvider: snapSourceProvider
         ) {
           resolvedCoordinate = snap.coordinate
           resolvedSnappedTarget = snap.target
@@ -419,7 +421,7 @@ final class CalloutAimingController {
     reason: MLNCameraChangeReason,
     chartViewModel: ChartViewModel,
     theme: MarineTheme,
-    snapCandidatesProvider: (MLNMapView) -> [WaypointSnapCandidate]
+    snapSourceProvider: () -> WaypointSnapSource
   ) {
     let isZoom = !reason.contains(.programmatic) && MapCameraController.isZoomReason(reason)
     isZoomMoveActive = isZoom
@@ -442,7 +444,7 @@ final class CalloutAimingController {
           in: mapView,
           theme: theme,
           currentlySnappedTarget: calloutVM.snappedTarget,
-          snapCandidatesProvider: snapCandidatesProvider
+          snapSourceProvider: snapSourceProvider
         )
         let resolvedCoord = snap?.coordinate ?? mapView.convert(reticlePoint, toCoordinateFrom: mapView)
         var transaction = Transaction()
@@ -463,7 +465,7 @@ final class CalloutAimingController {
     chartViewModel: ChartViewModel,
     theme: MarineTheme,
     excludedGestureRecognizer: UIGestureRecognizer?,
-    snapCandidatesProvider: (MLNMapView) -> [WaypointSnapCandidate]
+    snapSourceProvider: () -> WaypointSnapSource
   ) {
     let calloutVM = chartViewModel.calloutViewModel
     guard calloutVM.isCalloutVisible,
@@ -512,7 +514,7 @@ final class CalloutAimingController {
         in: mapView,
         theme: theme,
         currentlySnappedTarget: previousSnap,
-        snapCandidatesProvider: snapCandidatesProvider
+        snapSourceProvider: snapSourceProvider
       )
 
       let now = CACurrentMediaTime()
@@ -561,7 +563,7 @@ final class CalloutAimingController {
     reason: MLNCameraChangeReason,
     chartViewModel: ChartViewModel,
     theme: MarineTheme,
-    snapCandidatesProvider: (MLNMapView) -> [WaypointSnapCandidate]
+    snapSourceProvider: () -> WaypointSnapSource
   ) {
     let wasZoomMove = isZoomMoveActive || MapCameraController.isZoomReason(reason)
     isZoomMoveActive = false
@@ -587,7 +589,7 @@ final class CalloutAimingController {
         in: mapView,
         theme: theme,
         currentlySnappedTarget: calloutVM.snappedTarget,
-        snapCandidatesProvider: snapCandidatesProvider
+        snapSourceProvider: snapSourceProvider
       ) {
         resolvedCoord = snap.coordinate
         resolvedSnappedTarget = snap.target
@@ -625,7 +627,7 @@ final class CalloutAimingController {
           in: mapView,
           theme: theme,
           currentlySnappedTarget: calloutVM.snappedTarget,
-          snapCandidatesProvider: snapCandidatesProvider
+          snapSourceProvider: snapSourceProvider
         )
       }
 
@@ -697,13 +699,15 @@ final class CalloutAimingController {
     in mapView: MLNMapView,
     theme: MarineTheme,
     currentlySnappedTarget: MagneticSnapTarget?,
-    snapCandidatesProvider: (MLNMapView) -> [WaypointSnapCandidate]
+    snapSourceProvider: () -> WaypointSnapSource
   ) -> WaypointSnapResult? {
     WaypointMagneticSnap.evaluate(
       reticlePoint: point,
-      candidates: snapCandidatesProvider(mapView),
+      source: snapSourceProvider(),
       currentlySnappedTarget: currentlySnappedTarget,
-      isGloveMode: theme.isGloveMode
+      isGloveMode: theme.isGloveMode,
+      project: { mapView.convert($0, toPointTo: mapView) },
+      unproject: { mapView.convert($0, toCoordinateFrom: mapView) }
     )
   }
 }

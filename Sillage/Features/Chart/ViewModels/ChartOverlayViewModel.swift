@@ -20,7 +20,15 @@ import OSLog
 @MainActor
 final class ChartOverlayViewModel {
 
-  private static let anchorVisualVesselThrottleDistance = Measurement<UnitLength>(value: 3.0, unit: .meters)
+  /// O(1) boundary fingerprint of `AnchorWatch.swingHistory` so 1 Hz GPS fixes while anchored
+  /// reuse the already-mapped `[CLLocationCoordinate2D]` without re-mapping up to 1,000 points.
+  private struct SwingHistoryFingerprint: Equatable {
+    let count: Int
+    let firstTimestamp: Date?
+    let lastTimestamp: Date?
+    let firstCoordinate: CLLocationCoordinate2D?
+    let lastCoordinate: CLLocationCoordinate2D?
+  }
 
   // MARK: - Navigation & Telemetry Visual States
 
@@ -39,6 +47,9 @@ final class ChartOverlayViewModel {
   private(set) var activeRouteID: String?
   private(set) var visibleWaypointVisualStates: [WaypointVisualState] = []
   private(set) var draftWaypointID: String?
+  /// Pre-projected visible saved routes plus any in-progress draft route so `MapLibreView.makeStyleSnapshot`
+  /// passes a cached value array for O(1) snapshot diffing instead of rebuilding every `updateUIView`.
+  private(set) var routeVisualStates: [RouteVisualState] = []
   private(set) var bearingLineVisualState: BearingLineVisualState?
   private(set) var anchorVisualState: AnchorVisualState?
 
@@ -48,6 +59,8 @@ final class ChartOverlayViewModel {
   private let preferencesService: PreferencesServiceProtocol
   private let anchorService: AnchorService
   private let waypointService: WaypointService
+  private let routeService: RouteService
+  private let routeBuilderViewModel: RouteBuilderViewModel
   private let activeNavigationService: ActiveNavigationService
 
   // MARK: - Lifecycle & Tasks
@@ -57,6 +70,8 @@ final class ChartOverlayViewModel {
   /// `withObservationTracking` cannot be cancelled directly; every loop captures the generation it was started in
   /// and bails out when `stop()` / `start()` / `pauseForBackground()` has bumped it, preventing duplicate parallel loops after a restart.
   @ObservationIgnored private var observationGeneration: UInt64 = 0
+  @ObservationIgnored private var cachedSwingFingerprint: SwingHistoryFingerprint?
+  @ObservationIgnored private var cachedSwingCoordinates: [CLLocationCoordinate2D] = []
 
   @ObservationIgnored private var instrumentTask: TaskCancellable?
   @ObservationIgnored private var anchorObservationTask: TaskCancellable?
@@ -70,12 +85,16 @@ final class ChartOverlayViewModel {
     preferencesService: PreferencesServiceProtocol,
     anchorService: AnchorService,
     waypointService: WaypointService,
+    routeService: RouteService,
+    routeBuilderViewModel: RouteBuilderViewModel,
     activeNavigationService: ActiveNavigationService
   ) {
     self.instrumentDampingService = instrumentDampingService
     self.preferencesService = preferencesService
     self.anchorService = anchorService
     self.waypointService = waypointService
+    self.routeService = routeService
+    self.routeBuilderViewModel = routeBuilderViewModel
     self.activeNavigationService = activeNavigationService
   }
 
@@ -122,8 +141,9 @@ final class ChartOverlayViewModel {
     let generation = observationGeneration
 
     setupWaypointService(generation: generation)
+    setupRoutes(generation: generation)
     setupInstrumentTask()
-    setupAnchorService(hydrate: instrumentDampingService.state == nil)
+    setupAnchorService()
     observePreferences(generation: generation)
   }
 
@@ -140,11 +160,45 @@ final class ChartOverlayViewModel {
   private func setupWaypointService(generation: UInt64) {
     handleWaypointsChange(
       waypoints: waypointService.currentWaypoints,
-      draftWaypoint: waypointService.draftWaypoint
+      draftWaypoint: waypointService.draftWaypoint,
+      syncRoutes: false
     )
 
     observeActiveNavigation(generation: generation)
     observeWaypointsList(generation: generation)
+  }
+
+  private func setupRoutes(generation: UInt64) {
+    syncRouteVisualStates()
+    observeRoutes(generation: generation)
+  }
+
+  private func observeRoutes(generation: UInt64) {
+    let routeService = self.routeService
+    let routeBuilder = self.routeBuilderViewModel
+    withObservationTracking {
+      _ = routeService.currentRoutes
+      _ = routeBuilder.isActive
+      _ = routeBuilder.points
+    } onChange: { [weak self] in
+      Task { @MainActor [weak self] in
+        guard let self, self.isStarted, !self.isPausedForBackground, self.observationGeneration == generation else { return }
+        self.syncRouteVisualStates()
+        self.observeRoutes(generation: generation)
+      }
+    }
+  }
+
+  private func syncRouteVisualStates() {
+    let draftPoints = routeBuilderViewModel.isActive ? routeBuilderViewModel.points : []
+    let nextStates = RouteVisualState.makeStates(
+      routes: routeService.currentRoutes,
+      draftPoints: draftPoints,
+      activeRouteID: activeRouteID
+    )
+    if routeVisualStates != nextStates {
+      routeVisualStates = nextStates
+    }
   }
 
   private func observeActiveNavigation(generation: UInt64) {
@@ -180,7 +234,7 @@ final class ChartOverlayViewModel {
     }
   }
 
-  private func syncActiveTargetVisualState() {
+  private func syncActiveTargetVisualState(syncRoutes: Bool = true) {
     // Both Go To and active route targets share the same visual path (marker + bearing line from the boat).
     let nextTarget: ActiveTargetVisualState?
     let nextActiveRouteID: String?
@@ -200,6 +254,9 @@ final class ChartOverlayViewModel {
     }
     if activeRouteID != nextActiveRouteID {
       activeRouteID = nextActiveRouteID
+      if syncRoutes {
+        syncRouteVisualStates()
+      }
     }
     updateBearingLine(state: instrumentDampingService.state)
   }
@@ -235,7 +292,11 @@ final class ChartOverlayViewModel {
     )
   }
 
-  private func handleWaypointsChange(waypoints: [Waypoint], draftWaypoint: Waypoint? = nil) {
+  private func handleWaypointsChange(
+    waypoints: [Waypoint],
+    draftWaypoint: Waypoint? = nil,
+    syncRoutes: Bool = true
+  ) {
     var states = waypoints.compactMap { waypoint -> WaypointVisualState? in
       let isVisible: Bool
       if let preview = waypointService.editPreview, preview.waypointID == waypoint.id {
@@ -268,15 +329,13 @@ final class ChartOverlayViewModel {
     if draftWaypointID != nextDraftID {
       draftWaypointID = nextDraftID
     }
-    syncActiveTargetVisualState()
+    syncActiveTargetVisualState(syncRoutes: syncRoutes)
   }
 
   // MARK: - Anchor Projection
 
-  private func setupAnchorService(hydrate: Bool) {
-    if hydrate {
-      handleAnchorStateChange()
-    }
+  private func setupAnchorService() {
+    handleAnchorStateChange()
 
     // Subscribe synchronously without replaying the snapshot we already hydrated synchronously above.
     let stateUpdates = anchorService.observeStateUpdates(replayCurrent: false)
@@ -288,54 +347,82 @@ final class ChartOverlayViewModel {
     })
   }
 
+  private func resolveSwingCoordinates(for history: [AnchorSwingPoint]) -> (coordinates: [CLLocationCoordinate2D], changed: Bool) {
+    let fingerprint = SwingHistoryFingerprint(
+      count: history.count,
+      firstTimestamp: history.first?.timestamp,
+      lastTimestamp: history.last?.timestamp,
+      firstCoordinate: history.first?.coordinate,
+      lastCoordinate: history.last?.coordinate
+    )
+    if fingerprint == cachedSwingFingerprint {
+      return (cachedSwingCoordinates, false)
+    }
+    cachedSwingFingerprint = fingerprint
+    cachedSwingCoordinates = history.map(\.coordinate)
+    return (cachedSwingCoordinates, true)
+  }
+
   private func handleAnchorStateChange(vesselCoord: CLLocationCoordinate2D? = nil) {
     let status = anchorService.status
-    let currentVesselCoord = vesselCoord ?? instrumentDampingService.state?.coordinate
 
-    let nextVisualState: AnchorVisualState?
     if status == .inactive {
+      cachedSwingFingerprint = nil
+      cachedSwingCoordinates = []
+      let currentVesselCoord = vesselCoord ?? instrumentDampingService.state?.coordinate
+      let nextVisualState: AnchorVisualState?
       if let preview = anchorService.setupPreview, let coord = currentVesselCoord {
         nextVisualState = AnchorVisualState(
           status: .setup,
           pointCoordinate: coord,
-          radius: preview.radius,
-          vesselCoordinate: nil
+          radius: preview.radius
         )
       } else {
         nextVisualState = nil
       }
-    } else if let watch = anchorService.activeWatch, let targetCoordinate = watch.coordinate {
-      let visualStatus: AnchorVisualStatus
-      switch status {
-      case .dropped: visualStatus = .dropped
-      case .droppedPendingPosition: visualStatus = .setup
-      case .armed: visualStatus = .armed
-      case .dragging: visualStatus = .dragging
-      case .inactive: return
+      if anchorVisualState != nextVisualState {
+        anchorVisualState = nextVisualState
       }
-
-      let throttledVesselCoord: CLLocationCoordinate2D? = {
-        guard let newCoord = currentVesselCoord else { return nil }
-        if let oldCoord = anchorVisualState?.vesselCoordinate {
-          if let delta = newCoord.geodesicDistance(to: oldCoord),
-             delta < Self.anchorVisualVesselThrottleDistance {
-            return oldCoord
-          }
-        }
-        return newCoord
-      }()
-
-      nextVisualState = AnchorVisualState(
-        status: visualStatus,
-        pointCoordinate: targetCoordinate,
-        radius: watch.radius,
-        vesselCoordinate: throttledVesselCoord,
-        swingCoordinates: watch.swingHistory.map(\.coordinate)
-      )
-    } else {
-      nextVisualState = nil
+      return
     }
 
+    guard let watch = anchorService.activeWatch, let targetCoordinate = watch.coordinate else {
+      cachedSwingFingerprint = nil
+      cachedSwingCoordinates = []
+      if anchorVisualState != nil {
+        anchorVisualState = nil
+      }
+      return
+    }
+
+    let visualStatus: AnchorVisualStatus
+    switch status {
+    case .dropped: visualStatus = .dropped
+    case .droppedPendingPosition: visualStatus = .setup
+    case .armed: visualStatus = .armed
+    case .dragging: visualStatus = .dragging
+    case .inactive: return
+    }
+
+    let (swingCoordinates, swingChanged) = resolveSwingCoordinates(for: watch.swingHistory)
+
+    // O(1) fast-path: when anchored, 1 Hz GPS updates emit `AnchorState` (distance changes) even though
+    // the anchor visual overlay did not change; avoid comparing up to 1,000 swing coordinates on every tick.
+    if let existing = anchorVisualState,
+       !swingChanged,
+       existing.status == visualStatus,
+       existing.pointCoordinate == targetCoordinate,
+       existing.radius == watch.radius,
+       existing.swingCoordinates.count == swingCoordinates.count {
+      return
+    }
+
+    let nextVisualState = AnchorVisualState(
+      status: visualStatus,
+      pointCoordinate: targetCoordinate,
+      radius: watch.radius,
+      swingCoordinates: swingCoordinates
+    )
     if anchorVisualState != nextVisualState {
       anchorVisualState = nextVisualState
     }
@@ -371,7 +458,11 @@ final class ChartOverlayViewModel {
     updateVesselFeature(state: state)
     updateHeadingVector(state: state)
     updateAccuracyFeature(state: state)
-    handleAnchorStateChange(vesselCoord: state.coordinate)
+    // Only the pre-drop setup preview tracks live vessel position; dropped/armed/dragging anchor overlays
+    // are driven exclusively by `AnchorService` state updates (anchor point, radius, status, swing trail).
+    if anchorService.status == .inactive && (anchorService.setupPreview != nil || anchorVisualState != nil) {
+      handleAnchorStateChange(vesselCoord: state.coordinate)
+    }
   }
 
   private func updateVesselFeature(state: InstrumentState?) {

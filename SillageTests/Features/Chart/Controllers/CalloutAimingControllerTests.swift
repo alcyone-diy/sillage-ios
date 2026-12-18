@@ -213,43 +213,103 @@ struct CalloutAimingControllerTests {
     #expect(CalloutAimingController.shouldSuppressCalloutForDraft(draftDistance: 5, hit: closerWaypoint) == false)
   }
 
-  @Test("WaypointMagneticSnap.makeCandidates excludes drafts, deduplicates GoTo, and supports antimeridian bounds")
+  @Test("WaypointMagneticSnap.evaluate excludes drafts, avoids double-projecting GoTo duplicates, and supports antimeridian bounds")
   func candidateFilteringAndAntimeridianSupport() {
-    let wpVisible = WaypointVisualState(
+    let reticle = CGPoint(x: 200, y: 300)
+    // Bijective antimeridian projection centered on (-17.8, 180.0) at 100 pt/deg
+    let scale: Double = 100.0
+    let centerLat: CLLocationDegrees = -17.8
+    let project: (CLLocationCoordinate2D) -> CGPoint = { coord in
+      let wrappedDeltaLon = coord.longitude >= 0 ? (coord.longitude - 180.0) : (coord.longitude + 180.0)
+      return CGPoint(
+        x: reticle.x + wrappedDeltaLon * scale,
+        y: reticle.y - (coord.latitude - centerLat) * scale
+      )
+    }
+    let unproject: (CGPoint) -> CLLocationCoordinate2D = { pt in
+      let deltaLon = Double(pt.x - reticle.x) / scale
+      let lon = deltaLon < 0 ? (180.0 + deltaLon) : (-180.0 + deltaLon)
+      let lat = centerLat - Double(pt.y - reticle.y) / scale
+      return CLLocationCoordinate2D(latitude: lat, longitude: lon)
+    }
+
+    let wpEast = WaypointVisualState(
       id: "wp-east",
       name: "Fiji East",
-      coordinate: CLLocationCoordinate2D(latitude: -17.8, longitude: 179.5),
+      coordinate: CLLocationCoordinate2D(latitude: -17.8, longitude: 179.90), // -10 pt from reticle
       colorHex: "#00AAFF"
     )
     let wpDraft = WaypointVisualState(
       id: "wp-draft",
       name: "Draft",
-      coordinate: CLLocationCoordinate2D(latitude: -17.8, longitude: -179.5),
+      coordinate: CLLocationCoordinate2D(latitude: -17.8, longitude: -179.99), // +1 pt (would win if not excluded)
       colorHex: "#FFAA00",
       isDraft: true
     )
     let wpGoToWest = WaypointVisualState(
       id: "wp-west",
       name: "Samoa West",
-      coordinate: CLLocationCoordinate2D(latitude: -17.5, longitude: -179.4),
+      coordinate: CLLocationCoordinate2D(latitude: -17.8, longitude: -179.95), // +5 pt from reticle
       colorHex: "#FF00FF"
     )
 
-    // Viewport crossing the ±180° antimeridian (SW lon +179.0° > NE lon -179.0°)
-    let candidates = WaypointMagneticSnap.makeCandidates(
-      visibleWaypoints: [wpVisible, wpDraft, wpGoToWest],
-      activeTarget: .goToWaypoint(wpGoToWest), // duplicate of wpGoToWest in visibleWaypoints -> must be deduplicated
-      draftWaypointID: nil,
-      southWest: CLLocationCoordinate2D(latitude: -18.5, longitude: 179.0),
-      northEast: CLLocationCoordinate2D(latitude: -17.0, longitude: -179.0),
-      project: { coord in CGPoint(x: coord.longitude, y: coord.latitude) }
+    var projectedWestCount = 0
+    let countedProject: (CLLocationCoordinate2D) -> CGPoint = { coord in
+      if coord == wpGoToWest.coordinate { projectedWestCount += 1 }
+      return project(coord)
+    }
+
+    let source = WaypointSnapSource(
+      visibleWaypoints: [wpEast, wpDraft, wpGoToWest],
+      activeTarget: .goToWaypoint(wpGoToWest), // duplicate of wpGoToWest in visibleWaypoints
+      draftWaypointID: nil
     )
 
-    #expect(candidates.map(\.target) == [.waypoint("wp-east"), .waypoint("wp-west")])
+    let hit = WaypointMagneticSnap.evaluate(
+      reticlePoint: reticle,
+      source: source,
+      currentlySnappedTarget: nil,
+      attachRadius: 16,
+      detachHysteresis: 6,
+      project: countedProject,
+      unproject: unproject
+    )
+
+    // Draft at +1 pt is excluded; Samoa West at +5 pt beats Fiji East at -10 pt and is projected strictly once
+    #expect(hit?.target == .waypoint("wp-west"))
+    #expect(projectedWestCount == 1)
+
+    // Moving reticle over Fiji East (+179.90°) snaps to the east side of the antimeridian
+    let eastHit = WaypointMagneticSnap.evaluate(
+      reticlePoint: project(wpEast.coordinate),
+      source: source,
+      currentlySnappedTarget: nil,
+      attachRadius: 4,
+      detachHysteresis: 0,
+      project: project,
+      unproject: unproject
+    )
+    #expect(eastHit?.target == .waypoint("wp-east"))
   }
 
-  @Test("WaypointMagneticSnap.makeCandidates includes visible and active route points, excludes hidden inactive routes, and deduplicates linked visible waypoints")
+  @Test("WaypointMagneticSnap.evaluate includes visible and active route points, excludes hidden inactive routes, and deduplicates linked visible waypoints")
   func routePointCandidateFilteringAndDeduplication() {
+    let origin = CLLocationCoordinate2D(latitude: 46.20, longitude: -1.19)
+    let originPt = CGPoint(x: 200, y: 300)
+    let scale: Double = 10_000.0
+    let project: (CLLocationCoordinate2D) -> CGPoint = { coord in
+      CGPoint(
+        x: originPt.x + (coord.longitude - origin.longitude) * scale,
+        y: originPt.y - (coord.latitude - origin.latitude) * scale
+      )
+    }
+    let unproject: (CGPoint) -> CLLocationCoordinate2D = { pt in
+      CLLocationCoordinate2D(
+        latitude: origin.latitude - Double(pt.y - originPt.y) / scale,
+        longitude: origin.longitude + Double(pt.x - originPt.x) / scale
+      )
+    }
+
     let visibleWP = WaypointVisualState(
       id: "wp-visible",
       name: "Visible WP",
@@ -262,72 +322,94 @@ struct CalloutAimingControllerTests {
       coordinate: CLLocationCoordinate2D(latitude: 46.17, longitude: -1.16),
       colorHex: "#FF00FF"
     )
+    let linkedHiddenCoord = CLLocationCoordinate2D(latitude: 46.18, longitude: -1.17)
+    let freeCoord = CLLocationCoordinate2D(latitude: 46.19, longitude: -1.18)
+    let activeHiddenCoord = CLLocationCoordinate2D(latitude: 46.20, longitude: -1.19)
+    let inactiveHiddenCoord = CLLocationCoordinate2D(latitude: 46.22, longitude: -1.21)
 
     let visibleRoute = Route(
       id: "route-visible",
       name: "Visible Route",
       isVisible: true,
       points: [
-        // Linked to visible waypoint -> covered by `wp-visible`
         RoutePoint(id: "rp-linked-visible", name: "Visible WP", coordinate: visibleWP.coordinate, waypointID: visibleWP.id),
-        // Linked to GoTo waypoint -> covered by `wp-goto`
         RoutePoint(id: "rp-linked-goto", name: "Hidden GoTo WP", coordinate: goToWP.coordinate, waypointID: goToWP.id),
-        // Linked to a hidden non-GoTo waypoint -> included as a route point
-        RoutePoint(id: "rp-linked-hidden", name: "Hidden WP", coordinate: CLLocationCoordinate2D(latitude: 46.18, longitude: -1.17), waypointID: "wp-hidden"),
-        // Free route point -> included as a route point
-        RoutePoint(id: "rp-free", coordinate: CLLocationCoordinate2D(latitude: 46.19, longitude: -1.18)),
-        // Out of visible bounds -> excluded
-        RoutePoint(id: "rp-offscreen", coordinate: CLLocationCoordinate2D(latitude: 48.0, longitude: -4.0))
+        RoutePoint(id: "rp-linked-hidden", name: "Hidden WP", coordinate: linkedHiddenCoord, waypointID: "wp-hidden"),
+        RoutePoint(id: "rp-free", coordinate: freeCoord)
       ]
     )
-
     let hiddenActiveRoute = Route(
       id: "route-active-hidden",
       name: "Active Hidden Route",
       isVisible: false,
       points: [
-        RoutePoint(id: "rp-active-1", coordinate: CLLocationCoordinate2D(latitude: 46.20, longitude: -1.19)),
+        RoutePoint(id: "rp-active-1", coordinate: activeHiddenCoord),
         RoutePoint(id: "rp-active-2", coordinate: CLLocationCoordinate2D(latitude: 46.21, longitude: -1.20))
       ]
     )
-
     let hiddenInactiveRoute = Route(
       id: "route-hidden",
       name: "Hidden Route",
       isVisible: false,
       points: [
-        RoutePoint(id: "rp-hidden-1", coordinate: CLLocationCoordinate2D(latitude: 46.22, longitude: -1.21)),
+        RoutePoint(id: "rp-hidden-1", coordinate: inactiveHiddenCoord),
         RoutePoint(id: "rp-hidden-2", coordinate: CLLocationCoordinate2D(latitude: 46.23, longitude: -1.22))
       ]
     )
 
-    let candidates = WaypointMagneticSnap.makeCandidates(
+    let source = WaypointSnapSource(
       visibleWaypoints: [visibleWP],
       activeTarget: .goToWaypoint(goToWP),
       routes: [visibleRoute, hiddenActiveRoute, hiddenInactiveRoute],
       activeRouteID: hiddenActiveRoute.id,
-      draftWaypointID: nil,
-      southWest: CLLocationCoordinate2D(latitude: 46.10, longitude: -1.30),
-      northEast: CLLocationCoordinate2D(latitude: 46.30, longitude: -1.10),
-      project: { coord in CGPoint(x: coord.longitude, y: coord.latitude) }
+      draftWaypointID: nil
     )
 
-    #expect(candidates.map(\.target) == [
-      .waypoint("wp-visible"),
-      .waypoint("wp-goto"),
-      .routePoint("rp-linked-hidden"),
-      .routePoint("rp-free"),
-      .routePoint("rp-active-1"),
-      .routePoint("rp-active-2")
-    ])
+    func snapAt(_ coord: CLLocationCoordinate2D) -> MagneticSnapTarget? {
+      WaypointMagneticSnap.evaluate(
+        reticlePoint: project(coord),
+        source: source,
+        currentlySnappedTarget: nil,
+        attachRadius: 16,
+        detachHysteresis: 6,
+        project: project,
+        unproject: unproject
+      )?.target
+    }
+
+    // Linked to visible waypoint -> covered by saved `.waypoint`
+    #expect(snapAt(visibleWP.coordinate) == .waypoint("wp-visible"))
+    // Linked to GoTo waypoint -> covered by saved `.waypoint`
+    #expect(snapAt(goToWP.coordinate) == .waypoint("wp-goto"))
+    // Linked to hidden non-GoTo waypoint -> snaps as `.routePoint`
+    #expect(snapAt(linkedHiddenCoord) == .routePoint("rp-linked-hidden"))
+    // Free route point -> snaps as `.routePoint`
+    #expect(snapAt(freeCoord) == .routePoint("rp-free"))
+    // Hidden active route -> snaps as `.routePoint`
+    #expect(snapAt(activeHiddenCoord) == .routePoint("rp-active-1"))
+    // Hidden inactive route -> excluded
+    #expect(snapAt(inactiveHiddenCoord) == nil)
   }
 
-  @Test("WaypointMagneticSnap.makeCandidates excludes goToWaypoint when it represents an active route target")
+  @Test("WaypointMagneticSnap.evaluate excludes goToWaypoint when it represents an active route target")
   func activeRouteTargetIsNotEmittedAsSavedWaypoint() {
-    let activeRouteTargetPoint = RoutePoint(
-      id: "rp-target",
-      coordinate: CLLocationCoordinate2D(latitude: 46.20, longitude: -1.19)
-    )
+    let targetCoord = CLLocationCoordinate2D(latitude: 46.20, longitude: -1.19)
+    let originPt = CGPoint(x: 200, y: 300)
+    let scale: Double = 10_000.0
+    let project: (CLLocationCoordinate2D) -> CGPoint = { coord in
+      CGPoint(
+        x: originPt.x + (coord.longitude - targetCoord.longitude) * scale,
+        y: originPt.y - (coord.latitude - targetCoord.latitude) * scale
+      )
+    }
+    let unproject: (CGPoint) -> CLLocationCoordinate2D = { pt in
+      CLLocationCoordinate2D(
+        latitude: targetCoord.latitude - Double(pt.y - originPt.y) / scale,
+        longitude: targetCoord.longitude + Double(pt.x - originPt.x) / scale
+      )
+    }
+
+    let activeRouteTargetPoint = RoutePoint(id: "rp-target", coordinate: targetCoord)
     let activeRoute = Route(
       id: "route-active",
       name: "Active Route",
@@ -337,28 +419,31 @@ struct CalloutAimingControllerTests {
         RoutePoint(id: "rp-next", coordinate: CLLocationCoordinate2D(latitude: 46.21, longitude: -1.20))
       ]
     )
-    let staleGoToRouteTarget = WaypointVisualState(
+    let routeTargetVisual = WaypointVisualState(
       id: activeRouteTargetPoint.id,
       name: "Point 1",
       coordinate: activeRouteTargetPoint.coordinate,
       colorHex: "#AF52DE"
     )
 
-    let candidates = WaypointMagneticSnap.makeCandidates(
-      visibleWaypoints: [],
-      activeTarget: .routePoint(staleGoToRouteTarget),
-      routes: [activeRoute],
-      activeRouteID: activeRoute.id,
-      draftWaypointID: nil,
-      southWest: CLLocationCoordinate2D(latitude: 46.10, longitude: -1.30),
-      northEast: CLLocationCoordinate2D(latitude: 46.30, longitude: -1.10),
-      project: { coord in CGPoint(x: coord.longitude, y: coord.latitude) }
+    let hit = WaypointMagneticSnap.evaluate(
+      reticlePoint: project(targetCoord),
+      source: WaypointSnapSource(
+        visibleWaypoints: [],
+        activeTarget: .routePoint(routeTargetVisual),
+        routes: [activeRoute],
+        activeRouteID: activeRoute.id,
+        draftWaypointID: nil
+      ),
+      currentlySnappedTarget: nil,
+      attachRadius: 16,
+      detachHysteresis: 6,
+      project: project,
+      unproject: unproject
     )
 
     // Must appear strictly as `.routePoint`, never as `.waypoint`
-    #expect(candidates.map(\.target) == [
-      .routePoint("rp-target"),
-      .routePoint("rp-next")
-    ])
+    #expect(hit?.target == .routePoint("rp-target"))
+    #expect(hit?.resolvedWaypointID == nil)
   }
 }

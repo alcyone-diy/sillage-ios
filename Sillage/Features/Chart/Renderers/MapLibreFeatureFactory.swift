@@ -20,53 +20,51 @@ struct AnchorFeatures {
 
 @MainActor
 enum MapLibreFeatureFactory {
-  static func createAnchorFeatures(from state: AnchorVisualState?) -> AnchorFeatures {
-    guard let state else {
-      return AnchorFeatures(pointFeature: nil, radiusFeature: nil, rodeLineFeature: nil, swingLineFeature: nil)
-    }
-    
+  static func createAnchorPointFeature(from state: AnchorVisualState?) -> MLNPointFeature? {
+    guard let state else { return nil }
     let pointFeature = MLNPointFeature()
     pointFeature.coordinate = state.pointCoordinate
     pointFeature.attributes = [
       MapFeatureKey.type.rawValue: MapFeatureType.anchorPoint.rawValue,
       MapFeatureKey.status.rawValue: state.status.rawValue
     ]
-    
-    let radiusFeature: MLNPolygonFeature? = {
-      guard let radius = state.radius,
-            let polygonCoords = state.pointCoordinate.circularPolygon(radius: radius) else {
-        return nil
-      }
-      var coords = polygonCoords
-      let feature = MLNPolygonFeature(coordinates: &coords, count: UInt(coords.count))
-      feature.attributes = [
-        MapFeatureKey.type.rawValue: MapFeatureType.anchorRadius.rawValue,
-        MapFeatureKey.status.rawValue: state.status.rawValue
-      ]
-      return feature
-    }()
-    
-    let rodeLineFeature: MLNPolylineFeature? = nil
+    return pointFeature
+  }
 
+  static func createAnchorRadiusFeature(from state: AnchorVisualState?) -> MLNPolygonFeature? {
+    guard let state,
+          let radius = state.radius,
+          let polygonCoords = state.pointCoordinate.circularPolygon(radius: radius) else {
+      return nil
+    }
+    var coords = polygonCoords
+    let feature = MLNPolygonFeature(coordinates: &coords, count: UInt(coords.count))
+    feature.attributes = [
+      MapFeatureKey.type.rawValue: MapFeatureType.anchorRadius.rawValue,
+      MapFeatureKey.status.rawValue: state.status.rawValue
+    ]
+    return feature
+  }
 
-    let swingLineFeature: MLNPolylineFeature? = {
-      guard state.swingCoordinates.count >= 2 else {
-        return nil
-      }
-      var coords = state.swingCoordinates
-      let feature = MLNPolylineFeature(coordinates: &coords, count: UInt(coords.count))
-      feature.attributes = [
-        MapFeatureKey.type.rawValue: MapFeatureType.anchorSwing.rawValue,
-        MapFeatureKey.status.rawValue: state.status.rawValue
-      ]
-      return feature
-    }()
-    
-    return AnchorFeatures(
-      pointFeature: pointFeature,
-      radiusFeature: radiusFeature,
-      rodeLineFeature: rodeLineFeature,
-      swingLineFeature: swingLineFeature
+  static func createAnchorSwingFeature(from state: AnchorVisualState?) -> MLNPolylineFeature? {
+    guard let state, state.swingCoordinates.count >= 2 else {
+      return nil
+    }
+    var coords = state.swingCoordinates
+    let feature = MLNPolylineFeature(coordinates: &coords, count: UInt(coords.count))
+    feature.attributes = [
+      MapFeatureKey.type.rawValue: MapFeatureType.anchorSwing.rawValue,
+      MapFeatureKey.status.rawValue: state.status.rawValue
+    ]
+    return feature
+  }
+
+  static func createAnchorFeatures(from state: AnchorVisualState?) -> AnchorFeatures {
+    AnchorFeatures(
+      pointFeature: createAnchorPointFeature(from: state),
+      radiusFeature: createAnchorRadiusFeature(from: state),
+      rodeLineFeature: nil,
+      swingLineFeature: createAnchorSwingFeature(from: state)
     )
   }
 
@@ -183,46 +181,6 @@ enum MapLibreFeatureFactory {
     return feature
   }
 
-
-  static func createActiveTrackFeature(from points: ArraySlice<TrackPoint>) -> MLNShape? {
-
-    guard points.count >= 2 else { return nil }
-    
-    var segments: [[CLLocationCoordinate2D]] = []
-    var currentSegment: [CLLocationCoordinate2D] = []
-    currentSegment.reserveCapacity(points.count)
-    var currentSegmentIndex: Int?
-    
-    for point in points {
-      if let currentIdx = currentSegmentIndex, currentIdx != point.segmentIndex {
-        if currentSegment.count >= 2 {
-          segments.append(currentSegment)
-        }
-        // Do not pre-reserve `points.count` on each segment split: fragmented multi-segment
-        // tracks would otherwise allocate O(segments * points) memory.
-        currentSegment = []
-      }
-      currentSegmentIndex = point.segmentIndex
-      currentSegment.append(point.coordinate)
-    }
-    
-    if currentSegment.count >= 2 {
-      segments.append(currentSegment)
-    }
-
-    guard !segments.isEmpty else { return nil }
-
-    if segments.count == 1 {
-      var coordinates = segments[0]
-      return MLNPolylineFeature(coordinates: &coordinates, count: UInt(coordinates.count))
-    } else {
-      let polylines = segments.map { coords -> MLNPolyline in
-        var mutableCoords = coords
-        return MLNPolyline(coordinates: &mutableCoords, count: UInt(mutableCoords.count))
-      }
-      return MLNMultiPolylineFeature(polylines: polylines)
-    }
-  }
 
   // MARK: - Generic Region Shape Builders
 

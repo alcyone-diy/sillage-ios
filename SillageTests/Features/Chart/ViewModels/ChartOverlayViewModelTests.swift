@@ -25,6 +25,7 @@ final class ChartOverlayViewModelTests: XCTestCase {
     let waypointService: WaypointService
     let activeNavigationService: ActiveNavigationService
     let routeService: RouteService
+    let routeBuilderViewModel: RouteBuilderViewModel
   }
 
   private func makeFixture(autoStart: Bool = true) throws -> Fixture {
@@ -46,6 +47,7 @@ final class ChartOverlayViewModelTests: XCTestCase {
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
     let waypointService = WaypointService(databaseManager: db)
     let routeService = RouteService(databaseManager: db)
+    let routeBuilderViewModel = RouteBuilderViewModel()
     let activeNavigationService = ActiveNavigationService(
       databaseManager: db,
       routeService: routeService,
@@ -56,6 +58,8 @@ final class ChartOverlayViewModelTests: XCTestCase {
       preferencesService: preferencesService,
       anchorService: anchorService,
       waypointService: waypointService,
+      routeService: routeService,
+      routeBuilderViewModel: routeBuilderViewModel,
       activeNavigationService: activeNavigationService
     )
     if autoStart {
@@ -69,7 +73,8 @@ final class ChartOverlayViewModelTests: XCTestCase {
       anchorService: anchorService,
       waypointService: waypointService,
       activeNavigationService: activeNavigationService,
-      routeService: routeService
+      routeService: routeService,
+      routeBuilderViewModel: routeBuilderViewModel
     )
   }
 
@@ -340,9 +345,9 @@ final class ChartOverlayViewModelTests: XCTestCase {
     XCTAssertNil(fixture.sut.activeRouteID)
   }
 
-  // MARK: - Anchor Projection & 3 m Vessel Throttle
+  // MARK: - Anchor Projection & Cached Swing Trail
 
-  func testAnchorVisualStateProjectsDroppedArmedDraggingAndThrottlesVesselUnderThreeMeters() async throws {
+  func testAnchorVisualStateProjectsDroppedArmedDraggingAndSkipsRedundantNotificationsWhenSwingUnchanged() async throws {
     let fixture = try makeFixture()
     fixture.instrumentDampingService.start()
     defer {
@@ -361,9 +366,8 @@ final class ChartOverlayViewModelTests: XCTestCase {
     try await waitFor { fixture.sut.anchorVisualState?.status == .dropped }
     XCTAssertEqual(fixture.sut.anchorVisualState?.radius, radius)
     XCTAssertEqual(fixture.sut.anchorVisualState?.pointCoordinate.latitude ?? 0, anchorCoord.latitude, accuracy: 1e-6)
-    let initialVesselCoord = try XCTUnwrap(fixture.sut.anchorVisualState?.vesselCoordinate)
 
-    // 2. Armed status + seed initial swing point so sub-2 m/3 m motion does not append to swingHistory
+    // 2. Armed status + seed initial swing point so sub-2 m vessel motion does not append to swingHistory
     fixture.anchorService.arm(coordinate: anchorCoord, radius: radius)
     try await waitFor { fixture.sut.anchorVisualState?.status == .armed }
     fixture.positioningService.yieldLocation(.active(makeFix(coordinate: anchorCoord)))
@@ -374,9 +378,8 @@ final class ChartOverlayViewModelTests: XCTestCase {
       return
     }
 
-    // 3. Sub-3 m movement (~1.67 m north: >= 1 m damping threshold so vesselVisualState updates,
-    //    < 2 m swingHistory threshold, and < 3 m anchor vessel throttle): vesselCoordinate stays
-    //    throttled AND @Observable does not re-notify.
+    // 3. Sub-2 m movement (~1.67 m north: >= 1 m damping threshold so vesselVisualState updates,
+    //    < 2 m swingHistory threshold): swingCoordinates buffer stays cached AND @Observable does not re-notify.
     @MainActor final class ObservationCounter { var count = 0 }
     let counter = ObservationCounter()
     withObservationTracking {
@@ -396,16 +399,15 @@ final class ChartOverlayViewModelTests: XCTestCase {
     }
     try await Task.sleep(for: .milliseconds(50))
 
-    XCTAssertEqual(fixture.sut.anchorVisualState?.vesselCoordinate, initialVesselCoord)
-    XCTAssertEqual(counter.count, 0, "Sub-3 m vessel movement must not trigger redundant anchorVisualState notifications")
+    XCTAssertEqual(fixture.sut.anchorVisualState?.swingCoordinates.count, 1)
+    XCTAssertEqual(counter.count, 0, "Vessel movement without swing or status change must not re-notify anchorVisualState")
 
-    // 4. Larger movement (> 3 m, still inside 30 m radius): ~11 m north updates vesselCoordinate
+    // 4. Larger movement (> 2 m, still inside 30 m radius): ~11 m north appends a new swing point and notifies
     try await Task.sleep(for: .milliseconds(1_050))
     let insideRadiusMove = CLLocationCoordinate2D(latitude: 46.150100, longitude: -1.150000)
     fixture.positioningService.yieldLocation(.active(makeFix(coordinate: insideRadiusMove)))
     try await waitFor {
-      abs((fixture.sut.anchorVisualState?.vesselCoordinate?.latitude ?? 0) - insideRadiusMove.latitude) < 1e-6
-        && counter.count == 1
+      fixture.sut.anchorVisualState?.swingCoordinates.count == 2 && counter.count == 1
     }
     XCTAssertEqual(fixture.sut.anchorVisualState?.status, .armed)
     XCTAssertEqual(counter.count, 1)
@@ -415,5 +417,56 @@ final class ChartOverlayViewModelTests: XCTestCase {
     fixture.positioningService.yieldLocation(.active(makeFix(coordinate: draggingMove)))
     try await waitFor { fixture.sut.anchorVisualState?.status == .dragging }
     XCTAssertEqual(fixture.sut.anchorVisualState?.status, .dragging)
+  }
+
+  // MARK: - Cached Route Visual States
+
+  func testRouteVisualStatesProjectVisibleActiveAndDraftRoutesAndPreserveBufferIdentityAcrossUnrelatedFixes() async throws {
+    let fixture = try makeFixture()
+    await fixture.routeService.start()
+    await fixture.activeNavigationService.start()
+    fixture.instrumentDampingService.start()
+    defer {
+      fixture.instrumentDampingService.stop()
+      fixture.activeNavigationService.stop()
+      fixture.routeService.stop()
+    }
+    try await waitFor { fixture.positioningService.locationUpdatesAccessCount >= 1 }
+
+    let p1 = RoutePoint(id: "rp-1", coordinate: CLLocationCoordinate2D(latitude: 46.15, longitude: -1.15))
+    let p2 = RoutePoint(id: "rp-2", coordinate: CLLocationCoordinate2D(latitude: 46.20, longitude: -1.20))
+    let p3 = RoutePoint(id: "rp-3", coordinate: CLLocationCoordinate2D(latitude: 46.16, longitude: -1.16))
+    let p4 = RoutePoint(id: "rp-4", coordinate: CLLocationCoordinate2D(latitude: 46.21, longitude: -1.21))
+
+    let visibleRoute = try await fixture.routeService.createRoute(name: "Visible", points: [p1, p2])
+    let hiddenRoute = try await fixture.routeService.createRoute(name: "Hidden", points: [p3, p4])
+    try await fixture.routeService.setRouteVisibility(id: hiddenRoute.id, isVisible: false)
+
+    try await waitFor { fixture.sut.routeVisualStates.map(\.id) == [visibleRoute.id] }
+
+    // Unrelated GPS fix must NOT replace the cached `routeVisualStates` backing buffer
+    let initialAddress = fixture.sut.routeVisualStates.withUnsafeBufferPointer { $0.baseAddress }
+    fixture.positioningService.yieldLocation(.active(makeFix(coordinate: CLLocationCoordinate2D(latitude: 46.10, longitude: -1.10))))
+    try await waitFor { fixture.sut.vesselVisualState != nil }
+    let postFixAddress = fixture.sut.routeVisualStates.withUnsafeBufferPointer { $0.baseAddress }
+    XCTAssertEqual(initialAddress, postFixAddress)
+
+    // Activating the hidden route projects it onto the chart automatically
+    try await fixture.activeNavigationService.startRoute(routeID: hiddenRoute.id, direction: .forward, startIndex: 0)
+    try await waitFor { Set(fixture.sut.routeVisualStates.map(\.id)) == Set([visibleRoute.id, hiddenRoute.id]) }
+
+    // Starting the route builder and adding draft points projects the draft route
+    fixture.routeBuilderViewModel.start(routeService: fixture.routeService, onCancel: {}, onSaved: { _ in })
+    fixture.routeBuilderViewModel.addPoint(at: CLLocationCoordinate2D(latitude: 46.25, longitude: -1.25))
+    try await waitFor { fixture.sut.routeVisualStates.contains(where: { $0.id == RouteVisualState.draftID }) }
+    XCTAssertEqual(fixture.sut.routeVisualStates.first(where: { $0.isDraft })?.coordinates.count, 1)
+
+    // Cancelling the route builder removes the draft
+    fixture.routeBuilderViewModel.cancel()
+    try await waitFor { !fixture.sut.routeVisualStates.contains(where: { $0.id == RouteVisualState.draftID }) }
+
+    // Stopping active route hides the hidden route again
+    try await fixture.activeNavigationService.stopRoute()
+    try await waitFor { fixture.sut.routeVisualStates.map(\.id) == [visibleRoute.id] }
   }
 }

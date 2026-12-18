@@ -98,11 +98,144 @@ enum NavigationStyleRenderer {
     }
   }
 
-  static func updateActiveTrack(points: ArraySlice<TrackPoint>, in style: MLNStyle) {
+  /// Caches `MLNPolylineFeature` instances for completed historical segments of the live active track so
+  /// 1 Hz GPS appends only rebuild the trailing active segment instead of re-allocating every segment.
+  /// Intentionally never retains `ArraySlice<TrackPoint>` so `TrackRecordingService.trackPoints` keeps CoW refcount == 1.
+  /// Explicitly invalidated via `reset()` on every `reloadStyle`.
+  @MainActor
+  final class ActiveTrackPolylineCache {
+    private(set) var completedPolylines: [MLNPolylineFeature] = []
+    private var completedPointCount: Int = 0
+    private var headTimestamp: Date?
+    private var headSegmentIndex: Int?
+    private var headCoordinate: CLLocationCoordinate2D?
+    private var lastCompletedTimestamp: Date?
+    private var lastCompletedSegmentIndex: Int?
+    private var lastCompletedCoordinate: CLLocationCoordinate2D?
+
+    func reset() {
+      completedPolylines.removeAll(keepingCapacity: false)
+      completedPointCount = 0
+      headTimestamp = nil
+      headSegmentIndex = nil
+      headCoordinate = nil
+      lastCompletedTimestamp = nil
+      lastCompletedSegmentIndex = nil
+      lastCompletedCoordinate = nil
+    }
+
+    func makeFeature(from points: ArraySlice<TrackPoint>) -> MLNShape? {
+      guard points.count >= 2 else {
+        reset()
+        return nil
+      }
+
+      if !isPrefixStillValid(for: points) {
+        reset()
+      }
+
+      let scanStart = points.index(points.startIndex, offsetBy: completedPointCount)
+      guard scanStart < points.endIndex else {
+        return assembleShape(trailingCoordinates: [])
+      }
+
+      var currentSegmentCoords: [CLLocationCoordinate2D] = []
+      // Pre-reserve for the active trailing segment (avoids ~14 reallocations/s on long single-segment tracks);
+      // segment splits below reset to `[]` without reserving to avoid O(segments * points) memory on fragmented tracks.
+      currentSegmentCoords.reserveCapacity(points.count - completedPointCount)
+      var currentSegmentIndex: Int?
+      var scannedOffset = completedPointCount
+      var previousPoint: TrackPoint?
+
+      var idx = scanStart
+      while idx < points.endIndex {
+        let point = points[idx]
+        if let activeIdx = currentSegmentIndex, activeIdx != point.segmentIndex {
+          if currentSegmentCoords.count >= 2 {
+            var coords = currentSegmentCoords
+            completedPolylines.append(MLNPolylineFeature(coordinates: &coords, count: UInt(coords.count)))
+          }
+          if completedPointCount == 0, let first = points.first {
+            headTimestamp = first.timestamp
+            headSegmentIndex = first.segmentIndex
+            headCoordinate = first.coordinate
+          }
+          completedPointCount = scannedOffset
+          if let prev = previousPoint {
+            lastCompletedTimestamp = prev.timestamp
+            lastCompletedSegmentIndex = prev.segmentIndex
+            lastCompletedCoordinate = prev.coordinate
+          }
+          currentSegmentCoords = []
+        }
+        currentSegmentIndex = point.segmentIndex
+        currentSegmentCoords.append(point.coordinate)
+        previousPoint = point
+        scannedOffset += 1
+        points.formIndex(after: &idx)
+      }
+
+      return assembleShape(trailingCoordinates: currentSegmentCoords)
+    }
+
+    private func isPrefixStillValid(for points: ArraySlice<TrackPoint>) -> Bool {
+      guard completedPointCount > 0 else { return true }
+      guard points.count >= completedPointCount,
+            let first = points.first,
+            first.timestamp == headTimestamp,
+            first.segmentIndex == headSegmentIndex,
+            first.coordinate == headCoordinate else {
+        return false
+      }
+      let boundaryIdx = points.index(points.startIndex, offsetBy: completedPointCount - 1)
+      let boundaryPoint = points[boundaryIdx]
+      guard boundaryPoint.timestamp == lastCompletedTimestamp,
+            boundaryPoint.segmentIndex == lastCompletedSegmentIndex,
+            boundaryPoint.coordinate == lastCompletedCoordinate else {
+        return false
+      }
+      if points.count > completedPointCount {
+        let nextIdx = points.index(after: boundaryIdx)
+        guard points[nextIdx].segmentIndex != lastCompletedSegmentIndex else {
+          return false
+        }
+      }
+      return true
+    }
+
+    private func assembleShape(trailingCoordinates: [CLLocationCoordinate2D]) -> MLNShape? {
+      if completedPolylines.isEmpty {
+        guard trailingCoordinates.count >= 2 else { return nil }
+        var coords = trailingCoordinates
+        return MLNPolylineFeature(coordinates: &coords, count: UInt(coords.count))
+      }
+
+      if trailingCoordinates.count < 2 {
+        if completedPolylines.count == 1 {
+          return completedPolylines[0]
+        }
+        return MLNMultiPolylineFeature(polylines: completedPolylines)
+      }
+
+      var coords = trailingCoordinates
+      let activePolyline = MLNPolyline(coordinates: &coords, count: UInt(coords.count))
+      var allPolylines: [MLNPolyline] = []
+      allPolylines.reserveCapacity(completedPolylines.count + 1)
+      allPolylines.append(contentsOf: completedPolylines)
+      allPolylines.append(activePolyline)
+      return MLNMultiPolylineFeature(polylines: allPolylines)
+    }
+  }
+
+  static func updateActiveTrack(
+    points: ArraySlice<TrackPoint>,
+    in style: MLNStyle,
+    cache: ActiveTrackPolylineCache
+  ) {
     guard let source = style.source(withIdentifier: MapSourceIdentifier.activeTrack.rawValue) as? MLNShapeSource else {
       return
     }
-    source.shape = MapLibreFeatureFactory.createActiveTrackFeature(from: points)
+    source.shape = cache.makeFeature(from: points)
   }
 
   static func updateSavedTrack(state: SavedTrackVisualState?, in style: MLNStyle) {
