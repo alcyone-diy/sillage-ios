@@ -25,10 +25,15 @@ public struct LinearRegressionCalculator {
       return nil
     }
     
-    // Ensure chronological order
-    let sortedReadings = readings.sorted { $0.timestamp < $1.timestamp }
+    // Avoid allocating a sorted copy on the common path where readings arrive chronologically ordered.
+    let orderedReadings: [BarometricReading]
+    if isChronologicallySorted(readings) {
+      orderedReadings = readings
+    } else {
+      orderedReadings = readings.sorted { $0.timestamp < $1.timestamp }
+    }
     
-    guard let first = sortedReadings.first, let last = sortedReadings.last else {
+    guard let first = orderedReadings.first, let last = orderedReadings.last else {
       return nil
     }
     
@@ -46,7 +51,7 @@ public struct LinearRegressionCalculator {
       return nil
     }
     
-    let n = Double(sortedReadings.count)
+    let n = Double(orderedReadings.count)
     let t0 = first.timestamp
     
     var sumX: Double = 0
@@ -54,9 +59,11 @@ public struct LinearRegressionCalculator {
     var sumXY: Double = 0
     var sumX2: Double = 0
     
-    for reading in sortedReadings {
+    for reading in orderedReadings {
       let x = reading.timestamp.timeIntervalSince(t0)
-      let y = reading.pressure.converted(to: .hectopascals).value
+      let y = reading.pressure.unit == .hectopascals
+        ? reading.pressure.value
+        : reading.pressure.converted(to: .hectopascals).value
       
       sumX += x
       sumY += y
@@ -77,5 +84,15 @@ public struct LinearRegressionCalculator {
     let change = slope * duration
     
     return Measurement(value: change, unit: UnitPressure.hectopascals)
+  }
+
+  private static func isChronologicallySorted(_ readings: [BarometricReading]) -> Bool {
+    guard readings.count > 1 else { return true }
+    for index in 1..<readings.count {
+      if readings[index].timestamp < readings[index - 1].timestamp {
+        return false
+      }
+    }
+    return true
   }
 }

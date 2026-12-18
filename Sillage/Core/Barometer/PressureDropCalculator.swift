@@ -18,14 +18,20 @@ public struct PressureDropCalculator {
   /// - Parameter readings: Historical barometric readings.
   /// - Returns: A `Measurement<UnitPressure>` representing the drop (a negative value if the pressure has dropped), or nil if data is insufficient.
   public static func calculateMaxDrop(from readings: [BarometricReading]) -> Measurement<UnitPressure>? {
-    guard readings.count >= 2 else { return nil }
-    
-    // Ensure chronological order
-    let sortedReadings = readings.sorted { $0.timestamp < $1.timestamp }
-    
-    guard let currentReading = sortedReadings.last else { return nil }
-    guard let peakReading = sortedReadings.max(by: { $0.pressure < $1.pressure }) else { return nil }
-    
+    guard readings.count >= 2, var currentReading = readings.first else { return nil }
+    var peakReading = currentReading
+
+    // Single-pass scan avoids allocating a sorted copy; `>=` preserves stability parity with
+    // `sorted { $0.timestamp < $1.timestamp }.last` when multiple readings share the latest timestamp.
+    for reading in readings.dropFirst() {
+      if reading.timestamp >= currentReading.timestamp {
+        currentReading = reading
+      }
+      if reading.pressure > peakReading.pressure {
+        peakReading = reading
+      }
+    }
+
     // The drop is the difference between the current (latest) reading and the peak reading
     // If current is lower than peak, this value will be negative.
     // If current IS the peak, this value will be 0.

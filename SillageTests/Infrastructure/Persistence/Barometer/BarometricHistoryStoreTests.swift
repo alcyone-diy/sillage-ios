@@ -11,7 +11,17 @@
 import Testing
 import Foundation
 import GRDB
+import Synchronization
 @testable import Sillage
+
+private final class StoreTestDateBox: Sendable {
+  let mutex: Mutex<Date>
+  init(_ date: Date) { self.mutex = Mutex(date) }
+  var value: Date {
+    get { mutex.withLock { $0 } }
+    set { mutex.withLock { $0 = newValue } }
+  }
+}
 
 @MainActor
 @Suite("Barometric History Store Tests")
@@ -105,5 +115,177 @@ final class BarometricHistoryStoreTests {
     
     #expect(results.count == 1)
     #expect(results.first?.pressure.value == 1005.0)
+  }
+
+  @Test("3-hour RAM cache serves recent reads without SQLite queries and invalidates on clear or delete")
+  func testThreeHourRAMCacheAndInvalidation() async throws {
+    let nowBox = StoreTestDateBox(Date(timeIntervalSince1970: 1_700_000_000))
+    let localDB = try DatabaseManager.inMemory()
+    let localStore = BarometricHistoryStore(databaseManager: localDB, dateProvider: { nowBox.value })
+
+    let t0 = nowBox.value
+    let r1 = BarometricReading(timestamp: t0.addingTimeInterval(-3600), pressure: Measurement(value: 1014.0, unit: .hectopascals))
+    let r2 = BarometricReading(timestamp: t0, pressure: Measurement(value: 1012.0, unit: .hectopascals))
+
+    await localStore.add(reading: r1)
+    await localStore.add(reading: r2)
+
+    // First 3h read hydrates the RAM cache
+    let hydrated = await localStore.getReadings(for: 3)
+    #expect(hydrated.count == 2)
+
+    // Delete all rows directly in SQLite to prove subsequent 3h reads and trend calculations come from RAM cache
+    try await localDB.write { db in
+      _ = try BarometricReadingRecord.deleteAll(db)
+    }
+
+    let cachedReadings = await localStore.getReadings(for: 3)
+    #expect(cachedReadings.count == 2)
+
+    let snapshot = await localStore.computeRecentTrends(at: t0)
+    let drop1h = try #require(snapshot.maxDrop1Hour?.converted(to: .hectopascals).value)
+    #expect(abs(drop1h - (-2.0)) < 1e-6)
+
+    // Explicit invalidation forces re-hydration from SQLite (now empty)
+    await localStore.invalidateCache()
+    let afterInvalidation = await localStore.getReadings(for: 3)
+    #expect(afterInvalidation.isEmpty)
+
+    // Re-populate and verify clearAll() and deleteReadings(olderThan:) both invalidate the cache
+    await localStore.add(reading: r1)
+    await localStore.add(reading: r2)
+    #expect((await localStore.getReadings(for: 3)).count == 2)
+
+    try await localStore.deleteReadings(olderThan: t0.addingTimeInterval(-1800))
+    let afterPartialDelete = await localStore.getReadings(for: 3)
+    #expect(afterPartialDelete.count == 1)
+    #expect(afterPartialDelete.first?.pressure.value == 1012.0)
+
+    try await localStore.clearAll()
+    #expect((await localStore.getReadings(for: 3)).isEmpty)
+  }
+
+  @Test("7-day retention DELETE is throttled to at most once per hour")
+  func testRetentionPruningThrottledToOncePerHour() async throws {
+    let nowBox = StoreTestDateBox(Date(timeIntervalSince1970: 1_700_000_000))
+    let localDB = try DatabaseManager.inMemory()
+    let localStore = BarometricHistoryStore(databaseManager: localDB, dateProvider: { nowBox.value })
+
+    // First add performs initial retention sweep at t0
+    await localStore.add(
+      reading: BarometricReading(timestamp: nowBox.value, pressure: Measurement(value: 1013.0, unit: .hectopascals))
+    )
+
+    // Inject an 8-day-old record directly into SQLite after the initial sweep
+    let staleRecord = BarometricReadingRecord(
+      domainModel: BarometricReading(
+        timestamp: nowBox.value.addingTimeInterval(-8 * 24 * 3600),
+        pressure: Measurement(value: 999.0, unit: .hectopascals)
+      )
+    )
+    try await localDB.write { db in
+      try staleRecord.insert(db)
+    }
+
+    // Add 30 minutes later: within 1-hour throttle window, so retention DELETE must NOT run yet
+    nowBox.value = nowBox.value.addingTimeInterval(30 * 60)
+    await localStore.add(
+      reading: BarometricReading(timestamp: nowBox.value, pressure: Measurement(value: 1012.5, unit: .hectopascals))
+    )
+    let countBeforeHour = try await localDB.reader.read { db in
+      try BarometricReadingRecord.fetchCount(db)
+    }
+    #expect(countBeforeHour == 3)
+
+    // Add 31 more minutes later (61 min since initial sweep): retention DELETE MUST run now
+    nowBox.value = nowBox.value.addingTimeInterval(31 * 60)
+    await localStore.add(
+      reading: BarometricReading(timestamp: nowBox.value, pressure: Measurement(value: 1012.0, unit: .hectopascals))
+    )
+    let remainingPressures = try await localDB.reader.read { db in
+      try BarometricReadingRecord.fetchAll(db).map(\.pressureHPa)
+    }
+    #expect(!remainingPressures.contains(999.0))
+    #expect(remainingPressures.count == 3)
+  }
+
+  @Test("Cold cache slice includes freshly inserted reading even when 1970 round-trip rounds up by 1 ULP")
+  func testColdCacheSliceIncludesReadingWithUpward1970RoundTripULP() async throws {
+    // Locate a realistic fractional Date whose Date -> timeIntervalSince1970 -> Date round-trip
+    // rounds upward by 1 ULP (~120-238 ns), mirroring ~25% of real Date() timestamps.
+    var probe = Date(timeIntervalSinceReferenceDate: 800_000_000.1234567)
+    var foundUpwardULP = false
+    for _ in 0..<100 {
+      let roundTripped = Date(timeIntervalSince1970: probe.timeIntervalSince1970)
+      if roundTripped > probe {
+        foundUpwardULP = true
+        break
+      }
+      probe = Date(timeIntervalSinceReferenceDate: probe.timeIntervalSinceReferenceDate.nextUp)
+    }
+    try #require(foundUpwardULP)
+    let roundedUpDate = probe
+
+    let localDB = try DatabaseManager.inMemory()
+    let localStore = BarometricHistoryStore(databaseManager: localDB, dateProvider: { roundedUpDate })
+
+    let earlier = BarometricReading(
+      timestamp: roundedUpDate.addingTimeInterval(-1800),
+      pressure: Measurement(value: 1016.0, unit: .hectopascals)
+    )
+    let latest = BarometricReading(
+      timestamp: roundedUpDate,
+      pressure: Measurement(value: 1012.5, unit: .hectopascals)
+    )
+
+    // Add earlier reading, then persist latest + compute trends on a cold cache
+    await localStore.add(reading: earlier)
+    let snapshot = await localStore.recordAndComputeTrends(reading: latest, at: roundedUpDate)
+
+    let drop1h = try #require(snapshot.maxDrop1Hour?.converted(to: .hectopascals).value)
+    #expect(abs(drop1h - (-3.5)) < 1e-6)
+
+    let cached3h = await localStore.getReadings(for: 3)
+    #expect(cached3h.count == 2)
+  }
+
+  @Test("Concurrent add and clearAll never leave a ghost reading in the 3-hour RAM cache")
+  func testConcurrentAddAndClearAllKeepsCacheConsistentWithSQLite() async throws {
+    let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+    let localDB = try DatabaseManager.inMemory()
+    let localStore = BarometricHistoryStore(databaseManager: localDB, dateProvider: { t0 })
+
+    // Warm the 3h cache before interleaving concurrent add/clear/read tasks
+    _ = await localStore.getReadings(for: 3)
+
+    for iteration in 0..<20 {
+      let reading = BarometricReading(
+        timestamp: t0.addingTimeInterval(-Double(iteration)),
+        pressure: Measurement(value: 1013.0 + Double(iteration) * 0.1, unit: .hectopascals)
+      )
+
+      try await withThrowingTaskGroup(of: Void.self) { group in
+        group.addTask {
+          await localStore.add(reading: reading)
+        }
+        group.addTask {
+          try await localStore.clearAll()
+        }
+        group.addTask {
+          _ = await localStore.getReadings(for: 3)
+        }
+        try await group.waitForAll()
+      }
+
+      // RAM-served 3h view MUST exactly match SQLite ground truth after every interleaved batch.
+      let storeReadings = await localStore.getReadings(for: 3)
+      let dbReadings = try await localDB.reader.read { db in
+        try BarometricReadingRecord
+          .order(BarometricReadingRecord.Columns.timestampUnix.asc)
+          .fetchAll(db)
+          .map(\.domainModel)
+      }
+      #expect(storeReadings == dbReadings)
+    }
   }
 }

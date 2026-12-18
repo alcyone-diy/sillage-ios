@@ -187,4 +187,38 @@ final class BarometerCoreTests: XCTestCase {
     XCTAssertEqual(olsValue, -4.12, accuracy: 1e-6)
     XCTAssertNotEqual(olsValue, -4.20, accuracy: 0.05)
   }
+
+  func testCalculatorsProduceIdenticalResultsForPreSortedAndUnsortedReadingsWithDuplicateTimestamps() throws {
+    let t0 = Date(timeIntervalSince1970: 200_000)
+    let threeHours: TimeInterval = 3 * 3_600
+
+    let sortedReadings = [
+      BarometricReading(timestamp: t0, pressure: Measurement(value: 1020.0, unit: .hectopascals)),
+      BarometricReading(timestamp: t0.addingTimeInterval(3_600), pressure: Measurement(value: 1021.0, unit: .hectopascals)),
+      BarometricReading(timestamp: t0.addingTimeInterval(7_200), pressure: Measurement(value: 1018.0, unit: .hectopascals)),
+      BarometricReading(timestamp: t0.addingTimeInterval(10_800), pressure: Measurement(value: 1016.0, unit: .hectopascals)),
+      BarometricReading(timestamp: t0.addingTimeInterval(10_800), pressure: Measurement(value: 1015.5, unit: .hectopascals))
+    ]
+    let unsortedReadings = [
+      sortedReadings[2],
+      sortedReadings[0],
+      sortedReadings[3],
+      sortedReadings[1],
+      sortedReadings[4]
+    ]
+
+    let sortedTrend = try XCTUnwrap(LinearRegressionCalculator.calculateTrend(from: sortedReadings, over: threeHours))
+    let unsortedTrend = try XCTUnwrap(LinearRegressionCalculator.calculateTrend(from: unsortedReadings, over: threeHours))
+    XCTAssertEqual(
+      sortedTrend.converted(to: .hectopascals).value,
+      unsortedTrend.converted(to: .hectopascals).value,
+      accuracy: 1e-12
+    )
+
+    let sortedDrop = try XCTUnwrap(PressureDropCalculator.calculateMaxDrop(from: sortedReadings))
+    let unsortedDrop = try XCTUnwrap(PressureDropCalculator.calculateMaxDrop(from: unsortedReadings))
+    // Latest reading among duplicate t=10_800s is 1015.5, peak is 1021.0 -> -5.5 hPa
+    XCTAssertEqual(sortedDrop.converted(to: .hectopascals).value, -5.5, accuracy: 1e-9)
+    XCTAssertEqual(unsortedDrop.converted(to: .hectopascals).value, -5.5, accuracy: 1e-9)
+  }
 }
