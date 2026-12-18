@@ -146,19 +146,19 @@ public final class ChecklistSessionService: ChecklistSessionServiceProtocol, Sen
         guard sessionRecord.status == ChecklistSessionStatus.inProgress.rawValue else {
           throw ChecklistError.sessionAlreadyFinished(sessionId)
         }
-        guard var itemRecord = try ChecklistSessionItemRecord
-          .filter(ChecklistSessionItemRecord.Columns.id == itemId.uuidString)
+        // Load all session items once in sort order: covers target lookup, idempotency,
+        // first-checked detection in memory (no `COUNT(*)`/`EXISTS` query), and final mapping without re-fetching.
+        var allItems = try ChecklistSessionItemRecord
           .filter(ChecklistSessionItemRecord.Columns.session_id == sessionId.uuidString)
-          .fetchOne(db) else {
+          .order(ChecklistSessionItemRecord.Columns.sort_order.asc)
+          .fetchAll(db)
+
+        guard let itemIndex = allItems.firstIndex(where: { $0.id == itemId.uuidString }) else {
           throw ChecklistError.itemNotFound(itemId)
         }
 
         // 2. Strict Idempotency: Return immediately with 0 disk write if state is identical
-        if itemRecord.is_checked == isChecked {
-          let allItems = try ChecklistSessionItemRecord
-            .filter(ChecklistSessionItemRecord.Columns.session_id == sessionId.uuidString)
-            .order(ChecklistSessionItemRecord.Columns.sort_order.asc)
-            .fetchAll(db)
+        if allItems[itemIndex].is_checked == isChecked {
           let categoryId = try ChecklistDomainMapper.fetchCategoryInfo(for: sessionRecord.template_id, in: db)
           return try ChecklistDomainMapper.mapSession(
             record: sessionRecord,
@@ -167,29 +167,24 @@ public final class ChecklistSessionService: ChecklistSessionServiceProtocol, Sen
           )
         }
 
-        // Count previously checked items before updating this item
-        let previouslyCheckedCount = try ChecklistSessionItemRecord
-          .filter(ChecklistSessionItemRecord.Columns.session_id == sessionId.uuidString)
-          .filter(ChecklistSessionItemRecord.Columns.is_checked == true)
-          .fetchCount(db)
+        let hadPreviouslyCheckedItem = isChecked && allItems.contains(where: \.is_checked)
 
-        itemRecord.is_checked = isChecked
-        itemRecord.checked_at = isChecked ? Date() : nil
-        itemRecord.latitude_deg = isChecked ? coordinate?.latitude : nil
-        itemRecord.longitude_deg = isChecked ? coordinate?.longitude : nil
-        try itemRecord.update(db)
+        // Round-trip `now` through GRDB's Date serialization so the returned in-memory `checkedAt`
+        // and `startedAt` match the persisted SQLite values bit-for-bit without re-fetching `allItems`.
+        let rawNow = Date()
+        let now = Date.fromDatabaseValue(rawNow.databaseValue) ?? rawNow
+        allItems[itemIndex].is_checked = isChecked
+        allItems[itemIndex].checked_at = isChecked ? now : nil
+        allItems[itemIndex].latitude_deg = isChecked ? coordinate?.latitude : nil
+        allItems[itemIndex].longitude_deg = isChecked ? coordinate?.longitude : nil
+        try allItems[itemIndex].update(db)
 
         // When checking the first item, update started_at to now.
         var updatedSessionRecord = sessionRecord
-        if isChecked && previouslyCheckedCount == 0 {
-          updatedSessionRecord.started_at = Date()
+        if isChecked && !hadPreviouslyCheckedItem {
+          updatedSessionRecord.started_at = now
           try updatedSessionRecord.update(db)
         }
-
-        let allItems = try ChecklistSessionItemRecord
-          .filter(ChecklistSessionItemRecord.Columns.session_id == sessionId.uuidString)
-          .order(ChecklistSessionItemRecord.Columns.sort_order.asc)
-          .fetchAll(db)
 
         let categoryId = try ChecklistDomainMapper.fetchCategoryInfo(for: sessionRecord.template_id, in: db)
         return try ChecklistDomainMapper.mapSession(
@@ -338,25 +333,12 @@ public final class ChecklistSessionService: ChecklistSessionServiceProtocol, Sen
 
   public func fetchRecentSessions(limit: Int) async throws -> [ChecklistSession] {
     try await databaseManager.reader.read { db in
-      let templates = try ChecklistTemplateRecord.fetchAll(db)
-      let categoryIdByTemplateId = Dictionary(uniqueKeysWithValues: templates.map { ($0.id, $0.category_id) })
-
       let records = try ChecklistSessionRecord
         .order(ChecklistSessionRecord.Columns.started_at.desc)
         .limit(limit)
         .fetchAll(db)
 
-      return try records.map { record in
-        let items = try ChecklistSessionItemRecord
-          .filter(ChecklistSessionItemRecord.Columns.session_id == record.id)
-          .order(ChecklistSessionItemRecord.Columns.sort_order.asc)
-          .fetchAll(db)
-        let categoryId = try ChecklistDomainMapper.resolveCategoryId(
-          for: record.template_id,
-          in: categoryIdByTemplateId
-        )
-        return try ChecklistDomainMapper.mapSession(record: record, itemRecords: items, categoryId: categoryId)
-      }
+      return try Self.hydrateSessions(records, in: db)
     }
   }
 
@@ -394,9 +376,6 @@ public final class ChecklistSessionService: ChecklistSessionServiceProtocol, Sen
     let reader = databaseManager.reader
 
     let observation = ValueObservation.tracking { db in
-      let templates = try ChecklistTemplateRecord.fetchAll(db)
-      let categoryIdByTemplateId = Dictionary(uniqueKeysWithValues: templates.map { ($0.id, $0.category_id) })
-
       let statusCol = ChecklistSessionRecord.Columns.status
       let completedAtCol = ChecklistSessionRecord.Columns.completed_at
 
@@ -410,17 +389,7 @@ public final class ChecklistSessionService: ChecklistSessionServiceProtocol, Sen
         .limit(50)
         .fetchAll(db)
 
-      return try records.map { record in
-        let items = try ChecklistSessionItemRecord
-          .filter(ChecklistSessionItemRecord.Columns.session_id == record.id)
-          .order(ChecklistSessionItemRecord.Columns.sort_order.asc)
-          .fetchAll(db)
-        let categoryId = try ChecklistDomainMapper.resolveCategoryId(
-          for: record.template_id,
-          in: categoryIdByTemplateId
-        )
-        return try ChecklistDomainMapper.mapSession(record: record, itemRecords: items, categoryId: categoryId)
-      }
+      return try Self.hydrateSessions(records, in: db)
     }
 
     return AsyncThrowingStream { continuation in
@@ -444,25 +413,12 @@ public final class ChecklistSessionService: ChecklistSessionServiceProtocol, Sen
     let reader = databaseManager.reader
 
     let observation = ValueObservation.tracking { db in
-      let templates = try ChecklistTemplateRecord.fetchAll(db)
-      let categoryIdByTemplateId = Dictionary(uniqueKeysWithValues: templates.map { ($0.id, $0.category_id) })
-
       let records = try ChecklistSessionRecord
         .filter(ChecklistSessionRecord.Columns.status == ChecklistSessionStatus.inProgress.rawValue)
         .order(ChecklistSessionRecord.Columns.started_at.desc)
         .fetchAll(db)
 
-      return try records.map { record in
-        let items = try ChecklistSessionItemRecord
-          .filter(ChecklistSessionItemRecord.Columns.session_id == record.id)
-          .order(ChecklistSessionItemRecord.Columns.sort_order.asc)
-          .fetchAll(db)
-        let categoryId = try ChecklistDomainMapper.resolveCategoryId(
-          for: record.template_id,
-          in: categoryIdByTemplateId
-        )
-        return try ChecklistDomainMapper.mapSession(record: record, itemRecords: items, categoryId: categoryId)
-      }
+      return try Self.hydrateSessions(records, in: db)
     }
 
     return AsyncThrowingStream { continuation in
@@ -526,6 +482,60 @@ public final class ChecklistSessionService: ChecklistSessionServiceProtocol, Sen
       continuation.onTermination = { @Sendable _ in
         cancellable.cancel()
       }
+    }
+  }
+
+  // MARK: - Batch Hydration
+
+  /// Batch-hydrates checklist sessions with their items and parent template `category_id`
+  /// in O(1) SQLite queries (avoiding N+1 per-session queries as session history grows).
+  nonisolated static func hydrateSessions(
+    _ records: [ChecklistSessionRecord],
+    chunkSize: Int = 500,
+    in db: Database
+  ) throws -> [ChecklistSession] {
+    guard !records.isEmpty else { return [] }
+
+    let effectiveChunkSize = max(1, chunkSize)
+    let templateIds = Set(records.map(\.template_id))
+    let categoryIdByTemplateId = try ChecklistDomainMapper.fetchCategoryIdsByTemplateId(
+      for: templateIds,
+      chunkSize: effectiveChunkSize,
+      in: db
+    )
+
+    let sessionIds = records.map(\.id)
+    var itemsBySessionId: [String: [ChecklistSessionItemRecord]] = [:]
+    itemsBySessionId.reserveCapacity(sessionIds.count)
+
+    // Chunk `IN (...)` clauses to stay well below SQLite's host parameter limit regardless of caller limit.
+    // Ordering by `(session_id ASC, sort_order ASC)` leverages `idx_checklist_session_item_session_order`.
+    for start in stride(from: 0, to: sessionIds.count, by: effectiveChunkSize) {
+      let chunk = Array(sessionIds[start..<min(start + effectiveChunkSize, sessionIds.count)])
+      let itemRecords = try ChecklistSessionItemRecord
+        .filter(chunk.contains(ChecklistSessionItemRecord.Columns.session_id))
+        .order(
+          ChecklistSessionItemRecord.Columns.session_id.asc,
+          ChecklistSessionItemRecord.Columns.sort_order.asc
+        )
+        .fetchAll(db)
+
+      for (sessionId, groupedItems) in Dictionary(grouping: itemRecords, by: \.session_id) {
+        itemsBySessionId[sessionId] = groupedItems
+      }
+    }
+
+    return try records.map { record in
+      let items = itemsBySessionId[record.id] ?? []
+      let categoryId = try ChecklistDomainMapper.resolveCategoryId(
+        for: record.template_id,
+        in: categoryIdByTemplateId
+      )
+      return try ChecklistDomainMapper.mapSession(
+        record: record,
+        itemRecords: items,
+        categoryId: categoryId
+      )
     }
   }
 }

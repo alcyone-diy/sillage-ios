@@ -31,12 +31,56 @@ public enum ChecklistDomainMapper {
   }
 
   nonisolated public static func fetchCategoryInfo(for templateId: String, in db: Database) throws -> String {
-    guard let record = try ChecklistTemplateRecord.fetchOne(db, key: templateId) else {
+    guard let categoryId = try String.fetchOne(
+      db,
+      ChecklistTemplateRecord
+        .select(ChecklistTemplateRecord.Columns.category_id)
+        .filter(key: templateId)
+    ) else {
       throw ChecklistError.databaseInconsistency(
         "Missing parent template '\(templateId)' for checklist session"
       )
     }
-    return record.category_id
+    return categoryId
+  }
+
+  /// Projects only `(id, category_id)` from `checklist_template` for the requested template IDs.
+  /// Narrowing the projection avoids decoding unused template columns and restricts GRDB
+  /// `ValueObservation` tracking to `(id, category_id)` for column-scoped updates.
+  nonisolated public static func fetchCategoryIdsByTemplateId(
+    for templateIds: Set<String>,
+    chunkSize: Int = 500,
+    in db: Database
+  ) throws -> [String: String] {
+    guard !templateIds.isEmpty else { return [:] }
+
+    var categoryIdByTemplateId: [String: String] = [:]
+    categoryIdByTemplateId.reserveCapacity(templateIds.count)
+
+    let orderedIds = templateIds.sorted()
+    let effectiveChunkSize = max(1, chunkSize)
+    for start in stride(from: 0, to: orderedIds.count, by: effectiveChunkSize) {
+      let chunk = Array(orderedIds[start..<min(start + effectiveChunkSize, orderedIds.count)])
+      let rows = try Row.fetchAll(
+        db,
+        ChecklistTemplateRecord
+          .select(
+            ChecklistTemplateRecord.Columns.id,
+            ChecklistTemplateRecord.Columns.category_id
+          )
+          .filter(chunk.contains(ChecklistTemplateRecord.Columns.id))
+      )
+      for row in rows {
+        guard let id: String = row[ChecklistTemplateRecord.Columns.id],
+              let categoryId: String = row[ChecklistTemplateRecord.Columns.category_id] else {
+          throw ChecklistError.databaseInconsistency(
+            "Invalid template projection row in checklist_template"
+          )
+        }
+        categoryIdByTemplateId[id] = categoryId
+      }
+    }
+    return categoryIdByTemplateId
   }
 
   nonisolated public static func resolveCategoryId(

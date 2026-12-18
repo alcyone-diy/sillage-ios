@@ -29,11 +29,19 @@ public struct ChecklistCatalogService: ChecklistCatalogServiceProtocol, Sendable
         .order(ChecklistTemplateRecord.Columns.sort_order.asc)
         .fetchAll(db)
 
+      guard !templateRecords.isEmpty else { return [] }
+
+      // Batch-load all template items in a single index-ordered query instead of 1 query per template.
+      let allItems = try ChecklistTemplateItemRecord
+        .order(
+          ChecklistTemplateItemRecord.Columns.template_id.asc,
+          ChecklistTemplateItemRecord.Columns.sort_order.asc
+        )
+        .fetchAll(db)
+      let itemsByTemplateId = Dictionary(grouping: allItems, by: \.template_id)
+
       return try templateRecords.map { tRecord in
-        let items = try ChecklistTemplateItemRecord
-          .filter(ChecklistTemplateItemRecord.Columns.template_id == tRecord.id)
-          .order(ChecklistTemplateItemRecord.Columns.sort_order.asc)
-          .fetchAll(db)
+        let items = itemsByTemplateId[tRecord.id] ?? []
         return try ChecklistDomainMapper.mapTemplate(record: tRecord, itemRecords: items)
       }
     }

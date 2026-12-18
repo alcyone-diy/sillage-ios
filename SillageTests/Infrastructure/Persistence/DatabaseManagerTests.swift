@@ -366,7 +366,7 @@ final class DatabaseManagerTests: Sendable {
 
       let indexes = try db.indexes(on: "geogarage_download")
       let indexNames = Set(indexes.map(\.name))
-      #expect(indexNames.contains("idx_geogarage_download_layer_id"))
+      #expect(!indexNames.contains("idx_geogarage_download_layer_id"))
       #expect(indexNames.contains("idx_geogarage_download_layer_date"))
 
       // Formally verify via PRAGMA index_xinfo that download_timestamp_unix is sorted DESC (desc == 1)
@@ -1099,6 +1099,107 @@ final class DatabaseManagerTests: Sendable {
     #expect((reopenedReaderSettings.0 ?? 0) >= 5_000)
     #expect(reopenedReaderSettings.1 == 1)
     #expect(reopenedReaderSettings.2 == 2) // MEMORY
+  }
+
+  @Test("v18 migration creates checklist composite indexes, drops redundant prefix indexes, and optimizes query plans")
+  func testMigration_v18ChecklistAndDownloadIndexes() async throws {
+    let queue = try DatabaseQueue()
+    try DatabaseManager.migrator.migrate(queue, upTo: "v17_reconcile_legacy_v1_schema")
+
+    // Confirm pre-v18 state still has both redundant prefix indexes and lacks the new composite indexes
+    try await queue.read { db in
+      let downloadIndexes = Set(try db.indexes(on: "geogarage_download").map(\.name))
+      #expect(downloadIndexes.contains("idx_geogarage_download_layer_id"))
+      #expect(downloadIndexes.contains("idx_geogarage_download_layer_date"))
+
+      let sessionIndexes = Set(try db.indexes(on: "checklist_session").map(\.name))
+      #expect(sessionIndexes.contains("idx_checklist_session_status"))
+      #expect(!sessionIndexes.contains("idx_checklist_session_status_template_completed"))
+      #expect(!sessionIndexes.contains("idx_checklist_session_template_id"))
+    }
+
+    // Apply v18 migration
+    try DatabaseManager.migrator.migrate(queue)
+
+    try await queue.read { db in
+      let downloadIndexes = Set(try db.indexes(on: "geogarage_download").map(\.name))
+      #expect(!downloadIndexes.contains("idx_geogarage_download_layer_id"))
+      #expect(downloadIndexes.contains("idx_geogarage_download_layer_date"))
+
+      let sessionIndexes = try db.indexes(on: "checklist_session")
+      let sessionIndexNames = Set(sessionIndexes.map(\.name))
+      #expect(!sessionIndexNames.contains("idx_checklist_session_status"))
+
+      let compositeIndex = try #require(
+        sessionIndexes.first { $0.name == "idx_checklist_session_status_template_completed" }
+      )
+      #expect(compositeIndex.columns == ["status", "template_id", "completed_at"])
+
+      let templateIdIndex = try #require(
+        sessionIndexes.first { $0.name == "idx_checklist_session_template_id" }
+      )
+      #expect(templateIdIndex.columns == ["template_id"])
+
+      // Verify observeActiveSessions status lookup still uses the composite index after dropping prefix index
+      let activeStatusPlan = try Row.fetchAll(
+        db,
+        sql: "EXPLAIN QUERY PLAN SELECT * FROM checklist_session WHERE status = ? ORDER BY started_at DESC",
+        arguments: [ChecklistSessionStatus.inProgress.rawValue]
+      )
+      let activeStatusDetail = activeStatusPlan.map { ($0["detail"] as? String) ?? "" }.joined(separator: " ")
+      #expect(activeStatusDetail.contains("idx_checklist_session_status_template_completed"))
+      #expect(!activeStatusDetail.contains("SCAN "))
+
+      // Verify observeCompletedSessions query is covered by the composite index with no temp B-tree
+      let completedGroupPlan = try Row.fetchAll(
+        db,
+        sql: """
+        EXPLAIN QUERY PLAN
+        SELECT template_id, MAX(completed_at) AS latest_completed_at
+        FROM checklist_session
+        WHERE status = ? AND completed_at IS NOT NULL
+        GROUP BY template_id
+        """,
+        arguments: [ChecklistSessionStatus.completed.rawValue]
+      )
+      let completedGroupDetail = completedGroupPlan.map { ($0["detail"] as? String) ?? "" }.joined(separator: " ")
+      #expect(completedGroupDetail.contains("COVERING INDEX idx_checklist_session_status_template_completed"))
+      #expect(!completedGroupDetail.contains("TEMP B-TREE"))
+
+      // Verify fetchLatestCompletionDate query uses the composite covering index
+      let latestPlan = try Row.fetchAll(
+        db,
+        sql: """
+        EXPLAIN QUERY PLAN
+        SELECT MAX(completed_at) AS latest_completed_at
+        FROM checklist_session
+        WHERE template_id = ? AND status = ? AND completed_at IS NOT NULL
+        """,
+        arguments: [UUID().uuidString, ChecklistSessionStatus.completed.rawValue]
+      )
+      let latestDetail = latestPlan.map { ($0["detail"] as? String) ?? "" }.joined(separator: " ")
+      #expect(latestDetail.contains("COVERING INDEX idx_checklist_session_status_template_completed"))
+
+      // Verify ON DELETE CASCADE lookup on template_id uses idx_checklist_session_template_id
+      let cascadePlan = try Row.fetchAll(
+        db,
+        sql: "EXPLAIN QUERY PLAN SELECT id FROM checklist_session WHERE template_id = ?",
+        arguments: [UUID().uuidString]
+      )
+      let cascadeDetail = cascadePlan.map { ($0["detail"] as? String) ?? "" }.joined(separator: " ")
+      #expect(cascadeDetail.contains("idx_checklist_session_template_id"))
+      #expect(!cascadeDetail.contains("SCAN "))
+
+      // Verify layer_id lookup on geogarage_download still uses the composite index after dropping prefix index
+      let layerPlan = try Row.fetchAll(
+        db,
+        sql: "EXPLAIN QUERY PLAN SELECT id FROM geogarage_download WHERE layer_id = ?",
+        arguments: ["shom"]
+      )
+      let layerDetail = layerPlan.map { ($0["detail"] as? String) ?? "" }.joined(separator: " ")
+      #expect(layerDetail.contains("idx_geogarage_download_layer_date"))
+      #expect(!layerDetail.contains("SCAN "))
+    }
   }
 
   // MARK: - Helpers

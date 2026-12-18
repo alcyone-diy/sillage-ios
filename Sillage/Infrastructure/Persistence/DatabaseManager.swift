@@ -446,6 +446,28 @@ public final class DatabaseManager: Sendable {
       try Self.reconcileLegacyV1Schema(in: db)
     }
 
+    migrator.registerMigration("v18_checklist_and_download_indexes") { db in
+      // Covers `observeCompletedSessions` (`WHERE status = ? GROUP BY template_id` + `MAX(completed_at)`)
+      // and `fetchLatestCompletionDate(for:)` without touching the table heap or sorting.
+      try db.create(
+        index: "idx_checklist_session_status_template_completed",
+        on: "checklist_session",
+        columns: ["status", "template_id", "completed_at"],
+        ifNotExists: true
+      )
+      // `idx_checklist_session_status_template_completed` already has `(status)` as its leftmost prefix.
+      try db.execute(sql: "DROP INDEX IF EXISTS idx_checklist_session_status")
+      // Supports `ON DELETE CASCADE` from `checklist_template` (the partial unique index only covers `in_progress`).
+      try db.create(
+        index: "idx_checklist_session_template_id",
+        on: "checklist_session",
+        columns: ["template_id"],
+        ifNotExists: true
+      )
+      // `idx_geogarage_download_layer_date (layer_id, download_timestamp_unix DESC)` already satisfies `layer_id` lookups.
+      try db.execute(sql: "DROP INDEX IF EXISTS idx_geogarage_download_layer_id")
+    }
+
     return migrator
   }
 
