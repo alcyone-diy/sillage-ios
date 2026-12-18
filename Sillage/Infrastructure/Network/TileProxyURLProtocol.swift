@@ -37,11 +37,46 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
     let call: @Sendable () -> Void
   }
 
+  private static let maxOverzoomDepth = 2
+  private static let ancestorCacheCountLimit = 24
+  private static let ancestorCacheTotalCostLimit = 6 * 1024 * 1024
+
+  private static func makeAncestorImageCache() -> AncestorTileImageCache {
+    AncestorTileImageCache(
+      countLimit: ancestorCacheCountLimit,
+      totalCostLimit: ancestorCacheTotalCostLimit
+    )
+  }
+
   private struct Dependencies: Sendable {
     var offlineTileProvider: (any GeoGarageOfflineTileProviderProtocol)?
     var tileProxyManager: (any TileProxyManagerProtocol)?
     var keychainManager: (any KeychainManaging)?
     var authFailureHandler: AuthFailureHandler?
+    var ancestorImageCache: AncestorTileImageCache = TileProxyURLProtocol.makeAncestorImageCache()
+  }
+
+  /// Thread-safe bounded cache of eagerly decoded ancestor `CGImage` tiles shared across 404 overzoom requests.
+  /// `NSCache` is thread-safe per Foundation documentation and automatically evicts under memory pressure.
+  private final class AncestorTileImageCache: @unchecked Sendable {
+    private let cache: NSCache<NSString, CGImage>
+
+    init(countLimit: Int, totalCostLimit: Int) {
+      let cache = NSCache<NSString, CGImage>()
+      cache.countLimit = countLimit
+      cache.totalCostLimit = totalCostLimit
+      self.cache = cache
+    }
+
+    func image(forKey key: String) -> CGImage? {
+      cache.object(forKey: key as NSString)
+    }
+
+    func setImage(_ image: CGImage, forKey key: String) {
+      let rowBytes = image.bytesPerRow > 0 ? image.bytesPerRow : image.width * 4
+      let cost = max(1, rowBytes * image.height)
+      cache.setObject(image, forKey: key as NSString, cost: cost)
+    }
   }
 
   private let taskLock = OSAllocatedUnfairLock<(task: Task<Void, Never>?, isStopped: Bool)>(initialState: (task: nil, isStopped: false))
@@ -82,6 +117,18 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
       if let onAuthenticationFailure {
         state.authFailureHandler = AuthFailureHandler(call: onAuthenticationFailure)
       }
+      // Replace the cache instance atomically under dependenciesLock so in-flight requests from
+      // a prior configuration cannot write stale ancestors into the new session's cache.
+      state.ancestorImageCache = Self.makeAncestorImageCache()
+    }
+  }
+
+  /// Replaces the decoded ancestor tile cache atomically without altering other dependencies.
+  /// Call after offline package reloads/closes or account logout so subsequent overzoom requests
+  /// never reuse stale imagery and in-flight requests cannot repopulate the fresh cache.
+  static func clearAncestorImageCache() {
+    dependenciesLock.withLock { state in
+      state.ancestorImageCache = Self.makeAncestorImageCache()
     }
   }
 
@@ -227,15 +274,14 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
   @concurrent
   private static func fetchTileData(
     for url: URL,
-    depth: Int = 0,
-    cachedAccessToken: String? = nil,
     dependencies: Dependencies
   ) async throws -> (Data, TilePayloadSource)? {
     try Task.checkCancellation()
     guard let host = url.host, host == "tiles.geogarage.com" else { return nil }
 
     // 1. Safe parsing of XYZ tile coordinates
-    if let components = Self.parseTileURL(url) {
+    let components = Self.parseTileURL(url)
+    if let components {
       // 2. Query offline MBTiles packages first (offline priority)
       if let offlineProvider = dependencies.offlineTileProvider {
         if let offlineData = await offlineProvider.tile(
@@ -252,21 +298,15 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
     try Task.checkCancellation()
 
     // 3. Intercept & Verify: Local Authorization Firewall for remote network calls.
-    // Reuse the validated token across 404 overzoom recursion and forward it to TileProxyManager
+    // Reuse the validated token across 404 overzoom lookups and forward it to TileProxyManager
     // so a tile request hits Keychain at most once.
-    let accessToken: String
-    if let cachedAccessToken {
-      accessToken = cachedAccessToken
-    } else {
-      guard let keychain = dependencies.keychainManager else {
-        Logger.network.warning("TileProxyURLProtocol invoked without a configured KeychainManager; failing closed for \(url.path, privacy: .private)")
-        return nil
-      }
-      guard let retrievedToken = try await keychain.retrieveValidToken(for: GeoGarageKeychainKeys.accessToken) else {
-        // Rule 2: Fail-Closed for remote network streaming if unauthenticated
-        return nil
-      }
-      accessToken = retrievedToken
+    guard let keychain = dependencies.keychainManager else {
+      Logger.network.warning("TileProxyURLProtocol invoked without a configured KeychainManager; failing closed for \(url.path, privacy: .private)")
+      return nil
+    }
+    guard let accessToken = try await keychain.retrieveValidToken(for: GeoGarageKeychainKeys.accessToken) else {
+      // Rule 2: Fail-Closed for remote network streaming if unauthenticated
+      return nil
     }
 
     try Task.checkCancellation()
@@ -282,18 +322,13 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
 
     try Task.checkCancellation()
 
-    // 5. Overzoom / 404 fallback logic (parent tile upscaling or transparent tile)
-    if depth >= 2 {
-      if let data = Self.transparentTileData {
-        return (data, .transparent)
-      }
-      return nil
-    }
-
+    // 5. Overzoom / 404 fallback logic (single-pass ancestor crop/scale or transparent tile)
+    guard let components else { return nil }
     return try await Self.generateFallbackTile(
-      for: url,
-      depth: depth,
+      host: host,
+      components: components,
       accessToken: accessToken,
+      networkManager: networkManager,
       dependencies: dependencies
     )
   }
@@ -322,59 +357,115 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
 
   // MARK: - Fallback & Overzooming
 
+  /// Ascends `1...maxOverzoomDepth` zoom levels to locate a real ancestor tile (from cache,
+  /// offline MBTiles, or network) and crops/encodes the target sub-tile in a single PNG pass.
+  /// Why: avoids repeated ancestor fetches and intermediate PNG re-encoding across sibling tiles.
+  @concurrent
   private static func generateFallbackTile(
-    for url: URL,
-    depth: Int,
+    host: String,
+    components: TileURLComponents,
     accessToken: String,
+    networkManager: any TileProxyManagerProtocol,
     dependencies: Dependencies
   ) async throws -> (Data, TilePayloadSource)? {
-    try Task.checkCancellation()
-    guard let components = Self.parseTileURL(url) else { return nil }
+    for zoomOffset in 1...Self.maxOverzoomDepth {
+      try Task.checkCancellation()
 
-    let parentZ = components.z - 1
-    guard parentZ >= 0 else { return nil }
-    let parentX = components.x / 2
-    let parentY = components.y / 2
+      let ancestorZ = components.z - zoomOffset
+      guard ancestorZ >= 0 else { return nil }
+      let ancestorX = components.x >> zoomOffset
+      let ancestorY = components.y >> zoomOffset
 
-    // Reconstruct URL with parent components
-    guard let host = url.host, let parentURL = URL(string: "https://\(host)/\(components.clientID)/\(components.layerID)/\(parentZ)/\(parentX)/\(parentY).png") else { return nil }
+      guard let ancestorURL = URL(
+        string: "https://\(host)/\(components.clientID)/\(components.layerID)/\(ancestorZ)/\(ancestorX)/\(ancestorY).png"
+      ) else {
+        return nil
+      }
 
-    // Recursively fetch parent tile
-    guard let (parentData, _) = try await Self.fetchTileData(
-      for: parentURL,
-      depth: depth + 1,
-      cachedAccessToken: accessToken,
-      dependencies: dependencies
-    ),
-          let source = CGImageSourceCreateWithData(parentData as CFData, nil),
-          let parentImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
-      return nil
+      let cacheKey = ancestorURL.absoluteString
+      let ancestorImage: CGImage
+      if let cachedImage = dependencies.ancestorImageCache.image(forKey: cacheKey) {
+        ancestorImage = cachedImage
+      } else {
+        // Check offline MBTiles first before hitting the network for the ancestor tile.
+        let ancestorData: Data?
+        if let offlineProvider = dependencies.offlineTileProvider,
+           let offlineData = await offlineProvider.tile(
+             layerID: components.layerID,
+             z: ancestorZ,
+             x: ancestorX,
+             y: ancestorY
+           ),
+           !offlineData.isEmpty {
+          ancestorData = offlineData
+        } else {
+          try Task.checkCancellation()
+          ancestorData = try await networkManager.fetchTile(url: ancestorURL, accessToken: accessToken)
+        }
+
+        guard let ancestorData else {
+          continue
+        }
+
+        try Task.checkCancellation()
+        guard let decodedImage = Self.decodeAncestorImage(from: ancestorData) else {
+          return nil
+        }
+
+        dependencies.ancestorImageCache.setImage(decodedImage, forKey: cacheKey)
+        ancestorImage = decodedImage
+      }
+
+      try Task.checkCancellation()
+      guard let data = Self.cropAndScaleImage(
+        ancestorImage,
+        zoomOffset: zoomOffset,
+        tileX: components.x,
+        tileY: components.y
+      ) else {
+        return nil
+      }
+      return (data, .fallback)
     }
 
-    let quadrantX = components.x % 2
-    let quadrantY = components.y % 2
-
-    // Inherit cancellation context so that heavy image cropping is cancelled if tile goes off-screen
-    let data = try? await Task {
-      try Task.checkCancellation()
-      return Self.cropAndScaleImage(parentImage, quadrantX: quadrantX, quadrantY: quadrantY)
-    }.value
-
-    if let data = data {
-      return (data, .fallback)
+    if let data = Self.transparentTileData {
+      return (data, .transparent)
     }
     return nil
   }
 
-  private static func cropAndScaleImage(_ image: CGImage, quadrantX: Int, quadrantY: Int) -> Data? {
-    let halfWidth = image.width / 2
-    let halfHeight = image.height / 2
+  private static func decodeAncestorImage(from data: Data) -> CGImage? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+    // Force immediate PNG decoding so concurrent sibling crops share a ready bitmap and
+    // corrupt payloads fail fast instead of entering the ancestor cache lazily.
+    let options: CFDictionary = [
+      kCGImageSourceShouldCache: true,
+      kCGImageSourceShouldCacheImmediately: true
+    ] as CFDictionary
+    return CGImageSourceCreateImageAtIndex(source, 0, options)
+  }
+
+  private static func cropAndScaleImage(
+    _ image: CGImage,
+    zoomOffset: Int,
+    tileX: Int,
+    tileY: Int
+  ) -> Data? {
+    guard zoomOffset > 0, zoomOffset < Int.bitWidth - 1 else { return nil }
+    let divisor = 1 << zoomOffset
+    let cropWidth = image.width / divisor
+    let cropHeight = image.height / divisor
+    guard cropWidth > 0, cropHeight > 0 else { return nil }
+
+    let mask = divisor - 1
+    let subX = tileX & mask
+    let subY = tileY & mask
 
     let cropRect = CGRect(
-      x: quadrantX * halfWidth,
-      y: quadrantY * halfHeight,
-      width: halfWidth,
-      height: halfHeight
+      x: subX * cropWidth,
+      y: subY * cropHeight,
+      width: cropWidth,
+      height: cropHeight
     )
 
     guard let croppedImage = image.cropping(to: cropRect) else { return nil }
@@ -431,8 +522,4 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
 
     return mutableData as Data
   }()
-
-  private func generateTransparentTile() -> Data? {
-    return Self.transparentTileData
-  }
 }

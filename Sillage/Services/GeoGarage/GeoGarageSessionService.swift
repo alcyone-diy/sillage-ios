@@ -168,6 +168,9 @@ final class GeoGarageSessionService {
     silentFetchTask?.cancel()
     silentFetchTask = nil
     await authService.logout()
+    // Explicitly evict cached overzoom ancestors even if customerID was already nil
+    // (in which case GeoGarageOfflineCoordinator does not observe a customerID change).
+    TileProxyURLProtocol.clearAncestorImageCache()
     syncAvailableLayers()
     messageService?.clear(category: .geoGarage)
     messageService?.clear(category: .offlineCharts)

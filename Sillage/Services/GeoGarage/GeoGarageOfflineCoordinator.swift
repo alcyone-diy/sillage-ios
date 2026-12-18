@@ -321,6 +321,7 @@ final class GeoGarageOfflineCoordinator {
       syncGeneration &+= 1
       lastSyncedDownloadIdentities = nil
       await offlineTileProvider.close()
+      invalidateTileProxyAncestorCacheIfConfigured()
       return .hydrated
     }
 
@@ -336,6 +337,7 @@ final class GeoGarageOfflineCoordinator {
       syncGeneration &+= 1
       lastSyncedDownloadIdentities = nil
       await offlineTileProvider.close()
+      invalidateTileProxyAncestorCacheIfConfigured()
       return .hydrated
     }
 
@@ -351,6 +353,7 @@ final class GeoGarageOfflineCoordinator {
       sharedSecret: secret,
       customerID: customerID
     )
+    invalidateTileProxyAncestorCacheIfConfigured()
     // If this reload was cancelled and not superseded by a newer sync, clear the cached
     // identities so the aborted state is not treated as synced.
     if Task.isCancelled, syncGeneration == mySyncGeneration {
@@ -466,6 +469,7 @@ final class GeoGarageOfflineCoordinator {
       syncGeneration &+= 1
       lastSyncedDownloadIdentities = nil
       await offlineTileProvider.close()
+      invalidateTileProxyAncestorCacheIfConfigured()
       return
     }
     let downloads = downloadRepository.downloads
@@ -477,8 +481,17 @@ final class GeoGarageOfflineCoordinator {
       sharedSecret: packageSecret,
       customerID: customerID
     )
+    invalidateTileProxyAncestorCacheIfConfigured()
     if Task.isCancelled, syncGeneration == mySyncGeneration {
       lastSyncedDownloadIdentities = nil
+    }
+  }
+
+  /// Replaces the `TileProxyURLProtocol` overzoom ancestor cache after offline readers change so
+  /// newly added, updated, or removed MBTiles packages take effect immediately.
+  private func invalidateTileProxyAncestorCacheIfConfigured() {
+    if didConfigureTileProxy {
+      TileProxyURLProtocol.clearAncestorImageCache()
     }
   }
 }
