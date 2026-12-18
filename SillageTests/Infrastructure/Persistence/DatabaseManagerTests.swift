@@ -1035,6 +1035,72 @@ final class DatabaseManagerTests: Sendable {
     #expect(remainingCount == 0)
   }
 
+  @Test("Disk-backed DatabasePool applies safe SQLite pragmas and preserves FULL durability")
+  func testProductionPoolSQLiteTuningAndDurability() async throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("DatabaseManagerTests-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let poolDB = try DatabaseManager(url: tempDir.appendingPathComponent("tuning.sqlite"))
+    let pool = try #require(poolDB.writer as? DatabasePool)
+    // Registered after tempDir cleanup so LIFO defer closes SQLite descriptors before deleting the folder.
+    defer { try? pool.close() }
+
+    let writerSettings = try await pool.writeWithoutTransaction { db in
+      let busyTimeout = try Int.fetchOne(db, sql: "PRAGMA busy_timeout")
+      let foreignKeys = try Int.fetchOne(db, sql: "PRAGMA foreign_keys")
+      let journalMode = try String.fetchOne(db, sql: "PRAGMA journal_mode")
+      let synchronous = try Int.fetchOne(db, sql: "PRAGMA synchronous")
+      let tempStore = try Int.fetchOne(db, sql: "PRAGMA temp_store")
+      let journalSizeLimit = try Int.fetchOne(db, sql: "PRAGMA journal_size_limit")
+      return (busyTimeout, foreignKeys, journalMode, synchronous, tempStore, journalSizeLimit)
+    }
+
+    #expect(writerSettings.0 == 5_000)
+    #expect(writerSettings.1 == 1)
+    #expect(writerSettings.2?.lowercased() == "wal")
+    #expect(writerSettings.3 == 2) // FULL
+    #expect(writerSettings.4 == 2) // MEMORY
+    #expect(writerSettings.5 == 16_777_216)
+
+    let readerSettings = try await pool.read { db in
+      let busyTimeout = try Int.fetchOne(db, sql: "PRAGMA busy_timeout")
+      let foreignKeys = try Int.fetchOne(db, sql: "PRAGMA foreign_keys")
+      let tempStore = try Int.fetchOne(db, sql: "PRAGMA temp_store")
+      return (busyTimeout, foreignKeys, tempStore)
+    }
+
+    #expect((readerSettings.0 ?? 0) >= 5_000)
+    #expect(readerSettings.1 == 1)
+    #expect(readerSettings.2 == 2) // MEMORY
+
+    // Simulate iOS background/memory-warning cleanup that closes idle reader connections.
+    pool.releaseMemory()
+
+    let postReleaseWriterSettings = try await pool.writeWithoutTransaction { db in
+      let synchronous = try Int.fetchOne(db, sql: "PRAGMA synchronous")
+      let tempStore = try Int.fetchOne(db, sql: "PRAGMA temp_store")
+      let journalSizeLimit = try Int.fetchOne(db, sql: "PRAGMA journal_size_limit")
+      return (synchronous, tempStore, journalSizeLimit)
+    }
+
+    #expect(postReleaseWriterSettings.0 == 2) // FULL
+    #expect(postReleaseWriterSettings.1 == 2) // MEMORY
+    #expect(postReleaseWriterSettings.2 == 16_777_216)
+
+    let reopenedReaderSettings = try await pool.read { db in
+      let busyTimeout = try Int.fetchOne(db, sql: "PRAGMA busy_timeout")
+      let foreignKeys = try Int.fetchOne(db, sql: "PRAGMA foreign_keys")
+      let tempStore = try Int.fetchOne(db, sql: "PRAGMA temp_store")
+      return (busyTimeout, foreignKeys, tempStore)
+    }
+
+    #expect((reopenedReaderSettings.0 ?? 0) >= 5_000)
+    #expect(reopenedReaderSettings.1 == 1)
+    #expect(reopenedReaderSettings.2 == 2) // MEMORY
+  }
+
   // MARK: - Helpers
   
   private func makeTrackPoint(sessionID: String, timestamp: Date, segmentIndex: Int = 0) -> TrackPointRecord {

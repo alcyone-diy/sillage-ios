@@ -63,12 +63,25 @@ public final class DatabaseManager: Sendable {
     
     var configuration = Configuration()
     configuration.maximumReaderCount = 5
+    configuration.busyMode = .timeout(5.0)
     configuration.prepareDatabase { db in
       try db.execute(sql: "PRAGMA foreign_keys = ON")
+      // Keep temporary B-trees and sort buffers in RAM on both reader and writer connections.
+      try db.execute(sql: "PRAGMA temp_store = MEMORY")
+      if !db.configuration.readonly {
+        // Cap the WAL file size (16 MiB) after checkpoints to prevent unbounded growth after deleting large tracks.
+        try db.execute(sql: "PRAGMA journal_size_limit = 16777216")
+      }
     }
-    
+
     do {
       let pool = try DatabasePool(path: dbURL.path, configuration: configuration)
+      // GRDB's DatabasePool.init runs `setUpWALMode()` after `prepareDatabase`, which lowers
+      // `synchronous` to NORMAL. Re-enforce FULL durability on the writer connection so committed
+      // navigation and track data survives abrupt power loss at sea.
+      try pool.writeWithoutTransaction { db in
+        try db.execute(sql: "PRAGMA synchronous = FULL")
+      }
       self.writer = pool
       try Self.migrator.migrate(pool)
       Logger.database.info("Successfully initialized database at \(dbURL.path, privacy: .public)")
