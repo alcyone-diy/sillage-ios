@@ -136,16 +136,18 @@ public struct BarometricHistoryChartView: View {
         scrollPosition = newTimestamp.addingTimeInterval(-visibleDurationSeconds)
       }
     }
-    // Single `.task` performs the initial 7-day fetch and refreshes the time anchor every minute while visible.
+    // Fetch the 7-day SQLite history once on mount; subsequent persistence updates arrive via `.onChange(of: lastHistoryUpdate)`,
+    // while the 60s loop only advances `latestTimestamp` so the rightmost edge keeps tracking present time without redundant DB scans.
     .task {
+      viewModel.updateLatestTimestamp()
+      await viewModel.refreshFullHistory()
       while !Task.isCancelled {
-        viewModel.updateLatestTimestamp()
-        await viewModel.refreshFullHistory()
         do {
           try await Task.sleep(for: .seconds(60))
         } catch {
           break
         }
+        viewModel.updateLatestTimestamp()
       }
     }
     // Uses `.onChange` (not `.task(id:)`) so live barometer persistence updates refresh the chart without triggering a duplicate fetch on mount.
