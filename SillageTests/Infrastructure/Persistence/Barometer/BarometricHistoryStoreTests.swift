@@ -288,4 +288,42 @@ final class BarometricHistoryStoreTests {
       #expect(storeReadings == dbReadings)
     }
   }
+
+  @Test("recordAndComputeTrends hits the 3-hour RAM cache under a strictly advancing wall clock")
+  func testRecordAndComputeTrendsHitsRAMCacheUnderAdvancingClock() async throws {
+    // Simulate real `Date.now` advancing on every call to `dateProvider()`.
+    let baseTime = Date(timeIntervalSince1970: 1_700_000_000)
+    let clockBox = StoreTestDateBox(baseTime)
+    let advancingDateProvider: @Sendable () -> Date = {
+      clockBox.mutex.withLock { current in
+        current = current.addingTimeInterval(0.01)
+        return current
+      }
+    }
+
+    let localDB = try DatabaseManager.inMemory()
+    let localStore = BarometricHistoryStore(databaseManager: localDB, dateProvider: advancingDateProvider)
+
+    // 1. First recordAndComputeTrends hydrates the 3h RAM cache with an earlier peak reading
+    let t0 = baseTime.addingTimeInterval(-1800)
+    let r0 = BarometricReading(timestamp: t0, pressure: Measurement(value: 1018.0, unit: .hectopascals))
+    _ = await localStore.recordAndComputeTrends(reading: r0, at: baseTime)
+
+    // 2. Delete r0 directly in SQLite (bypassing store) to prove the next recordAndComputeTrends
+    //    uses the warm 3h RAM cache rather than re-reading SQLite.
+    try await localDB.write { db in
+      _ = try BarometricReadingRecord.deleteAll(db)
+    }
+
+    // 3. Call recordAndComputeTrends with an explicit T0 captured BEFORE `dateProvider()` advances
+    //    (mirroring BarometricSampleProcessor capturing T0 before hopping to BarometricHistoryStore).
+    let capturedT0 = baseTime.addingTimeInterval(120)
+    clockBox.value = capturedT0.addingTimeInterval(0.05)
+    let r1 = BarometricReading(timestamp: capturedT0, pressure: Measurement(value: 1014.0, unit: .hectopascals))
+    let snapshot = await localStore.recordAndComputeTrends(reading: r1, at: capturedT0)
+
+    // If a cache miss occurred, r0 (deleted from SQLite) would be gone and maxDrop1Hour would be nil.
+    let drop1h = try #require(snapshot.maxDrop1Hour?.converted(to: .hectopascals).value)
+    #expect(abs(drop1h - (-4.0)) < 1e-6)
+  }
 }

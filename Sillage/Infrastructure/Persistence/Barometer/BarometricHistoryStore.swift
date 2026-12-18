@@ -84,7 +84,22 @@ public actor BarometricHistoryStore {
   /// (at most once per `retentionPruneInterval`), and updates the 3-hour RAM cache.
   /// - Parameter reading: The new `BarometricReading` to persist.
   public func add(reading: BarometricReading) async {
-    let now = dateProvider()
+    await add(reading: reading, now: dateProvider())
+  }
+
+  /// Persists a reading and computes 1h/3h trends and max drops off `@MainActor` using the 3-hour RAM cache.
+  public func recordAndComputeTrends(
+    reading: BarometricReading,
+    at referenceDate: Date? = nil
+  ) async -> BarometricTrendSnapshot {
+    // Anchor both insert cache-pruning and trend lookup to the same timestamp so an advancing
+    // wall clock (`Date.now`) between `add` and `computeRecentTrends` never triggers a cache miss.
+    let effectiveNow = referenceDate ?? dateProvider()
+    await add(reading: reading, now: effectiveNow)
+    return await computeRecentTrends(at: effectiveNow)
+  }
+
+  private func add(reading: BarometricReading, now: Date) async {
     let maxDuration = maxHistoryDuration
     let shouldPrune = lastRetentionPruneDate == .distantPast
       || now.timeIntervalSince(lastRetentionPruneDate) >= retentionPruneInterval
@@ -121,15 +136,6 @@ public actor BarometricHistoryStore {
     } catch {
       Logger.barometer.error("Failed to persist barometric reading to database: \(error.localizedDescription, privacy: .public)")
     }
-  }
-
-  /// Persists a reading and computes 1h/3h trends and max drops off `@MainActor` using the 3-hour RAM cache.
-  public func recordAndComputeTrends(
-    reading: BarometricReading,
-    at referenceDate: Date? = nil
-  ) async -> BarometricTrendSnapshot {
-    await add(reading: reading)
-    return await computeRecentTrends(at: referenceDate)
   }
 
   /// Computes 1h/3h linear regression trends and maximum pressure drops off `@MainActor`.
