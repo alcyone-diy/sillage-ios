@@ -27,7 +27,51 @@ public final class ChecklistTemplateListViewModel {
   public var errorMessage: String?
 
   /// Templates grouped dynamically by checklist category items in defined sort order.
-  public var groupedByCategoryItem: [(category: ChecklistCategoryItem, templates: [ChecklistTemplate])] {
+  /// Cached and rebuilt only when `templates` or `categories` change.
+  public private(set) var groupedByCategoryItem: [(category: ChecklistCategoryItem, templates: [ChecklistTemplate])] = []
+
+  /// O(1) lookup table mapping template ID to its first in-progress session.
+  private var activeSessionsByTemplateId: [UUID: ChecklistSession] = [:]
+
+  public init(
+    catalogService: any ChecklistCatalogServiceProtocol,
+    sessionService: any ChecklistSessionServiceProtocol
+  ) {
+    self.catalogService = catalogService
+    self.sessionService = sessionService
+  }
+
+  /// Loads available checklist templates and categories from the database.
+  public func loadTemplates() async {
+    isLoading = true
+    defer { isLoading = false }
+    errorMessage = nil
+
+    do {
+      async let fetchedTemplates = catalogService.fetchTemplates()
+      async let fetchedCategories = catalogService.fetchCategories()
+      let (templatesList, categoriesList) = try await (fetchedTemplates, fetchedCategories)
+      templates = templatesList.sorted(by: ChecklistTemplate.standardComparator)
+      categories = categoriesList
+      rebuildGroupedByCategoryItem()
+    } catch {
+      Logger.checklist.error("Failed to load checklist templates: \(String(reflecting: error), privacy: .public)")
+      errorMessage = ChecklistError.userMessage(for: error)
+    }
+  }
+
+  /// Loads available categories from the database.
+  public func loadCategories() async {
+    do {
+      categories = try await catalogService.fetchCategories()
+      rebuildGroupedByCategoryItem()
+    } catch {
+      Logger.checklist.error("Failed to load checklist categories: \(String(reflecting: error), privacy: .public)")
+      errorMessage = ChecklistError.userMessage(for: error)
+    }
+  }
+
+  private func rebuildGroupedByCategoryItem() {
     let grouped = Dictionary(grouping: templates, by: \.categoryId)
     var result: [(category: ChecklistCategoryItem, templates: [ChecklistTemplate])] = []
     var processedCategoryIds = Set<String>()
@@ -51,43 +95,7 @@ public final class ChecklistTemplateListViewModel {
       }
     }
 
-    return result
-  }
-
-  public init(
-    catalogService: any ChecklistCatalogServiceProtocol,
-    sessionService: any ChecklistSessionServiceProtocol
-  ) {
-    self.catalogService = catalogService
-    self.sessionService = sessionService
-  }
-
-  /// Loads available checklist templates and categories from the database.
-  public func loadTemplates() async {
-    isLoading = true
-    defer { isLoading = false }
-    errorMessage = nil
-
-    do {
-      async let fetchedTemplates = catalogService.fetchTemplates()
-      async let fetchedCategories = catalogService.fetchCategories()
-      let (templatesList, categoriesList) = try await (fetchedTemplates, fetchedCategories)
-      templates = templatesList.sorted(by: ChecklistTemplate.standardComparator)
-      categories = categoriesList
-    } catch {
-      Logger.checklist.error("Failed to load checklist templates: \(String(reflecting: error), privacy: .public)")
-      errorMessage = ChecklistError.userMessage(for: error)
-    }
-  }
-
-  /// Loads available categories from the database.
-  public func loadCategories() async {
-    do {
-      categories = try await catalogService.fetchCategories()
-    } catch {
-      Logger.checklist.error("Failed to load checklist categories: \(String(reflecting: error), privacy: .public)")
-      errorMessage = ChecklistError.userMessage(for: error)
-    }
+    groupedByCategoryItem = result
   }
 
   /// Returns the category item for the given identifier, if loaded.
@@ -137,7 +145,19 @@ public final class ChecklistTemplateListViewModel {
     do {
       for try await sessions in sessionService.observeActiveSessions() {
         if Task.isCancelled { break }
-        self.activeSessions = sessions
+        if self.activeSessions != sessions {
+          self.activeSessions = sessions
+          var lookup: [UUID: ChecklistSession] = [:]
+          lookup.reserveCapacity(sessions.count)
+          for session in sessions where session.status == .inProgress {
+            if lookup[session.templateId] == nil {
+              lookup[session.templateId] = session
+            }
+          }
+          if self.activeSessionsByTemplateId != lookup {
+            self.activeSessionsByTemplateId = lookup
+          }
+        }
       }
     } catch {
       if !Task.isCancelled {
@@ -148,16 +168,13 @@ public final class ChecklistTemplateListViewModel {
 
   /// Returns whether a template has an active in-progress session.
   public func hasActiveSession(for templateId: UUID) -> Bool {
-    activeSession(for: templateId) != nil
+    activeSessionsByTemplateId[templateId] != nil
   }
 
   /// Returns the active in-progress session for a template, including newly started (0/N) sessions
   /// so the catalog stays consistent with the chart's active checklist indicator.
   public func activeSession(for templateId: UUID) -> ChecklistSession? {
-    activeSessions.first {
-      $0.templateId == templateId &&
-      $0.status == .inProgress
-    }
+    activeSessionsByTemplateId[templateId]
   }
 
   /// Starts or resumes a session for the specified template.
@@ -178,7 +195,9 @@ public final class ChecklistTemplateListViewModel {
     do {
       for try await dates in sessionService.observeCompletedSessions() {
         if Task.isCancelled { break }
-        self.latestCompletionDates = dates
+        if self.latestCompletionDates != dates {
+          self.latestCompletionDates = dates
+        }
       }
     } catch {
       if !Task.isCancelled {

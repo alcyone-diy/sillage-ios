@@ -18,14 +18,10 @@ import SwiftUI
 /// plus an ephemeral hint after a tap, capped at 2 edit sessions.
 @MainActor
 public struct VitalTelemetryHUD: View {
-  @Environment(InstrumentDampingService<ContinuousClock>.self) private var instrumentDampingService: InstrumentDampingService<ContinuousClock>?
-  @Environment(ActiveNavigationService.self) private var activeNavigationService: ActiveNavigationService?
   @Environment(PreferencesService.self) private var preferencesService
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-  @Environment(\.locale) private var locale
   @Environment(\.marineTheme) private var marineTheme
 
-  @Environment(SecondaryTelemetryViewModel.self) private var secondaryViewModel: SecondaryTelemetryViewModel?
   @State private var isEditingHUD: Bool = false
   @State private var showEditHint: Bool = false
   @State private var showResetConfirmation: Bool = false
@@ -156,10 +152,11 @@ public struct VitalTelemetryHUD: View {
   }
 
   private var hudCard: some View {
-    MarineTelemetryHUDCard(
-      items: telemetryItems,
+    let editMode: TelemetryEditMode = isEditingHUD ? .remove : .none
+    return MarineTelemetryHUDCardContainer(
+      items: displayedMetrics,
       layout: currentLayout,
-      editMode: isEditingHUD ? .remove : .none,
+      editMode: editMode,
       horizontalPadding: margins.inner,
       columnGaps: MarineTheme.Spacing.hudColumnGaps(containerWidth: containerWidth, columns: gridColumns),
       dragDrop: isEditingHUD ? dragDrop(isTray: false) : nil,
@@ -167,7 +164,9 @@ public struct VitalTelemetryHUD: View {
         dragGeometry.hudCellFrames[id] = frame
       },
       onItemTapped: isEditingHUD ? nil : { handleCellTap($0) }
-    )
+    ) { metric in
+      VitalTelemetryCell(metric: metric, editMode: editMode)
+    }
     .frame(width: hudCardWidth)
     // Dropping on the card background (not on a cell) appends an instrument coming from the tray.
     .onGeometryChange(for: CGRect.self) { $0.frame(in: TelemetryHUDDragDrop.coordinateSpace) } action: { frame in
@@ -404,7 +403,9 @@ public struct VitalTelemetryHUD: View {
     if let dragPreview, let metric = TelemetryMetric(rawValue: dragPreview.id) {
       // No side padding and the cell's width: the copy has the size of a cell, not of its text
       // (`fixedSize` made it grow and shrink with the value shown).
-      MarineTelemetryHUDCard(items: [createTelemetryItem(for: metric)], layout: .horizontal, horizontalPadding: 0)
+      MarineTelemetryHUDCardContainer(items: [metric], layout: .horizontal, horizontalPadding: 0) { draggedMetric in
+        VitalTelemetryCell(metric: draggedMetric, editMode: .none)
+      }
         .frame(width: dragPreview.width)
         .fixedSize(horizontal: dragPreview.width == nil, vertical: true)
         .scaleEffect(1.08)
@@ -494,22 +495,25 @@ public struct VitalTelemetryHUD: View {
         .buttonStyle(.plain)
       }
 
-      if inactiveTelemetryItems.isEmpty {
+      let inactive = inactiveMetrics
+      if inactive.isEmpty {
         Text("All instruments are active in HUD")
           .marineFont(.subheadline)
           .foregroundColor(marineTheme.colors.textSecondary)
           .frame(minHeight: MarineTheme.Metrics.hudTouchTarget)
       } else {
         ScrollView(.horizontal, showsIndicators: false) {
-          MarineTelemetryHUDCard(
-            items: inactiveTelemetryItems,
+          MarineTelemetryHUDCardContainer(
+            items: inactive,
             layout: .horizontal,
             editMode: .add,
             // Same width as an HUD cell: in a scroll view each cell would otherwise take the width of its text,
             // so instruments changed size with their label and whether they were alone in the tray.
             cellWidth: hudGridCellWidth,
             dragDrop: dragDrop(isTray: true)
-          )
+          ) { metric in
+            VitalTelemetryCell(metric: metric, editMode: .add)
+          }
         }
       }
     }
@@ -541,26 +545,33 @@ public struct VitalTelemetryHUD: View {
     }
   }
 
-  private var itemFactory: TelemetryItemFactory {
-    TelemetryItemFactory(
+  private var inactiveMetrics: [TelemetryMetric] {
+    let activeSet = Set(preferencesService.activeTelemetryMetrics)
+    return TelemetryMetric.allCases.filter { !activeSet.contains($0) }
+  }
+}
+
+/// Isolated per-metric HUD cell so `@Observable` tracking is scoped strictly to one metric's source.
+/// Prevents 1 Hz SOG/COG ticks from invalidating unrelated cells (e.g. Battery, route metrics) or `VitalTelemetryHUD`.
+@MainActor
+struct VitalTelemetryCell: View {
+  let metric: TelemetryMetric
+  let editMode: TelemetryEditMode
+
+  @Environment(InstrumentDampingService<ContinuousClock>.self) private var instrumentDampingService: InstrumentDampingService<ContinuousClock>?
+  @Environment(ActiveNavigationService.self) private var activeNavigationService: ActiveNavigationService?
+  @Environment(SecondaryTelemetryViewModel.self) private var secondaryViewModel: SecondaryTelemetryViewModel?
+  @Environment(\.locale) private var locale
+
+  var body: some View {
+    let item = TelemetryItemFactory(
       instrumentDampingService: instrumentDampingService,
       activeNavigationService: activeNavigationService,
       secondaryViewModel: secondaryViewModel,
       locale: locale
-    )
-  }
+    ).item(for: metric)
 
-  private var telemetryItems: [MarineTelemetryItem] {
-    displayedMetrics.map { createTelemetryItem(for: $0) }
-  }
-
-  private var inactiveTelemetryItems: [MarineTelemetryItem] {
-    let inactiveMetrics = TelemetryMetric.allCases.filter { !preferencesService.activeTelemetryMetrics.contains($0) }
-    return inactiveMetrics.map { createTelemetryItem(for: $0) }
-  }
-
-  private func createTelemetryItem(for metric: TelemetryMetric) -> MarineTelemetryItem {
-    itemFactory.item(for: metric)
+    MarineTelemetryCellContentView(item: item, editMode: editMode)
   }
 }
 

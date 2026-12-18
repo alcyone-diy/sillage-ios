@@ -22,15 +22,6 @@ struct OfflineRegionsManagerView: View {
   @State private var itemToDelete: OfflineChartItem?
   @State private var errorMessage: String?
 
-  private var allChartItems: [OfflineChartItem] {
-    offlineSelectionViewModel.allChartItems
-  }
-
-  /// Offline charts (downloaded and in-progress) grouped by GeoGarage layer type and sorted alphabetically by section title.
-  private var groupedCharts: [OfflineChartTypeGroup] {
-    offlineSelectionViewModel.groupedCharts
-  }
-
   private var isOfflineAreaDisabled: Bool {
     offlineSelectionViewModel.isSelectionModeActive || !geoGarageSessionService.isOfflineAreaEnabled
   }
@@ -45,10 +36,12 @@ struct OfflineRegionsManagerView: View {
   }
 
   var body: some View {
+    let items = offlineSelectionViewModel.allChartItems
     Group {
-      if allChartItems.isEmpty {
+      if items.isEmpty {
         emptyStateView
       } else {
+        let groups = offlineSelectionViewModel.groupedCharts(from: items)
         List {
           if appEnvironment.configuration.isGeoGarageConfigured,
              let warningReason = geoGarageSessionService.offlineAreaWarningReason {
@@ -63,7 +56,7 @@ struct OfflineRegionsManagerView: View {
           }
 
           // Charts sections grouped by GeoGarage chart type
-          ForEach(groupedCharts) { group in
+          ForEach(groups) { group in
             Section {
               ForEach(group.items) { item in
                 let isEnabled = isMatchingChartSelected(for: item)
@@ -105,7 +98,8 @@ struct OfflineRegionsManagerView: View {
             }
           }
         }
-        .animation(.default, value: allChartItems)
+        // Animate structural row insertions/removals only, not 4 Hz download progress ticks inside active rows.
+        .animation(.default, value: items.map(\.id))
         .environment(\.defaultMinListRowHeight, marineTheme.minTouchTarget)
       }
     }

@@ -423,9 +423,14 @@ public struct ChecklistTemplateDetailView: View {
           .foregroundStyle(marineTheme.colors.textSecondary)
           .marineListCell()
       } else {
+        // Pre-index item positions in O(N) so keystrokes on large checklists never trigger O(N²) `firstIndex` scans.
+        let indexByID = Dictionary(
+          viewModel.items.enumerated().map { ($0.element.id, $0.offset) },
+          uniquingKeysWith: { first, _ in first }
+        )
         ForEach($viewModel.items) { $item in
           let item = $item.wrappedValue
-          let displayIndex = viewModel.items.firstIndex(where: { $0.id == item.id }) ?? 0
+          let displayIndex = indexByID[item.id] ?? 0
 
           VStack(alignment: .leading, spacing: MarineTheme.Spacing.small) {
             HStack(alignment: .center, spacing: MarineTheme.Spacing.small) {

@@ -102,6 +102,8 @@ struct RouteDetailView: View {
 
   @ViewBuilder
   private func content(for route: Route) -> some View {
+    let legs = route.legs
+    let totalDistance = Route.totalDistance(for: legs)
     List {
       MarineIdentitySection(
         isEditing: editMode.isEditing,
@@ -109,7 +111,7 @@ struct RouteDetailView: View {
         onNameSubmit: { viewModel.commitName() }
       )
       RouteNavigationSection(route: route)
-      summarySection(for: route)
+      summarySection(for: route, totalDistance: totalDistance)
       MarineChartSection(
         isVisible: Binding(
           get: { viewModel.isShownOnChart },
@@ -122,7 +124,7 @@ struct RouteDetailView: View {
         }
       )
       pointsSection(for: route)
-      legsSection(for: route)
+      legsSection(for: route, legs: legs)
       actionsSection(for: route)
       // Same rule as waypoint and track: deleting is only offered while editing, never one tap away while reading.
       if editMode.isEditing && !isLocked(route) {
@@ -147,14 +149,14 @@ struct RouteDetailView: View {
   }
 
   /// Points and distance side by side: one row instead of two keeps the point list high on screen in Glove Mode.
-  private func summarySection(for route: Route) -> some View {
+  private func summarySection(for route: Route, totalDistance: Measurement<UnitLength>?) -> some View {
     Section {
       HStack(alignment: .top, spacing: MarineTheme.Spacing.medium) {
         MarineDetailRow(label: "Points", value: "\(route.points.count)")
           .frame(maxWidth: .infinity, alignment: .leading)
         MarineDetailRow(
           label: "Distance",
-          value: route.totalDistance?.marineNauticalMilesFormatted(locale: locale) ?? "---"
+          value: totalDistance?.marineNauticalMilesFormatted(locale: locale) ?? "---"
         )
         .frame(maxWidth: .infinity, alignment: .leading)
       }
@@ -233,9 +235,9 @@ struct RouteDetailView: View {
     }
   }
 
-  private func legsSection(for route: Route) -> some View {
+  private func legsSection(for route: Route, legs: [RouteLeg]) -> some View {
     Section {
-      ForEach(route.legs) { leg in
+      ForEach(legs) { leg in
         HStack {
           Text("\(leg.fromIndex + 1) → \(leg.toIndex + 1)")
             .marineFont(.body)

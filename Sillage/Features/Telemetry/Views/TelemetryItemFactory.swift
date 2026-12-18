@@ -34,53 +34,79 @@ struct TelemetryItemFactory {
     }
   }
 
+  /// Joins figure and unit segments with a space in a single formatting pass so VoiceOver and Large Content Viewer
+  /// stay strictly aligned with what the HUD cell displays (including abbreviated `1.2k NM` beyond 999 NM).
+  static func spacedText(from display: TelemetryDisplayValue) -> String {
+    display.segments.map(\.text).joined(separator: " ")
+  }
+
+  /// Formats TTG display segments into a readable plain string (`"1h 05m"`, `"2m 05s"`, `"13h"`, `"5d"`)
+  /// without running a second formatting pass. Intentionally matches the HUD cell's coarse safety-rounded-up
+  /// forms from 10 h upward (`"13h"`, `"5d"`) so visual and VoiceOver / Large Content Viewer readouts never diverge.
+  static func timeToGoText(from display: TelemetryDisplayValue) -> String {
+    if display.segments.count == 4 {
+      return "\(display.segments[0].text)\(display.segments[1].text) \(display.segments[2].text)\(display.segments[3].text)"
+    }
+    return display.plainText
+  }
+
   /// Strictly enforces "No Data" formatting ("---") when values are missing.
   func item(for metric: TelemetryMetric) -> MarineTelemetryItem {
     switch metric {
     case .sog:
-      let value = instrumentDampingService?.state?.smoothedSOG
+      let display = instrumentDampingService?.state?.smoothedSOG?.marineDisplayValue(locale: locale)
       return MarineTelemetryItem(
-        id: metric.id, label: metric.label, value: value?.marineFormatted(locale: locale) ?? "---",
-        isPlaceholder: value == nil, displayValue: value?.marineDisplayValue(locale: locale)
+        id: metric.id, label: metric.label, value: display.map(Self.spacedText(from:)) ?? "---",
+        isPlaceholder: display == nil, displayValue: display
       )
 
     case .cog:
-      let value = instrumentDampingService?.state?.smoothedCOG
-      let display = value?.marineBearingDisplayValue
+      let display = instrumentDampingService?.state?.smoothedCOG?.marineBearingDisplayValue
       return MarineTelemetryItem(
-        id: metric.id, label: metric.label, value: value?.marineBearingFormatted ?? "---",
+        id: metric.id, label: metric.label, value: display?.plainText ?? "---",
         isPlaceholder: display == nil, displayValue: display
       )
 
     case .btw:
-      let value = activeNavigationService?.bearingToWaypoint
-      let display = value?.marineBearingDisplayValue
+      let display = activeNavigationService?.bearingToWaypoint?.marineBearingDisplayValue
       return MarineTelemetryItem(
-        id: metric.id, label: metric.label, value: value?.marineBearingFormatted ?? "---",
+        id: metric.id, label: metric.label, value: display?.plainText ?? "---",
         isPlaceholder: display == nil, displayValue: display
       )
 
     case .rng:
-      let value = activeNavigationService?.rangeToWaypoint
+      let display = activeNavigationService?.rangeToWaypoint?.marineContextualDistanceDisplayValue(locale: locale)
       return MarineTelemetryItem(
-        id: metric.id, label: metric.label, value: value?.marineContextualDistanceFormatted(locale: locale) ?? "---",
-        isPlaceholder: value == nil, displayValue: value?.marineContextualDistanceDisplayValue(locale: locale)
+        id: metric.id, label: metric.label, value: display.map(Self.spacedText(from:)) ?? "---",
+        isPlaceholder: display == nil, displayValue: display
       )
 
     case .xte:
-      let value = activeNavigationService?.crossTrackError
-      let cross = value?.marineCrossTrackDisplay(locale: locale)
+      let cross = activeNavigationService?.crossTrackError?.marineCrossTrackDisplay(locale: locale)
+      let text: String
+      if let cross {
+        let magnitude = Self.spacedText(from: cross.value)
+        switch cross.direction {
+        case .port:
+          text = "◀ \(magnitude)"
+        case .starboard:
+          text = "▶ \(magnitude)"
+        case nil:
+          text = magnitude
+        }
+      } else {
+        text = "---"
+      }
       return MarineTelemetryItem(
-        id: metric.id, label: metric.label, value: value?.marineCrossTrackFormatted(locale: locale) ?? "---",
-        isPlaceholder: value == nil, displayValue: cross?.value,
+        id: metric.id, label: metric.label, value: text,
+        isPlaceholder: cross == nil, displayValue: cross?.value,
         showsSteerDirection: true, steerDirection: cross?.direction
       )
 
     case .ttg:
-      let value = activeNavigationService?.timeToGo
-      let display = value?.marineTimeToGoDisplayValue
+      let display = activeNavigationService?.timeToGo?.marineTimeToGoDisplayValue
       return MarineTelemetryItem(
-        id: metric.id, label: metric.label, value: value?.marineTimeToGoFormatted ?? "---",
+        id: metric.id, label: metric.label, value: display.map(Self.timeToGoText(from:)) ?? "---",
         isPlaceholder: display == nil, displayValue: display
       )
 
@@ -92,7 +118,7 @@ struct TelemetryItemFactory {
       )
 
     case .battery:
-      let batteryItem = secondaryViewModel?.items.first(where: { $0.id == "BATTERY" })
+      let batteryItem = secondaryViewModel?.batteryItem
       let string = batteryItem?.value ?? "---"
       let isPlaceholder = batteryItem?.isPlaceholder ?? true
       return MarineTelemetryItem(id: metric.id, label: metric.label, value: string, isPlaceholder: isPlaceholder)

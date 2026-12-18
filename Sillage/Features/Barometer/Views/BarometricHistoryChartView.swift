@@ -17,6 +17,7 @@ public struct BarometricHistoryChartView: View {
   let viewModel: BarometerViewModel
   @Environment(\.marineTheme) private var marineTheme
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @Environment(\.locale) private var locale
   
   /// Total duration visible on screen at any given time (24 hours in seconds)
   private let visibleDurationSeconds: TimeInterval = 24 * 3600
@@ -42,6 +43,12 @@ public struct BarometricHistoryChartView: View {
   /// Live rendered width of the inspection callout badge so clamping matches actual Dynamic Type layout
   @State private var measuredCalloutWidth: CGFloat?
 
+  /// Non-observed memoization cache for X-axis stride and ticks so scrolling or scrubbing never re-measures UIFont or re-builds 7-day calendar ticks.
+  @State private var xAxisCache = XAxisCache()
+
+  /// In-flight refresh task triggered by live `BarometricService.lastHistoryUpdate` changes (cancelled on re-trigger or disappear).
+  @State private var historyUpdateTask: Task<Void, Never>?
+
   /// Minimum visual clearance (in points) between a day label and the dashed midnight divider
   private let dayBoundaryPadding: CGFloat = 4.0
   
@@ -51,15 +58,25 @@ public struct BarometricHistoryChartView: View {
   
   public var body: some View {
     let xDomain = viewModel.latestTimestamp.addingTimeInterval(-maxHistorySpanSeconds)...viewModel.latestTimestamp
-    let xAxisHourStride = Self.resolvedXAxisHourStride(
+    let xAxisTicks = xAxisCache.ticks(
+      in: xDomain,
       plotWidth: plotWidth,
-      dynamicTypeSize: dynamicTypeSize
+      dynamicTypeSize: dynamicTypeSize,
+      locale: locale
     )
-    let xAxisTicks = Self.xAxisHourTicks(in: xDomain, hourStride: xAxisHourStride)
     let yAxis = yAxisScale
     VStack(spacing: 2) {
-      // Rendered above `Chart` (not as `AxisMarks`) so labels clip cleanly at the plot edges and never pop mid-exit.
-      dayHeaderStrip(in: xDomain)
+      // Isolated child view binding `scrollPosition`: horizontal scroll frames only invalidate this strip,
+      // never the 5,000-point `Chart` below.
+      BarometricDayHeaderStrip(
+        scrollPosition: $scrollPosition,
+        visibleDuration: visibleDurationSeconds,
+        domain: xDomain,
+        plotWidth: plotWidth,
+        plotLeadingX: plotLeadingX,
+        boundaryPadding: dayBoundaryPadding,
+        onScrollPositionChanged: handleScrollPositionChange
+      )
       Chart {
         pressureLineMarks
         inspectionMarks(topY: yAxis.domain.upperBound)
@@ -74,7 +91,7 @@ public struct BarometricHistoryChartView: View {
         leadingPressureAxisMarks(values: yAxis.ticks)
       }
       .chartXAxis {
-        // Midnight gridlines stay in `Chart` while day names render in `dayHeaderStrip` above.
+        // Midnight gridlines stay in `Chart` while day names render in `BarometricDayHeaderStrip` above.
         topMidnightGridMarks
         bottomHourAxisMarks(values: xAxisTicks)
       }
@@ -112,21 +129,6 @@ public struct BarometricHistoryChartView: View {
     .onChange(of: dynamicTypeSize) { _, _ in
       measuredCalloutWidth = nil
     }
-    .onAppear {
-      Task {
-        await viewModel.refreshFullHistory()
-      }
-    }
-    .onChange(of: scrollPosition) { _, newPosition in
-      viewModel.updateVisibleWindow(start: newPosition, duration: visibleDurationSeconds)
-      // Dismiss selection callout if the selected point scrolls out of the visible viewport
-      if let selDate = selectedDate {
-        let visibleEnd = newPosition.addingTimeInterval(visibleDurationSeconds)
-        if selDate < newPosition || selDate > visibleEnd {
-          selectedDate = nil
-        }
-      }
-    }
     .onChange(of: viewModel.latestTimestamp) { oldTimestamp, newTimestamp in
       // When anchored to the rightmost trailing edge (present time), automatically advance the scroll window
       let wasAtTrailingEdge = scrollPosition >= oldTimestamp.addingTimeInterval(-visibleDurationSeconds - trailingEdgeToleranceSeconds)
@@ -134,8 +136,8 @@ public struct BarometricHistoryChartView: View {
         scrollPosition = newTimestamp.addingTimeInterval(-visibleDurationSeconds)
       }
     }
+    // Single `.task` performs the initial 7-day fetch and refreshes the time anchor every minute while visible.
     .task {
-      // Periodically refresh the time anchor every minute while active so the user can always scroll right to the present
       while !Task.isCancelled {
         viewModel.updateLatestTimestamp()
         await viewModel.refreshFullHistory()
@@ -146,8 +148,85 @@ public struct BarometricHistoryChartView: View {
         }
       }
     }
-    .task(id: viewModel.service.lastHistoryUpdate) {
-      await viewModel.refreshFullHistory()
+    // Uses `.onChange` (not `.task(id:)`) so live barometer persistence updates refresh the chart without triggering a duplicate fetch on mount.
+    .onChange(of: viewModel.service.lastHistoryUpdate) { _, _ in
+      refreshHistoryForServiceUpdate()
+    }
+    .onDisappear {
+      historyUpdateTask?.cancel()
+      historyUpdateTask = nil
+    }
+  }
+
+  private func handleScrollPositionChange(_ newPosition: Date) {
+    viewModel.updateVisibleWindow(start: newPosition, duration: visibleDurationSeconds)
+    // Dismiss selection callout if the selected point scrolls out of the visible viewport
+    if let selDate = selectedDate {
+      let visibleEnd = newPosition.addingTimeInterval(visibleDurationSeconds)
+      if selDate < newPosition || selDate > visibleEnd {
+        selectedDate = nil
+      }
+    }
+  }
+
+  private func refreshHistoryForServiceUpdate() {
+    let viewModel = self.viewModel
+    historyUpdateTask?.cancel()
+    historyUpdateTask = Task { @MainActor [weak viewModel] in
+      await viewModel?.refreshFullHistory()
+    }
+  }
+
+  /// Plain non-observed cache memoizing X-axis stride (`UIFont` metrics) and midnight-anchored ticks.
+  /// Why not `@State` values mutated in `body`: memoizing synchronously guarantees valid ticks on frame 0 with zero flicker.
+  @MainActor
+  final class XAxisCache {
+    private struct StrideKey: Equatable {
+      let plotWidth: CGFloat
+      let dynamicTypeSize: DynamicTypeSize
+      let locale: Locale
+    }
+
+    private struct TicksKey: Equatable {
+      let domain: ClosedRange<Date>
+      let hourStride: Int
+      let timeZone: TimeZone
+    }
+
+    private var cachedStrideKey: StrideKey?
+    private var cachedHourStride: Int = 6
+    private var cachedTicksKey: TicksKey?
+    private var cachedTicks: [Date] = []
+
+    func ticks(
+      in domain: ClosedRange<Date>,
+      plotWidth: CGFloat,
+      dynamicTypeSize: DynamicTypeSize,
+      locale: Locale,
+      calendar: Calendar = .current
+    ) -> [Date] {
+      let strideKey = StrideKey(plotWidth: plotWidth, dynamicTypeSize: dynamicTypeSize, locale: locale)
+      if cachedStrideKey != strideKey {
+        cachedHourStride = BarometricHistoryChartView.resolvedXAxisHourStride(
+          plotWidth: plotWidth,
+          dynamicTypeSize: dynamicTypeSize,
+          locale: locale,
+          calendar: calendar
+        )
+        cachedStrideKey = strideKey
+      }
+
+      let ticksKey = TicksKey(domain: domain, hourStride: cachedHourStride, timeZone: calendar.timeZone)
+      if cachedTicksKey != ticksKey {
+        cachedTicks = BarometricHistoryChartView.xAxisHourTicks(
+          in: domain,
+          hourStride: cachedHourStride,
+          calendar: calendar
+        )
+        cachedTicksKey = ticksKey
+      }
+
+      return cachedTicks
     }
   }
   
@@ -159,7 +238,7 @@ public struct BarometricHistoryChartView: View {
     ForEach(viewModel.chartData) { dataPoint in
       LineMark(
         x: .value("Time", dataPoint.reading.timestamp),
-        y: .value("hPa", dataPoint.reading.pressure.converted(to: .hectopascals).value),
+        y: .value("hPa", dataPoint.pressureHPa),
         series: .value("Segment", dataPoint.segmentId)
       )
       .foregroundStyle(alarmColor)
@@ -173,7 +252,7 @@ public struct BarometricHistoryChartView: View {
     if let selectedDate,
        let point = closestReading(to: selectedDate) {
       let reading = point.reading
-      let pressureHPa = reading.pressure.converted(to: .hectopascals).value
+      let pressureHPa = point.pressureHPa
       
       // 1. Vertical cursor line (drawn in the background)
       RuleMark(x: .value("Time", reading.timestamp))
@@ -191,7 +270,7 @@ public struct BarometricHistoryChartView: View {
       // 3. Top anchor for the floating inspection badge.
       // The badge is centered on the point in the viewport, but clamps continuously to the
       // edges using its exact typographical width so it remains smoothly blocked against the screen limits.
-      let clampedDate = clampedCalloutDate(for: reading)
+      let clampedDate = clampedCalloutDate(for: point)
       PointMark(
         x: .value("Time", clampedDate),
         y: .value("hPa", topY)
@@ -201,7 +280,7 @@ public struct BarometricHistoryChartView: View {
         position: .bottom,
         spacing: 6
       ) {
-        selectionCalloutView(for: reading)
+        selectionCalloutView(for: point)
       }
     }
   }
@@ -222,10 +301,12 @@ public struct BarometricHistoryChartView: View {
   static func resolvedXAxisHourStride(
     plotWidth: CGFloat,
     dynamicTypeSize: DynamicTypeSize,
+    locale: Locale = .current,
+    calendar: Calendar = .current,
     sampleLabel: String? = nil,
     minLabelSpacing: CGFloat = 24.0
   ) -> Int {
-    let label = sampleLabel ?? sampleHourLabel()
+    let label = sampleLabel ?? sampleHourLabel(calendar: calendar, locale: locale)
     let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
     let baseFont = UIFont.preferredFont(forTextStyle: .caption2, compatibleWith: traits)
     let font = UIFont.monospacedDigitSystemFont(ofSize: baseFont.pointSize, weight: .regular)
@@ -270,7 +351,10 @@ public struct BarometricHistoryChartView: View {
     return ticks
   }
 
-  private static func sampleHourLabel(calendar: Calendar = .current) -> String {
+  private static func sampleHourLabel(
+    calendar: Calendar = .current,
+    locale: Locale = .current
+  ) -> String {
     var components = DateComponents()
     components.year = 2026
     components.month = 1
@@ -278,7 +362,11 @@ public struct BarometricHistoryChartView: View {
     components.hour = 23
     components.minute = 0
     let date = calendar.date(from: components) ?? Date(timeIntervalSinceReferenceDate: 0)
-    return date.formatted(.dateTime.hour().minute())
+    return date.formatted(
+      Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+        .hour()
+        .minute()
+    )
   }
 
   /// Bottom axis hour markers anchored to midnight at synoptic intervals (6h/8h/12h/24h).
@@ -446,33 +534,56 @@ public struct BarometricHistoryChartView: View {
   }
   
   /// Finds the closest recorded barometric reading point within a 1-hour proximity of the selected timestamp,
-  /// strictly bounded within the currently visible viewport.
-  /// Uses a single-pass O(N) search to guarantee fluid 60/120 FPS scrubbing.
-  private func closestReading(to targetDate: Date) -> BarometerViewModel.ChartDataPoint? {
-    let visibleStart = scrollPosition
-    let visibleEnd = scrollPosition.addingTimeInterval(visibleDurationSeconds)
-    
+  /// strictly bounded within the currently visible viewport, using O(log N) binary search.
+  static func closestReading(
+    in points: [BarometerViewModel.ChartDataPoint],
+    to targetDate: Date,
+    visibleStart: Date,
+    visibleDuration: TimeInterval,
+    maxThresholdSeconds: TimeInterval = 3600
+  ) -> BarometerViewModel.ChartDataPoint? {
+    let visibleEnd = visibleStart.addingTimeInterval(visibleDuration)
+
     // 1. Ensure the user's touch coordinate is within the current visible 24-hour viewport
-    guard targetDate >= visibleStart && targetDate <= visibleEnd else {
+    guard targetDate >= visibleStart && targetDate <= visibleEnd, !points.isEmpty else {
       return nil
     }
-    
-    let maxThresholdSeconds: TimeInterval = 3600
-    // 2. Find the candidate point with minimum absolute time delta in a single pass
-    guard let closest = viewModel.chartData.min(by: {
-      abs($0.reading.timestamp.timeIntervalSince(targetDate)) < abs($1.reading.timestamp.timeIntervalSince(targetDate))
-    }) else { return nil }
-    
+
+    // 2. Binary search for the nearest neighbor(s) around `targetDate` in O(log N)
+    let index = BarometerViewModel.lowerBoundIndex(in: points, for: targetDate)
+    let closest: BarometerViewModel.ChartDataPoint
+    if index == 0 {
+      closest = points[0]
+    } else if index == points.count {
+      closest = points[points.count - 1]
+    } else {
+      let before = points[index - 1]
+      let after = points[index]
+      let beforeDelta = abs(before.reading.timestamp.timeIntervalSince(targetDate))
+      let afterDelta = abs(after.reading.timestamp.timeIntervalSince(targetDate))
+      // Preserve earlier-point tie-breaking identical to linear `min(by: <)`.
+      closest = beforeDelta <= afterDelta ? before : after
+    }
+
     // 3. Strictly ensure the resolved point is visible on screen and within the 1-hour tolerance
     let pointTimestamp = closest.reading.timestamp
     guard pointTimestamp >= visibleStart && pointTimestamp <= visibleEnd else {
       return nil
     }
-    
+
     if abs(pointTimestamp.timeIntervalSince(targetDate)) <= maxThresholdSeconds {
       return closest
     }
     return nil
+  }
+
+  private func closestReading(to targetDate: Date) -> BarometerViewModel.ChartDataPoint? {
+    Self.closestReading(
+      in: viewModel.chartData,
+      to: targetDate,
+      visibleStart: scrollPosition,
+      visibleDuration: visibleDurationSeconds
+    )
   }
   
   /// Maximum width allowed for the callout badge so it always fits inside the plot area with edge clearance.
@@ -482,17 +593,17 @@ public struct BarometricHistoryChartView: View {
 
   /// High-contrast MarineTheme callout badge displaying the exact pressure value and formatted timestamp.
   @ViewBuilder
-  private func selectionCalloutView(for reading: BarometricReading) -> some View {
+  private func selectionCalloutView(for point: BarometerViewModel.ChartDataPoint) -> some View {
     BoundedIdealWidthLayout(maxWidth: maxCalloutWidth) {
       VStack(alignment: .center, spacing: 2) {
-        Text(String(format: "%.1f hPa", reading.pressure.converted(to: .hectopascals).value))
+        Text(String(format: "%.1f hPa", point.pressureHPa))
           .marineFont(.subheadline)
           .fontWeight(.bold)
           .monospacedDigit()
           .lineLimit(1)
           .minimumScaleFactor(0.6)
           .foregroundColor(marineTheme.colors.textPrimary)
-        Text(reading.timestamp.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
+        Text(point.reading.timestamp.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
           .marineFont(.caption)
           .lineLimit(1)
           .minimumScaleFactor(0.6)
@@ -636,10 +747,10 @@ public struct BarometricHistoryChartView: View {
     return min(max(timestamp, minCenterDate), maxCenterDate)
   }
 
-  /// Resolves the clamped callout date for `reading` using the rendered badge width (or Dynamic Type estimate on frame 0).
-  private func clampedCalloutDate(for reading: BarometricReading) -> Date {
-    let title = String(format: "%.1f hPa", reading.pressure.converted(to: .hectopascals).value)
-    let subtitle = reading.timestamp.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+  /// Resolves the clamped callout date for `point` using the rendered badge width (or Dynamic Type estimate on frame 0).
+  private func clampedCalloutDate(for point: BarometerViewModel.ChartDataPoint) -> Date {
+    let title = String(format: "%.1f hPa", point.pressureHPa)
+    let subtitle = point.reading.timestamp.formatted(.dateTime.weekday(.abbreviated).hour().minute())
     let estimatedWidth = Self.estimatedCalloutWidth(
       title: title,
       subtitle: subtitle,
@@ -647,7 +758,7 @@ public struct BarometricHistoryChartView: View {
     )
     let effectiveBadgeWidth = min(max(measuredCalloutWidth ?? 0, estimatedWidth), maxCalloutWidth)
     return Self.clampedCalloutDate(
-      for: reading.timestamp,
+      for: point.reading.timestamp,
       visibleStart: scrollPosition,
       visibleDuration: visibleDurationSeconds,
       badgeWidth: effectiveBadgeWidth,
@@ -719,52 +830,6 @@ public struct BarometricHistoryChartView: View {
     }
   }
 
-  /// Horizontally clipped header strip aligned directly above the visible 24-hour plot area.
-  /// Lives outside `AxisMarks` because Swift Charts drops axis labels once their center exits the viewport
-  /// and lets them bleed over the leading Y-axis.
-  @ViewBuilder
-  private func dayHeaderStrip(in domain: ClosedRange<Date>) -> some View {
-    let segments = Self.visibleDayHeaderSegments(
-      visibleStart: scrollPosition,
-      visibleDuration: visibleDurationSeconds,
-      domain: domain,
-      labelProvider: formatDayLabel
-    )
-    let accessibleDayLabels = segments
-      .filter { $0.hasVisibleLabelPixels(plotWidth: plotWidth, boundaryPadding: dayBoundaryPadding) }
-      .map(\.label)
-
-    ZStack(alignment: .leading) {
-      // Invisible height baseline prevents vertical layout jitter if the strip ever re-evaluates with zero segments.
-      Text(verbatim: "M")
-        .marineFont(.caption2)
-        .fontWeight(.bold)
-        .hidden()
-        .accessibilityHidden(true)
-
-      DayHeaderStripLayout(
-        segmentFractions: segments.map { $0.leftFraction...$0.rightFraction },
-        boundaryPadding: dayBoundaryPadding
-      ) {
-        ForEach(segments) { segment in
-          Text(segment.label)
-            .marineFont(.caption2)
-            .fontWeight(.bold)
-            .lineLimit(1)
-            .foregroundColor(marineTheme.colors.textSecondary)
-        }
-      }
-    }
-    // Cap Dynamic Type on the container so the `"M"` height baseline and day labels stay synced within the 175pt chart.
-    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .clipped()
-    .padding(.leading, plotLeadingX)
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(accessibleDayLabels.joined(separator: ", "))
-    .accessibilityHidden(accessibleDayLabels.isEmpty)
-  }
-
   /// Enumerates all calendar days intersecting both the visible 24-hour viewport and the chart's history domain,
   /// projecting each day's midnight boundaries (`dayStart`, `nextDayStart`) into normalized viewport fractions (`0...1`).
   static func visibleDayHeaderSegments(
@@ -833,19 +898,24 @@ public struct BarometricHistoryChartView: View {
   }
   
   /// Formats a legible day label for a given midnight boundary date ("Today", "Yesterday", or "<Weekday> (D-<N>)").
-  private func formatDayLabel(_ date: Date) -> String {
-    let calendar = Calendar.current
-    let today = calendar.startOfDay(for: viewModel.latestTimestamp)
+  /// Defers ICU weekday formatting to the `else` branch so "Today" and "Yesterday" skip locale formatting completely.
+  static func formatDayLabel(
+    _ date: Date,
+    relativeTo referenceDate: Date,
+    calendar: Calendar = .current
+  ) -> String {
+    let today = calendar.startOfDay(for: referenceDate)
     let dateDay = calendar.startOfDay(for: date)
-    
     let daysAgo = calendar.dateComponents([.day], from: dateDay, to: today).day ?? 0
-    let fullWeekday = date.formatted(.dateTime.weekday(.wide))
-    
+
     if daysAgo == 0 {
       return String(localized: "Today")
     } else if daysAgo == 1 {
       return String(localized: "Yesterday")
     } else {
+      let fullWeekday = date.formatted(
+        Date.FormatStyle(calendar: calendar, timeZone: calendar.timeZone).weekday(.wide)
+      )
       return String(localized: "\(fullWeekday) (D-\(daysAgo))")
     }
   }
@@ -861,6 +931,72 @@ public struct BarometricHistoryChartView: View {
       return marineTheme.colors.warning
     default:
       return marineTheme.colors.primary
+    }
+  }
+}
+
+/// Horizontally clipped header strip aligned directly above the visible 24-hour plot area.
+/// Isolated from `BarometricHistoryChartView` via `@Binding var scrollPosition` so scroll frames
+/// only re-evaluate this lightweight strip rather than the entire `Chart` body.
+@MainActor
+private struct BarometricDayHeaderStrip: View {
+  @Binding var scrollPosition: Date
+  let visibleDuration: TimeInterval
+  let domain: ClosedRange<Date>
+  let plotWidth: CGFloat
+  let plotLeadingX: CGFloat
+  let boundaryPadding: CGFloat
+  let onScrollPositionChanged: (Date) -> Void
+
+  @Environment(\.marineTheme) private var marineTheme
+
+  var body: some View {
+    let calendar = Calendar.current
+    let referenceDate = domain.upperBound
+    let segments = BarometricHistoryChartView.visibleDayHeaderSegments(
+      visibleStart: scrollPosition,
+      visibleDuration: visibleDuration,
+      domain: domain,
+      calendar: calendar,
+      labelProvider: { date in
+        BarometricHistoryChartView.formatDayLabel(date, relativeTo: referenceDate, calendar: calendar)
+      }
+    )
+    let accessibleDayLabels = segments
+      .filter { $0.hasVisibleLabelPixels(plotWidth: plotWidth, boundaryPadding: boundaryPadding) }
+      .map(\.label)
+
+    ZStack(alignment: .leading) {
+      // Invisible height baseline prevents vertical layout jitter if the strip ever re-evaluates with zero segments.
+      Text(verbatim: "M")
+        .marineFont(.caption2)
+        .fontWeight(.bold)
+        .hidden()
+        .accessibilityHidden(true)
+
+      BarometricHistoryChartView.DayHeaderStripLayout(
+        segmentFractions: segments.map { $0.leftFraction...$0.rightFraction },
+        boundaryPadding: boundaryPadding
+      ) {
+        ForEach(segments) { segment in
+          Text(segment.label)
+            .marineFont(.caption2)
+            .fontWeight(.bold)
+            .lineLimit(1)
+            .foregroundColor(marineTheme.colors.textSecondary)
+        }
+      }
+    }
+    // Cap Dynamic Type on the container so the `"M"` height baseline and day labels stay synced within the 175pt chart.
+    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .clipped()
+    .padding(.leading, plotLeadingX)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(accessibleDayLabels.joined(separator: ", "))
+    .accessibilityHidden(accessibleDayLabels.isEmpty)
+    .onChange(of: scrollPosition) { _, newPosition in
+      onScrollPositionChanged(newPosition)
     }
   }
 }

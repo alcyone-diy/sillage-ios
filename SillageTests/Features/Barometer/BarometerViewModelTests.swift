@@ -229,5 +229,73 @@ final class BarometerViewModelTests {
     #expect(abs(domain4.lowerBound - 994.0) < 0.001)
     #expect(abs(domain4.upperBound - 1031.0) < 0.001)
   }
+
+  @Test("ChartDataPoint uses deterministic unique IDs across refreshes and duplicate timestamps")
+  func testChartDataPointDeterministicIDsAndPrecomputedPressure() async throws {
+    let now = simulatedNow.mutex.withLock { $0 }
+    let t1 = now.addingTimeInterval(-3600)
+    let t2 = now.addingTimeInterval(-1800)
+
+    await store.add(reading: BarometricReading(timestamp: t1, pressure: Measurement(value: 1012.4, unit: .hectopascals)))
+    // Duplicate timestamp at t1 must still get a distinct deterministic ID.
+    await store.add(reading: BarometricReading(timestamp: t1, pressure: Measurement(value: 1012.6, unit: .hectopascals)))
+    await store.add(reading: BarometricReading(timestamp: t2, pressure: Measurement(value: 1015.2, unit: .hectopascals)))
+
+    await viewModel.refreshFullHistory()
+    let firstPass = viewModel.chartData
+    #expect(firstPass.count == 3)
+    #expect(Set(firstPass.map(\.id)).count == 3)
+    #expect(firstPass[0].id == BarometerViewModel.ChartDataPoint.PointID(timestamp: firstPass[0].reading.timestamp, duplicateIndex: 0))
+    #expect(firstPass[1].id == BarometerViewModel.ChartDataPoint.PointID(timestamp: firstPass[1].reading.timestamp, duplicateIndex: 1))
+    #expect(abs(firstPass[0].pressureHPa - 1012.4) < 0.001)
+    #expect(abs(firstPass[2].pressureHPa - 1015.2) < 0.001)
+
+    // Refreshing again preserves the exact same deterministic IDs so Swift Charts does not recreate marks.
+    await viewModel.refreshFullHistory()
+    #expect(viewModel.chartData.map(\.id) == firstPass.map(\.id))
+  }
+
+  @Test("updateVisibleWindow uses binary search and skips redundant domain writes when envelope does not expand")
+  func testUpdateVisibleWindowBinarySearchAndNoOpGuard() async throws {
+    let now = simulatedNow.mutex.withLock { $0 }
+
+    // Recent 24h: 1010–1014 hPa -> initial domain [1009.5, 1014.5]
+    await store.add(reading: BarometricReading(timestamp: now.addingTimeInterval(-3600), pressure: Measurement(value: 1010.0, unit: .hectopascals)))
+    await store.add(reading: BarometricReading(timestamp: now.addingTimeInterval(-1800), pressure: Measurement(value: 1014.0, unit: .hectopascals)))
+    // 2 days ago: 1011–1013 hPa (inside initial envelope)
+    await store.add(reading: BarometricReading(timestamp: now.addingTimeInterval(-2 * 24 * 3600 + 3600), pressure: Measurement(value: 1011.0, unit: .hectopascals)))
+    await store.add(reading: BarometricReading(timestamp: now.addingTimeInterval(-2 * 24 * 3600 + 7200), pressure: Measurement(value: 1013.0, unit: .hectopascals)))
+    // 4 days ago: 990–992 hPa (expands lower bound)
+    await store.add(reading: BarometricReading(timestamp: now.addingTimeInterval(-4 * 24 * 3600 + 3600), pressure: Measurement(value: 990.0, unit: .hectopascals)))
+    await store.add(reading: BarometricReading(timestamp: now.addingTimeInterval(-4 * 24 * 3600 + 7200), pressure: Measurement(value: 992.0, unit: .hectopascals)))
+
+    await viewModel.refreshFullHistory()
+    let initialDomain = viewModel.chartDomain
+    #expect(abs(initialDomain.lowerBound - 1009.5) < 0.001)
+    #expect(abs(initialDomain.upperBound - 1014.5) < 0.001)
+
+    // Scrolling over 2 days ago stays inside [1009.5, 1014.5] and must NOT notify chartDomain observers.
+    let invalidatedOnNoOp = Mutex(false)
+    withObservationTracking {
+      _ = viewModel.chartDomain
+    } onChange: {
+      invalidatedOnNoOp.withLock { $0 = true }
+    }
+    viewModel.updateVisibleWindow(start: now.addingTimeInterval(-2 * 24 * 3600), duration: 24 * 3600)
+    #expect(!invalidatedOnNoOp.withLock { $0 })
+    #expect(viewModel.chartDomain == initialDomain)
+
+    // Scrolling over 4 days ago expands the lower bound and MUST notify chartDomain observers.
+    let invalidatedOnExpand = Mutex(false)
+    withObservationTracking {
+      _ = viewModel.chartDomain
+    } onChange: {
+      invalidatedOnExpand.withLock { $0 = true }
+    }
+    viewModel.updateVisibleWindow(start: now.addingTimeInterval(-4 * 24 * 3600), duration: 24 * 3600)
+    #expect(invalidatedOnExpand.withLock { $0 })
+    #expect(viewModel.chartDomain.lowerBound < 990.0)
+    #expect(abs(viewModel.chartDomain.upperBound - 1014.5) < 0.001)
+  }
 }
 

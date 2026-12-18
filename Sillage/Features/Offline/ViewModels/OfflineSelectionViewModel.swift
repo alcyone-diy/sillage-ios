@@ -152,7 +152,12 @@ final class OfflineSelectionViewModel {
 
   /// All offline charts (downloaded and in-progress) grouped by GeoGarage chart type, sorted in alphabetical order.
   var groupedCharts: [OfflineChartTypeGroup] {
-    OfflineChartTypeGroup.group(items: allChartItems, availableLayers: availableLayers)
+    groupedCharts(from: allChartItems)
+  }
+
+  /// Groups an already-built chart items array so views avoid reconstructing `allChartItems` multiple times per body pass.
+  func groupedCharts(from items: [OfflineChartItem]) -> [OfflineChartTypeGroup] {
+    OfflineChartTypeGroup.group(items: items, availableLayers: availableLayers)
   }
 
   /// Downloaded offline charts grouped by GeoGarage chart type, sorted in alphabetical order (backwards compatibility).

@@ -24,21 +24,18 @@ public enum ChecklistOverlayDestination: Hashable, Sendable {
 @MainActor
 public final class ChecklistOverlayViewModel {
   /// All tracked checklist sessions (both in-progress and completed).
-  public private(set) var activeSessions: [ChecklistSession] = []
+  public private(set) var activeSessions: [ChecklistSession] = [] {
+    didSet {
+      recomputeDerivedState()
+    }
+  }
 
   /// Sessions that are currently in progress, sorted alphabetically by title.
-  public var inProgressSessions: [ChecklistSession] {
-    activeSessions
-      .filter { $0.status == .inProgress }
-      .sorted(by: ChecklistSession.inProgressAlphabeticalComparator)
-  }
+  /// Pre-computed when `activeSessions` changes so SwiftUI overlay renders never re-filter or re-sort.
+  public private(set) var inProgressSessions: [ChecklistSession] = []
 
   /// Sessions that have been completed, sorted alphabetically by title.
-  public var completedSessions: [ChecklistSession] {
-    activeSessions
-      .filter { $0.status == .completed }
-      .sorted(by: ChecklistSession.completedAlphabeticalComparator)
-  }
+  public private(set) var completedSessions: [ChecklistSession] = []
 
   /// In-progress sessions belonging to a specific category ID.
   public func inProgressSessions(for categoryId: String) -> [ChecklistSession] {
@@ -53,33 +50,19 @@ public final class ChecklistOverlayViewModel {
   /// Whether any checklist session is currently in progress.
   /// When all checklists are completed (even if retained in activeSessions for 48h),
   /// the floating button must disappear from the main map overlay.
-  public var hasActiveChecklists: Bool {
-    !inProgressSessions.isEmpty
-  }
+  public private(set) var hasActiveChecklists: Bool = false
 
   /// Single active session if exactly one checklist is currently in progress.
-  public var singleActiveSession: ChecklistSession? {
-    if inProgressSessions.count == 1 {
-      return inProgressSessions.first
-    }
-    return nil
-  }
+  public private(set) var singleActiveSession: ChecklistSession?
 
   /// Total number of completed steps across all in-progress checklist sessions.
-  public var completedStepsCount: Int {
-    inProgressSessions.reduce(0) { $0 + $1.completedCount }
-  }
+  public private(set) var completedStepsCount: Int = 0
 
   /// Total number of steps across all in-progress checklist sessions.
-  public var totalStepsCount: Int {
-    inProgressSessions.reduce(0) { $0 + $1.totalCount }
-  }
+  public private(set) var totalStepsCount: Int = 0
 
   /// Ratio of completed steps over total steps across in-progress checklist sessions (between 0.0 and 1.0).
-  public var progressRatio: Double {
-    guard totalStepsCount > 0 else { return 0.0 }
-    return Double(completedStepsCount) / Double(totalStepsCount)
-  }
+  public private(set) var progressRatio: Double = 0.0
 
   /// Whether the dedicated active checklist sheet is presented.
   public var isSheetPresented: Bool = false
@@ -121,13 +104,50 @@ public final class ChecklistOverlayViewModel {
     do {
       for try await sessions in service.observeSessions() {
         if Task.isCancelled { break }
-        self.activeSessions = sessions
+        if self.activeSessions != sessions {
+          self.activeSessions = sessions
+        }
       }
     } catch {
       if !Task.isCancelled {
         Logger.checklist.error("Failed to observe active checklist sessions: \(String(reflecting: error), privacy: .public)")
       }
     }
+  }
+
+  private func recomputeDerivedState() {
+    var inProgress: [ChecklistSession] = []
+    var completed: [ChecklistSession] = []
+    var completedSteps = 0
+    var totalSteps = 0
+
+    for session in activeSessions {
+      switch session.status {
+      case .inProgress:
+        inProgress.append(session)
+        completedSteps += session.completedCount
+        totalSteps += session.totalCount
+      case .completed:
+        completed.append(session)
+      case .abandoned:
+        break
+      }
+    }
+
+    inProgress.sort(by: ChecklistSession.inProgressAlphabeticalComparator)
+    completed.sort(by: ChecklistSession.completedAlphabeticalComparator)
+
+    let newHasActive = !inProgress.isEmpty
+    let newSingleActive: ChecklistSession? = inProgress.count == 1 ? inProgress.first : nil
+    let newProgressRatio: Double = totalSteps > 0 ? Double(completedSteps) / Double(totalSteps) : 0.0
+
+    if inProgressSessions != inProgress { inProgressSessions = inProgress }
+    if completedSessions != completed { completedSessions = completed }
+    if hasActiveChecklists != newHasActive { hasActiveChecklists = newHasActive }
+    if singleActiveSession != newSingleActive { singleActiveSession = newSingleActive }
+    if completedStepsCount != completedSteps { completedStepsCount = completedSteps }
+    if totalStepsCount != totalSteps { totalStepsCount = totalSteps }
+    if progressRatio != newProgressRatio { progressRatio = newProgressRatio }
   }
 }
 

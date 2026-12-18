@@ -12,7 +12,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// An immutable item representing a single telemetry cell (e.g. SOG, COG, BTW, DISTANCE, BEARING).
-public struct MarineTelemetryItem: Identifiable, Sendable {
+public struct MarineTelemetryItem: Identifiable, Sendable, Equatable {
   public let id: String
   public let label: LocalizedStringResource
   public let value: String
@@ -125,7 +125,6 @@ public struct MarineTelemetryHUDCard: View {
   let cellWidth: CGFloat?
   let dragDrop: TelemetryHUDDragDrop?
   let onCellFrameChanged: ((String, CGRect) -> Void)?
-  @Environment(\.marineTheme) private var marineTheme
 
   public init(
     items: [MarineTelemetryItem],
@@ -150,6 +149,63 @@ public struct MarineTelemetryHUDCard: View {
   }
 
   public var body: some View {
+    MarineTelemetryHUDCardContainer(
+      items: items,
+      layout: layout,
+      editMode: editMode,
+      horizontalPadding: horizontalPadding,
+      columnGaps: columnGaps,
+      cellWidth: cellWidth,
+      dragDrop: dragDrop,
+      onCellFrameChanged: onCellFrameChanged,
+      onItemTapped: onItemTapped
+    ) { item in
+      MarineTelemetryCellContentView(item: item, editMode: editMode)
+    }
+  }
+}
+
+/// Shared HUD card layout container parameterized by item identity so `VitalTelemetryHUD` can isolate
+/// each cell's `@Observable` tracking (via `VitalTelemetryCell`) while keeping identical layout, drag-and-drop,
+/// jiggle, and accessibility chrome as `MarineTelemetryHUDCard`.
+struct MarineTelemetryHUDCardContainer<Item: Identifiable, CellContent: View>: View where Item.ID == String {
+  let items: [Item]
+  let layout: TelemetryHUDLayout
+  let editMode: TelemetryEditMode
+  let horizontalPadding: CGFloat?
+  let columnGaps: [CGFloat]?
+  let cellWidth: CGFloat?
+  let dragDrop: TelemetryHUDDragDrop?
+  let onCellFrameChanged: ((String, CGRect) -> Void)?
+  let onItemTapped: ((String) -> Void)?
+  @ViewBuilder let cellContent: (Item) -> CellContent
+  @Environment(\.marineTheme) private var marineTheme
+
+  init(
+    items: [Item],
+    layout: TelemetryHUDLayout = .horizontal,
+    editMode: TelemetryEditMode = .none,
+    horizontalPadding: CGFloat? = nil,
+    columnGaps: [CGFloat]? = nil,
+    cellWidth: CGFloat? = nil,
+    dragDrop: TelemetryHUDDragDrop? = nil,
+    onCellFrameChanged: ((String, CGRect) -> Void)? = nil,
+    onItemTapped: ((String) -> Void)? = nil,
+    @ViewBuilder cellContent: @escaping (Item) -> CellContent
+  ) {
+    self.items = items
+    self.layout = layout
+    self.editMode = editMode
+    self.horizontalPadding = horizontalPadding
+    self.columnGaps = columnGaps
+    self.cellWidth = cellWidth
+    self.dragDrop = dragDrop
+    self.onCellFrameChanged = onCellFrameChanged
+    self.onItemTapped = onItemTapped
+    self.cellContent = cellContent
+  }
+
+  var body: some View {
     contentView
       .padding(.horizontal, horizontalPadding ?? MarineTheme.Spacing.medium)
       .padding(.vertical, MarineTheme.Spacing.small + 2)
@@ -167,7 +223,7 @@ public struct MarineTelemetryHUDCard: View {
               .frame(height: MarineTheme.Metrics.hudDividerHeight)
           }
 
-          cellView(for: item)
+          cellChrome(for: item)
             .frame(width: cellWidth)
         }
       }
@@ -185,7 +241,7 @@ public struct MarineTelemetryHUDCard: View {
 
       LazyVGrid(columns: gridColumns, spacing: MarineTheme.Spacing.small) {
         ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-          cellView(for: item)
+          cellChrome(for: item)
             .frame(maxWidth: .infinity)
             .overlay(alignment: .trailing) {
               if index % columnCount != columnCount - 1, index < items.count - 1 {
@@ -202,41 +258,51 @@ public struct MarineTelemetryHUDCard: View {
   }
 
   @ViewBuilder
-  private func cellView(for item: MarineTelemetryItem) -> some View {
+  private func cellChrome(for item: Item) -> some View {
     let isEditing = editMode != .none
-    cellContent(for: item)
-    .frame(maxWidth: .infinity, minHeight: MarineTheme.Metrics.hudTouchTarget)
-    // Same layout in reading and editing: nothing may move when edit mode starts, only a tint appears.
-    .background(
-      isEditing ? Color.primary.opacity(0.08) : Color.clear,
-      in: RoundedRectangle(cornerRadius: MarineTheme.Spacing.tiny, style: .continuous)
-    )
-    // Home-screen idiom: edited cells wiggle to say "drag me".
-    .modifier(CellJiggleModifier(isActive: isEditing, duration: 0.13 + Double(item.id.utf8.count % 3) * 0.02))
-    .contentShape(Rectangle())
-    .modifier(CellFrameReporterModifier(itemID: item.id, onFrameChanged: onCellFrameChanged ?? dragDrop?.frameChanged))
-    .modifier(CellDragDropModifier(item: item, editMode: editMode, dragDrop: dragDrop))
-    .modifier(CellAccessibilityTapModifier(itemID: item.id, onItemTapped: onItemTapped))
-    .modifier(CellLargeContentModifier(item: item, isEnabled: !isEditing))
+    // `MarineTelemetryCellContentView` owns the 44 pt minimum touch target and rectangular hit shape
+    // so `CellLargeContentModifier` covers the entire cell without duplicating `.frame`/`.contentShape` here.
+    cellContent(item)
+      // Same layout in reading and editing: nothing may move when edit mode starts, only a tint appears.
+      .background(
+        isEditing ? Color.primary.opacity(0.08) : Color.clear,
+        in: RoundedRectangle(cornerRadius: MarineTheme.Spacing.tiny, style: .continuous)
+      )
+      // Home-screen idiom: edited cells wiggle to say "drag me".
+      .modifier(CellJiggleModifier(isActive: isEditing, duration: 0.13 + Double(item.id.utf8.count % 3) * 0.02))
+      .modifier(CellFrameReporterModifier(itemID: item.id, onFrameChanged: onCellFrameChanged ?? dragDrop?.frameChanged))
+      .modifier(CellDragDropModifier(itemID: item.id, editMode: editMode, dragDrop: dragDrop))
+      .modifier(CellAccessibilityTapModifier(itemID: item.id, onItemTapped: onItemTapped))
   }
+}
 
-  private func cellContent(for item: MarineTelemetryItem) -> some View {
+/// Pure leaf view rendering a single `MarineTelemetryItem` (`Equatable`), so SwiftUI skips re-evaluating
+/// cell typography whenever the formatted item value and edit mode are unchanged.
+struct MarineTelemetryCellContentView: View {
+  let item: MarineTelemetryItem
+  let editMode: TelemetryEditMode
+  @Environment(\.marineTheme) private var marineTheme
+
+  var body: some View {
     VStack(spacing: 2) {
-      headerView(for: item)
+      headerView
 
-      valueView(for: item)
+      valueView
         .lineLimit(1)
         .minimumScaleFactor(MarineTheme.Metrics.compactTextScaleFactor)
         // Placeholders fade only outside edit mode: while editing, the user must see every cell
         // (a "---" in secondary color on the edit tint is almost invisible).
         .foregroundColor(item.isPlaceholder && editMode == .none ? marineTheme.colors.textSecondary : marineTheme.colors.textPrimary)
     }
+    .frame(maxWidth: .infinity, minHeight: MarineTheme.Metrics.hudTouchTarget)
+    .contentShape(Rectangle())
+    .modifier(CellLargeContentModifier(item: item, isEnabled: editMode == .none))
   }
 
   /// `◀ LABEL ▶` when the item steers: both arrows are always laid out (the inactive one transparent)
   /// so the label stays centered whichever way the error flips.
   @ViewBuilder
-  private func headerView(for item: MarineTelemetryItem) -> some View {
+  private var headerView: some View {
     HStack(spacing: 2) {
       if item.showsSteerDirection {
         Text(verbatim: "◀")
@@ -260,7 +326,7 @@ public struct MarineTelemetryHUDCard: View {
 
   /// Figures at full size with the unit smaller on the same baseline (option B).
   @ViewBuilder
-  private func valueView(for item: MarineTelemetryItem) -> some View {
+  private var valueView: some View {
     if let display = item.displayValue {
       let lastUnitIndex = display.segments.lastIndex(where: \.isUnit)
       HStack(alignment: .firstTextBaseline, spacing: 2) {
@@ -366,14 +432,14 @@ private struct CellJiggleModifier: ViewModifier {
 /// Keeps a single structural view branch (disabling the recognizer outside edit mode) so toggling edit mode never
 /// tears down and cross-fades cells via `_ConditionalContent`.
 private struct CellDragDropModifier: ViewModifier {
-  let item: MarineTelemetryItem
+  let itemID: String
   let editMode: TelemetryEditMode
   let dragDrop: TelemetryHUDDragDrop?
   @Environment(\.marineTheme) private var marineTheme
 
   func body(content: Content) -> some View {
     let isActive = editMode != .none && dragDrop != nil
-    let isDragged = isActive && dragDrop?.draggedID == item.id
+    let isDragged = isActive && dragDrop?.draggedID == itemID
     content
       // Hidden, not removed: the slot keeps the exact size of a cell.
       .opacity(isDragged ? (editMode == .remove ? 0 : 0.3) : 1)
@@ -394,8 +460,8 @@ private struct CellDragDropModifier: ViewModifier {
         TelemetryCellDragGesture(
           isEnabled: isActive,
           requiresVerticalStart: editMode == .add,
-          onChanged: { start, location in dragDrop?.changed(item.id, start, location) },
-          onEnded: { location, isCancelled in dragDrop?.ended(item.id, location, isCancelled) }
+          onChanged: { start, location in dragDrop?.changed(itemID, start, location) },
+          onEnded: { location, isCancelled in dragDrop?.ended(itemID, location, isCancelled) }
         )
       )
   }

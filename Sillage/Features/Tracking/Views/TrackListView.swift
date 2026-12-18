@@ -35,15 +35,17 @@ struct TrackListView: View {
       } else {
         ForEach(viewModel.sessions) { session in
           let isVisible = savedTrackDisplayViewModel.displayedTrackSessionID == session.id
+          let title = session.name ?? session.startTime.formatted(date: .complete, time: .shortened)
+          let subtitle = viewModel.subtitle(for: session)
           NavigationLink(value: PanelManagerViewModel.CommandDestination.trackSessionDetail(sessionID: session.id, session: session)) {
             TrackRowView(
-              session: session,
-              subtitle: viewModel.subtitle(for: session),
+              title: title,
+              subtitle: subtitle,
               isSelected: isVisible
             )
           }
           .marineListCell()
-          .accessibilityLabel(accessibilityLabel(for: session, isVisible: isVisible))
+          .accessibilityLabel(accessibilityLabel(title: title, subtitle: subtitle, isVisible: isVisible))
           .swipeActions(edge: .leading, allowsFullSwipe: true) {
             if isVisible {
               Button {
@@ -131,10 +133,7 @@ struct TrackListView: View {
     }
   }
 
-  private func accessibilityLabel(for session: TrackSession, isVisible: Bool) -> Text {
-    let title = session.name ?? session.startTime.formatted(date: .complete, time: .shortened)
-    let subtitle = viewModel.subtitle(for: session)
-
+  private func accessibilityLabel(title: String, subtitle: String?, isVisible: Bool) -> Text {
     let components: [String?] = [
       title,
       subtitle,
@@ -146,7 +145,7 @@ struct TrackListView: View {
 }
 
 struct TrackRowView: View {
-  let session: TrackSession
+  let title: String
   let subtitle: String?
   let isSelected: Bool
   @Environment(\.marineTheme) private var marineTheme
@@ -154,7 +153,7 @@ struct TrackRowView: View {
   var body: some View {
     HStack(spacing: MarineTheme.Spacing.small) {
       VStack(alignment: .leading, spacing: MarineTheme.Spacing.tiny) {
-        Text(session.name ?? session.startTime.formatted(date: .complete, time: .shortened))
+        Text(title)
           .marineFont(.body)
         
         if let subtitle = subtitle {

@@ -156,8 +156,21 @@ public struct Route: Identifiable, Sendable, Equatable, Hashable {
   }
 
   /// Total length of an ordered point list; `nil` when it has no leg or any leg distance cannot be computed.
+  /// Sums geodesic distances directly without allocating `RouteLeg` values or computing unused bearings.
   public static func totalDistance(for points: [RoutePoint]) -> Measurement<UnitLength>? {
-    let legs = Self.legs(for: points)
+    guard points.count >= 2 else { return nil }
+    var total = Measurement<UnitLength>(value: 0, unit: .meters)
+    for index in 0..<(points.count - 1) {
+      guard let distance = points[index].coordinate.geodesicDistance(to: points[index + 1].coordinate) else {
+        return nil
+      }
+      total = total + distance
+    }
+    return total
+  }
+
+  /// Sums the distances of already-computed legs; `nil` when empty or any leg distance is unavailable.
+  public static func totalDistance(for legs: [RouteLeg]) -> Measurement<UnitLength>? {
     guard !legs.isEmpty else { return nil }
     var total = Measurement<UnitLength>(value: 0, unit: .meters)
     for leg in legs {

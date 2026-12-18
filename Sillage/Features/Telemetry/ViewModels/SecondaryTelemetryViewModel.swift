@@ -22,8 +22,8 @@ public final class SecondaryTelemetryViewModel {
     self.batteryService = batteryService
   }
 
-  /// Returns the array of secondary telemetry items for display in the drawer panel.
-  public var items: [MarineTelemetryItem] {
+  /// Returns the battery telemetry item directly without allocating the full secondary items array.
+  public var batteryItem: MarineTelemetryItem {
     let batteryLevel = batteryService.batteryLevel
     let batteryState = batteryService.batteryState
 
@@ -41,13 +41,18 @@ public final class SecondaryTelemetryViewModel {
       isBatteryPlaceholder = true
     }
 
-    return [
-      MarineTelemetryItem(
-        id: "BATTERY",
-        label: "BATTERY",
-        value: batteryValueString,
-        isPlaceholder: isBatteryPlaceholder
-      ),
+    return MarineTelemetryItem(
+      id: "BATTERY",
+      label: "BATTERY",
+      value: batteryValueString,
+      isPlaceholder: isBatteryPlaceholder
+    )
+  }
+
+  /// Returns the array of secondary telemetry items for display in the drawer panel.
+  public var items: [MarineTelemetryItem] {
+    [
+      batteryItem,
       MarineTelemetryItem(
         id: "WIND",
         label: "WIND",

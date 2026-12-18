@@ -112,10 +112,14 @@ struct RouteTests {
       RoutePoint(coordinate: Self.oleron)
     ]
     let route = Route(name: "Test", points: points)
+    let legs = Route.legs(for: points)
 
-    #expect(Route.legs(for: points) == route.legs)
+    #expect(legs == route.legs)
     #expect(Route.totalDistance(for: points) == route.totalDistance)
+    #expect(Route.totalDistance(for: legs) == route.totalDistance)
     #expect(Route.totalDistance(for: [points[0]]) == nil)
+    #expect(Route.totalDistance(for: [RouteLeg]()) == nil)
+    #expect(Route.totalDistance(for: [RouteLeg(fromIndex: 0, distance: nil, bearing: nil)]) == nil)
     #expect(Route.legs(for: []).isEmpty)
   }
 

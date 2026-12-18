@@ -136,4 +136,26 @@ struct BarometricHistoryChartXAxisTests {
     #expect(march9Ticks.map { calendar.component(.hour, from: $0) } == [0, 6, 12, 18])
     #expect(march10Ticks.map { calendar.component(.hour, from: $0) } == [0, 6, 12, 18])
   }
+
+  @Test func resolvedXAxisHourStrideHonorsExplicitLocale() throws {
+    var utcCalendar = Calendar(identifier: .gregorian)
+    utcCalendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+
+    // At 260pt width, 24-hour "23:00" (fr_FR) fits 4 ticks (6h stride), whereas 12-hour "11:00 PM" (en_US) steps up.
+    let frStride = BarometricHistoryChartView.resolvedXAxisHourStride(
+      plotWidth: 260.0,
+      dynamicTypeSize: .large,
+      locale: Locale(identifier: "fr_FR"),
+      calendar: utcCalendar
+    )
+    let usStride = BarometricHistoryChartView.resolvedXAxisHourStride(
+      plotWidth: 260.0,
+      dynamicTypeSize: .large,
+      locale: Locale(identifier: "en_US"),
+      calendar: utcCalendar
+    )
+
+    #expect(frStride == 6)
+    #expect(usStride >= 8)
+  }
 }

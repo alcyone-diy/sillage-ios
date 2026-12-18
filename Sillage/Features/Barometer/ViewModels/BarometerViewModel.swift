@@ -120,14 +120,38 @@ public final class BarometerViewModel {
   
   /// Explicitly updates the chart scale reference timestamp to current time.
   public func updateLatestTimestamp() {
-    self.latestTimestamp = dateProvider()
+    let now = dateProvider()
+    if now != self.latestTimestamp {
+      self.latestTimestamp = now
+    }
   }
   
   /// Wrapper for graph data to properly break the line across missing data gaps.
-  public struct ChartDataPoint: Identifiable, Sendable {
-    public let id = UUID()
+  public struct ChartDataPoint: Identifiable, Equatable, Sendable {
+    /// Deterministic identifier preventing Swift Charts from recreating marks across history refreshes.
+    /// Includes the duplicate occurrence index at the same timestamp so duplicate timestamps never collide.
+    public struct PointID: Hashable, Sendable {
+      public let timestamp: Date
+      public let duplicateIndex: Int
+
+      public init(timestamp: Date, duplicateIndex: Int) {
+        self.timestamp = timestamp
+        self.duplicateIndex = duplicateIndex
+      }
+    }
+
+    public let id: PointID
     public let reading: BarometricReading
     public let segmentId: Int
+    /// Pre-computed pressure in hPa so chart marks, scrubbing, and domain math never repeat `converted(to:)`.
+    public let pressureHPa: Double
+
+    public init(reading: BarometricReading, segmentId: Int, duplicateIndex: Int = 0) {
+      self.id = PointID(timestamp: reading.timestamp, duplicateIndex: duplicateIndex)
+      self.reading = reading
+      self.segmentId = segmentId
+      self.pressureHPa = reading.pressure.converted(to: .hectopascals).value
+    }
   }
   
   public var chartData: [ChartDataPoint] = []
@@ -137,49 +161,129 @@ public final class BarometerViewModel {
   
   /// The active Y-axis domain for chart rendering.
   public var chartDomain: ClosedRange<Double> {
-    accumulatedChartDomain ?? computeSliceDomain(for: historyReadings)
+    if let accumulatedChartDomain {
+      return accumulatedChartDomain
+    }
+    if !chartData.isEmpty {
+      return computeSliceDomain(for: chartData[...])
+    }
+    return computeSliceDomain(for: historyReadings)
   }
   
   /// Resets the accumulated chart domain envelope back to the initial state.
   public func resetChartDomain() {
-    accumulatedChartDomain = nil
+    if accumulatedChartDomain != nil {
+      accumulatedChartDomain = nil
+    }
   }
   
   /// Updates the dynamic accumulated chart domain based on in-memory readings within the currently visible window.
+  /// Uses binary search over sorted `chartData` and pre-computed `pressureHPa` to stay O(log N + K) with zero allocations.
   public func updateVisibleWindow(start: Date, duration: TimeInterval = 24 * 3600) {
     let windowEnd = start.addingTimeInterval(duration)
+    if !chartData.isEmpty {
+      let startIndex = Self.lowerBoundIndex(in: chartData, for: start)
+      let endIndex = Self.upperBoundIndex(in: chartData, for: windowEnd)
+      guard startIndex < endIndex else { return }
+      let sliceDomain = computeSliceDomain(for: chartData[startIndex..<endIndex])
+      expandAccumulatedChartDomain(with: sliceDomain)
+      return
+    }
+
     let visibleSlice = historyReadings.filter { $0.timestamp >= start && $0.timestamp <= windowEnd }
     guard !visibleSlice.isEmpty else { return }
-    
     let sliceDomain = computeSliceDomain(for: visibleSlice)
+    expandAccumulatedChartDomain(with: sliceDomain)
+  }
+
+  /// Monotonically widens `accumulatedChartDomain` and writes only when the bounds actually expand,
+  /// preventing `@Observable` invalidations on scroll frames whose visible pressures stay within the current envelope.
+  private func expandAccumulatedChartDomain(with sliceDomain: ClosedRange<Double>) {
+    let targetDomain: ClosedRange<Double>
     if let current = accumulatedChartDomain {
       let newLower = min(current.lowerBound, sliceDomain.lowerBound)
       let newUpper = max(current.upperBound, sliceDomain.upperBound)
-      self.accumulatedChartDomain = newLower...newUpper
+      targetDomain = newLower...newUpper
     } else {
-      self.accumulatedChartDomain = sliceDomain
+      targetDomain = sliceDomain
+    }
+    if accumulatedChartDomain != targetDomain {
+      accumulatedChartDomain = targetDomain
     }
   }
-  
-  /// Computes a Y-axis domain that spans at least 5 hPa for a given slice of readings to avoid exaggerating micro-fluctuations.
-  private func computeSliceDomain(for readings: [BarometricReading]) -> ClosedRange<Double> {
-    guard let minReading = readings.min(by: { $0.pressure < $1.pressure }),
-          let maxReading = readings.max(by: { $0.pressure < $1.pressure }) else {
+
+  /// First index `i` in `points` (sorted ascending by `reading.timestamp`) where `timestamp >= target`.
+  static func lowerBoundIndex(in points: [ChartDataPoint], for target: Date) -> Int {
+    var low = 0
+    var high = points.count
+    while low < high {
+      let mid = low + (high - low) / 2
+      if points[mid].reading.timestamp < target {
+        low = mid + 1
+      } else {
+        high = mid
+      }
+    }
+    return low
+  }
+
+  /// First index `i` in `points` (sorted ascending by `reading.timestamp`) where `timestamp > target`.
+  static func upperBoundIndex(in points: [ChartDataPoint], for target: Date) -> Int {
+    var low = 0
+    var high = points.count
+    while low < high {
+      let mid = low + (high - low) / 2
+      if points[mid].reading.timestamp <= target {
+        low = mid + 1
+      } else {
+        high = mid
+      }
+    }
+    return low
+  }
+
+  /// Computes a Y-axis domain from pre-computed `pressureHPa` values in a single pass with zero allocations.
+  private func computeSliceDomain(for points: ArraySlice<ChartDataPoint>) -> ClosedRange<Double> {
+    guard let first = points.first else {
       let defaultCenter = service.currentPressure?.converted(to: .hectopascals).value ?? 1013.25
       return (defaultCenter - 2.5)...(defaultCenter + 2.5)
     }
-    
-    let minVal = minReading.pressure.converted(to: .hectopascals).value
-    let maxVal = maxReading.pressure.converted(to: .hectopascals).value
-    let range = maxVal - minVal
-    
+
+    var minVal = first.pressureHPa
+    var maxVal = first.pressureHPa
+    for point in points.dropFirst() {
+      if point.pressureHPa < minVal { minVal = point.pressureHPa }
+      if point.pressureHPa > maxVal { maxVal = point.pressureHPa }
+    }
+    return Self.domainForPressureRange(minHPa: minVal, maxHPa: maxVal)
+  }
+
+  /// Computes a Y-axis domain that spans at least 5 hPa for a given slice of readings to avoid exaggerating micro-fluctuations.
+  private func computeSliceDomain(for readings: [BarometricReading]) -> ClosedRange<Double> {
+    guard let first = readings.first else {
+      let defaultCenter = service.currentPressure?.converted(to: .hectopascals).value ?? 1013.25
+      return (defaultCenter - 2.5)...(defaultCenter + 2.5)
+    }
+
+    var minVal = first.pressure.converted(to: .hectopascals).value
+    var maxVal = minVal
+    for reading in readings.dropFirst() {
+      let value = reading.pressure.converted(to: .hectopascals).value
+      if value < minVal { minVal = value }
+      if value > maxVal { maxVal = value }
+    }
+    return Self.domainForPressureRange(minHPa: minVal, maxHPa: maxVal)
+  }
+
+  private static func domainForPressureRange(minHPa: Double, maxHPa: Double) -> ClosedRange<Double> {
+    let range = maxHPa - minHPa
     // Ensure a minimum 5 hPa span so normal diurnal tides (2-3 hPa) fit without exaggerating small drops.
     if range < 5.0 {
-      let center = (minVal + maxVal) / 2.0
+      let center = (minHPa + maxHPa) / 2.0
       return (center - 2.5)...(center + 2.5)
     } else {
       let padding = range * 0.1
-      return (minVal - padding)...(maxVal + padding)
+      return (minHPa - padding)...(maxHPa + padding)
     }
   }
   
@@ -235,44 +339,55 @@ public final class BarometerViewModel {
   }
   
   private func processHistoryReadings(_ readings: [BarometricReading]) {
+    var isAlreadySorted = true
+    if readings.count > 1 {
+      for index in 1..<readings.count where readings[index].timestamp < readings[index - 1].timestamp {
+        isAlreadySorted = false
+        break
+      }
+    }
+    let sortedReadings = isAlreadySorted ? readings : readings.sorted(by: { $0.timestamp < $1.timestamp })
+
     var newChartData: [ChartDataPoint] = []
+    newChartData.reserveCapacity(sortedReadings.count)
     var currentSegment = 0
     var lastTimestamp: Date?
-    
-    let sortedReadings = readings.sorted(by: { $0.timestamp < $1.timestamp })
-    
-    // Segregate data into disconnected lines if gaps > 5 minutes are found
+    var duplicateIndex = 0
+
+    // Segregate data into disconnected lines if gaps > 5 minutes are found.
     for reading in sortedReadings {
       if let last = lastTimestamp {
-        if reading.timestamp.timeIntervalSince(last) > 300 {
-          currentSegment += 1
+        if reading.timestamp == last {
+          duplicateIndex += 1
+        } else {
+          duplicateIndex = 0
+          if reading.timestamp.timeIntervalSince(last) > 300 {
+            currentSegment += 1
+          }
         }
       }
-      newChartData.append(ChartDataPoint(reading: reading, segmentId: currentSegment))
+      newChartData.append(ChartDataPoint(reading: reading, segmentId: currentSegment, duplicateIndex: duplicateIndex))
       lastTimestamp = reading.timestamp
     }
-    
-    self.historyReadings = readings
-    self.chartData = newChartData
-    
-    // Update expanding accumulated Y-domain envelope so bounds monotonically widen
-    if !readings.isEmpty {
-      let now = dateProvider()
-      let recentSlice = readings.filter { $0.timestamp >= now.addingTimeInterval(-24 * 3600) }
-      let sliceToUse = recentSlice.isEmpty ? readings : recentSlice
-      let sliceDomain = computeSliceDomain(for: sliceToUse)
-      
-      if let current = accumulatedChartDomain {
-        let newLower = min(current.lowerBound, sliceDomain.lowerBound)
-        let newUpper = max(current.upperBound, sliceDomain.upperBound)
-        self.accumulatedChartDomain = newLower...newUpper
-      } else {
-        self.accumulatedChartDomain = sliceDomain
-      }
+
+    if self.historyReadings != sortedReadings {
+      self.historyReadings = sortedReadings
     }
-    
-    // Keep latestTimestamp anchored to current time so the user can always scroll right to the present
+    if self.chartData != newChartData {
+      self.chartData = newChartData
+    }
+
     let now = dateProvider()
+
+    // Update expanding accumulated Y-domain envelope so bounds monotonically widen.
+    if !newChartData.isEmpty {
+      let recentStart = Self.lowerBoundIndex(in: newChartData, for: now.addingTimeInterval(-24 * 3600))
+      let sliceToUse = recentStart < newChartData.count ? newChartData[recentStart...] : newChartData[...]
+      let sliceDomain = computeSliceDomain(for: sliceToUse)
+      expandAccumulatedChartDomain(with: sliceDomain)
+    }
+
+    // Keep latestTimestamp anchored to current time so the user can always scroll right to the present.
     if now > self.latestTimestamp {
       self.latestTimestamp = now
     }

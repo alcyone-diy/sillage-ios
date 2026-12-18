@@ -77,6 +77,7 @@ public struct ChecklistTemplateListView: View {
         ForEach(viewModel.groupedByCategoryItem, id: \.category.id) { section in
           Section {
             ForEach(section.templates) { template in
+              let activeSession = viewModel.activeSession(for: template.id)
               NavigationLink(
                 value: PanelManagerViewModel.CommandDestination.checklistTemplateDetail(
                   ChecklistTemplateDetailPayload(
@@ -87,12 +88,12 @@ public struct ChecklistTemplateListView: View {
               ) {
                 ChecklistTemplateRowView(
                   template: template,
-                  activeSession: viewModel.activeSession(for: template.id),
+                  activeSession: activeSession,
                   latestCompletionDate: viewModel.latestCompletionDate(for: template.id)
                 )
               }
               .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                let hasActive = viewModel.hasActiveSession(for: template.id)
+                let hasActive = activeSession != nil
                 Button {
                   Task {
                     if let session = await viewModel.startOrResumeSession(for: template.id) {
