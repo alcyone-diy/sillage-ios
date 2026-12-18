@@ -55,6 +55,78 @@ final class MapCameraController {
     reason.contains(.gestureOneFingerZoom)
   }
 
+  nonisolated static func isUserGestureReason(_ reason: MLNCameraChangeReason) -> Bool {
+    reason.contains(.gesturePan) ||
+    reason.contains(.gesturePinch) ||
+    reason.contains(.gestureRotate) ||
+    reason.contains(.gestureZoomIn) ||
+    reason.contains(.gestureZoomOut) ||
+    reason.contains(.gestureOneFingerZoom) ||
+    reason.contains(.gestureTilt) ||
+    reason.contains(.resetNorth)
+  }
+
+  /// Auto-follow camera moves are programmatic updates while tracking is active (never user gestures),
+  /// so their `UserDefaults` persistence is throttled instead of writing at 1 Hz.
+  nonisolated static func shouldThrottleCameraSave(
+    for reason: MLNCameraChangeReason,
+    trackingMode: ChartTrackingMode
+  ) -> Bool {
+    trackingMode != .free && reason.contains(.programmatic) && !isUserGestureReason(reason)
+  }
+
+  /// Computes the shortest unsigned angular separation between two compass bearings, handling 0°/360° wrap-around.
+  /// Returns `nil` when either input angle is non-finite.
+  nonisolated static func shortestHeadingDelta(
+    from currentHeading: Measurement<UnitAngle>,
+    to targetHeading: Measurement<UnitAngle>
+  ) -> Measurement<UnitAngle>? {
+    let currentDeg = currentHeading.normalizedDegrees
+    let targetDeg = targetHeading.normalizedDegrees
+    guard currentDeg.isFinite, targetDeg.isFinite else {
+      return nil
+    }
+    let rawDiff = abs(targetDeg - currentDeg)
+    let shortestDeg = min(rawDiff, 360.0 - rawDiff)
+    return Measurement(value: shortestDeg, unit: .degrees)
+  }
+
+  /// Returns `true` when an auto-follow `.center` move shifts the vessel by less than `0.5 pt` on screen
+  /// and rotates the chart by less than `0.25°` (with no zoom change), allowing us to skip
+  /// `setCenter(..., animated: true)` and avoid waking the Metal GPU every second while nearly stationary.
+  nonisolated static func shouldSkipAutoFollowCenter(
+    currentCenterScreenPoint: CGPoint,
+    targetScreenPoint: CGPoint,
+    currentHeading: Measurement<UnitAngle>,
+    targetHeading: Measurement<UnitAngle>?,
+    hasExplicitZoomChange: Bool
+  ) -> Bool {
+    guard !hasExplicitZoomChange else { return false }
+    guard currentCenterScreenPoint.x.isFinite,
+          currentCenterScreenPoint.y.isFinite,
+          targetScreenPoint.x.isFinite,
+          targetScreenPoint.y.isFinite else {
+      return false
+    }
+
+    let screenOffset = hypot(
+      targetScreenPoint.x - currentCenterScreenPoint.x,
+      targetScreenPoint.y - currentCenterScreenPoint.y
+    )
+    guard screenOffset < AppConstants.Map.autoFollowCenterOffsetThreshold else {
+      return false
+    }
+
+    if let targetHeading {
+      guard let headingDelta = shortestHeadingDelta(from: currentHeading, to: targetHeading),
+            headingDelta < AppConstants.Map.autoFollowHeadingDeltaThreshold else {
+        return false
+      }
+    }
+
+    return true
+  }
+
   nonisolated static func shouldBreakTracking(for reason: MLNCameraChangeReason) -> Bool {
     let isZooming = isZoomReason(reason)
     let isPanningOrRotating = reason.contains(.gesturePan) || reason.contains(.gestureRotate)
@@ -415,8 +487,22 @@ final class MapCameraController {
     case .fitBounds(let bounds, let padding, let animated):
       let mlnBounds = MLNCoordinateBounds(sw: bounds.southWest, ne: bounds.northEast)
       mapView.setVisibleCoordinateBounds(mlnBounds, edgePadding: padding, animated: animated, completionHandler: nil)
-    case .center(let coordinate, let zoom, let heading):
+    case .center(let coordinate, let zoom, let heading, let isAutoFollow):
       let targetZoom = zoom ?? mapView.zoomLevel
+      if isAutoFollow, mapView.bounds.width > 0, mapView.bounds.height > 0 {
+        let currentCenterPoint = mapView.convert(mapView.centerCoordinate, toPointTo: mapView)
+        let targetPoint = mapView.convert(coordinate, toPointTo: mapView)
+        let hasExplicitZoomChange = zoom.map { abs($0 - mapView.zoomLevel) >= 1e-4 } ?? false
+        if Self.shouldSkipAutoFollowCenter(
+          currentCenterScreenPoint: currentCenterPoint,
+          targetScreenPoint: targetPoint,
+          currentHeading: Measurement(value: mapView.direction, unit: .degrees),
+          targetHeading: heading,
+          hasExplicitZoomChange: hasExplicitZoomChange
+        ) {
+          break
+        }
+      }
       if let heading {
         mapView.setCenter(
           coordinate,
@@ -455,7 +541,9 @@ final class MapCameraController {
     viewModel: ChartViewModel
   ) {
     guard !reason.contains(.programmatic) else { return }
-    viewModel.isMapMoving = true
+    if !viewModel.isMapMoving {
+      viewModel.isMapMoving = true
+    }
 
     guard viewModel.trackingMode != .free,
           !viewModel.interactionState.suspendsCameraAutoFollow else {
@@ -496,7 +584,9 @@ final class MapCameraController {
     reason: MLNCameraChangeReason,
     viewModel: ChartViewModel
   ) {
-    viewModel.isMapMoving = false
+    if viewModel.isMapMoving {
+      viewModel.isMapMoving = false
+    }
 
     Task { @MainActor [weak self, weak mapView, weak viewModel] in
       guard let self, let mapView, let viewModel else { return }
@@ -505,7 +595,12 @@ final class MapCameraController {
       viewModel.updateMapScaleAndZoomImmediately(metersPerPoint: mpp, zoomLevel: mapView.zoomLevel)
       viewModel.updateCenterCoordinateImmediately(mapView.centerCoordinate)
       viewModel.chartDirection = Measurement(value: mapView.direction, unit: UnitAngle.degrees)
-      viewModel.saveCameraState()
+
+      if Self.shouldThrottleCameraSave(for: reason, trackingMode: viewModel.trackingMode) {
+        viewModel.scheduleThrottledCameraSave()
+      } else {
+        viewModel.saveCameraState()
+      }
 
       let visibleBounds = mapView.visibleCoordinateBounds
       viewModel.currentVisibleBounds = GeographicBoundingBox(

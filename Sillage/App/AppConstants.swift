@@ -57,6 +57,17 @@ public enum AppConstants {
     /// Throttling duration for high-frequency map region projection and telemetry updates (e.g. callout / overlay calculations).
     nonisolated public static let regionThrottleInterval: Duration = .milliseconds(100)
 
+    /// Coalescing interval for persisting camera state to `UserDefaults` during continuous auto-follow tracking.
+    /// Prevents 1 Hz GPS fixes from flooding `cfprefsd` while user gestures and `.background` still flush immediately.
+    nonisolated public static let autoFollowCameraSaveInterval: Duration = .seconds(20)
+
+    /// Minimum projected screen displacement (in points) required before auto-follow dispatches an animated `setCenter`.
+    /// Below 0.5 pt (sub-pixel on Retina displays), skipping avoids waking the Metal GPU every second when nearly stationary.
+    nonisolated public static let autoFollowCenterOffsetThreshold: CGFloat = 0.5
+
+    /// Minimum heading delta required before auto-follow `.courseUp` dispatches an animated `setCenter` when position is stationary.
+    nonisolated public static let autoFollowHeadingDeltaThreshold = Measurement(value: 0.25, unit: UnitAngle.degrees)
+
     /// Minimum geographic movement required to trigger telemetric coordinate updates during map gestures.
     nonisolated public static let coordinateUpdateThreshold = Measurement(value: 1.0, unit: UnitLength.meters)
     

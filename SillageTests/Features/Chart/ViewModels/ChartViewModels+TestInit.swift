@@ -24,6 +24,7 @@ extension ChartViewModel {
     activeNavigationService: ActiveNavigationService? = nil,
     chartCatalogService: ChartCatalogService? = nil,
     configuration: AppConfiguration = AppConfiguration(geoGarageClientID: "test_client_id"),
+    clock: any Clock<Duration> = ContinuousClock(),
     autoStart: Bool = true
   ) {
     let db = databaseManager ?? (try? DatabaseManager.inMemory()) ?? {
@@ -45,7 +46,8 @@ extension ChartViewModel {
       chartCatalogService: resolvedCatalogService,
       anchorService: anchorService,
       waypointService: resolvedWaypointService,
-      activeNavigationService: resolvedActiveNavigationService
+      activeNavigationService: resolvedActiveNavigationService,
+      clock: clock
     )
     // Mirrors the app bootstrap; pass `autoStart: false` to exercise the pure-init contract.
     if autoStart {

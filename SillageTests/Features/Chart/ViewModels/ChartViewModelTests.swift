@@ -710,7 +710,7 @@ final class ChartViewModelTests: XCTestCase {
 
     let receivedEvent = await task.value
 
-    if case .center(let coordinate, let zoom, _) = receivedEvent {
+    if case .center(let coordinate, let zoom, _, _) = receivedEvent {
       XCTAssertEqual(coordinate.latitude, expectedCoord.latitude, accuracy: 0.0001)
       XCTAssertEqual(coordinate.longitude, expectedCoord.longitude, accuracy: 0.0001)
       XCTAssertNil(zoom, "Zoom must be nil to preserve current zoom level")
@@ -859,7 +859,7 @@ final class ChartViewModelTests: XCTestCase {
     task.cancel()
 
     XCTAssertEqual(events.count, 1)
-    if case .center(let coordinate, let zoom, _) = events.first {
+    if case .center(let coordinate, let zoom, _, _) = events.first {
       XCTAssertEqual(coordinate.latitude, pinBCoord.latitude, accuracy: 0.0001)
       XCTAssertEqual(coordinate.longitude, pinBCoord.longitude, accuracy: 0.0001)
       XCTAssertNil(zoom, "Zoom level must be preserved (nil)")
@@ -1240,7 +1240,7 @@ final class ChartViewModelTests: XCTestCase {
     await collector.value
 
     XCTAssertEqual(viewModel.trackingMode, .free)
-    guard case .center(let coordinate, let zoom, let heading) = receivedEvents.first else {
+    guard case .center(let coordinate, let zoom, let heading, _) = receivedEvents.first else {
       XCTFail("Expected .center camera move event")
       return
     }

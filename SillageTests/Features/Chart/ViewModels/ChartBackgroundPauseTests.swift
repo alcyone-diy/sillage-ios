@@ -253,7 +253,7 @@ struct ChartBackgroundPauseTests {
     let stream = fixture.chartVM.cameraMoveStream
     let streamTask = Task { @MainActor in
       for await event in stream {
-        if case .center(let coordinate, _, let heading) = event {
+        if case .center(let coordinate, _, let heading, let isAutoFollow) = event, isAutoFollow {
           collector.centers.append((coordinate, heading?.converted(to: .degrees).value))
         }
       }

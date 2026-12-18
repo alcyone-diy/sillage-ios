@@ -8,6 +8,7 @@
 //  See LICENSE file in the project root for full license information.
 //
 
+import Observation
 import XCTest
 @testable import Sillage
 
@@ -312,5 +313,135 @@ final class PreferencesServiceTests: XCTestCase {
 
     preferences.resetTelemetryMetricsToDefaults()
     XCTAssertEqual(preferences.activeTelemetryMetrics, PreferencesService.defaultTelemetryMetrics)
+  }
+
+  // MARK: - Equality Guards (Write & Observation Suppression)
+
+  func testSaveCameraState_SkipsUnchangedFieldsWithoutTriggeringObservation() throws {
+    let defaults = try XCTUnwrap(isolatedDefaults?.defaults)
+    let service = PreferencesService(defaults: defaults)
+    let coord = CLLocationCoordinate2D(latitude: 46.1591, longitude: -1.1520)
+
+    service.saveCameraState(coordinate: coord, zoom: 14.0, direction: 0.0)
+
+    final class Flag: @unchecked Sendable { var triggered = false }
+    let sameStateFlag = Flag()
+    withObservationTracking {
+      _ = service.savedLatitude
+      _ = service.savedLongitude
+      _ = service.savedZoom
+      _ = service.savedDirection
+    } onChange: {
+      sameStateFlag.triggered = true
+    }
+
+    // Saving the exact same camera state must not trigger any @Observable invalidation
+    service.saveCameraState(coordinate: coord, zoom: 14.0, direction: 0.0)
+    XCTAssertFalse(sameStateFlag.triggered)
+
+    // Updating only latitude/longitude must not invalidate zoom or direction observers
+    let zoomDirectionFlag = Flag()
+    withObservationTracking {
+      _ = service.savedZoom
+      _ = service.savedDirection
+    } onChange: {
+      zoomDirectionFlag.triggered = true
+    }
+
+    service.saveCameraState(
+      coordinate: CLLocationCoordinate2D(latitude: 46.1600, longitude: -1.1530),
+      zoom: 14.0,
+      direction: 0.0
+    )
+    XCTAssertFalse(zoomDirectionFlag.triggered)
+    XCTAssertEqual(service.savedLatitude, 46.1600)
+    XCTAssertEqual(service.savedLongitude, -1.1530)
+  }
+
+  func testPendingCAASDownloads_NoOpWriteSkipsEncodingAndObservation() throws {
+    let defaults = try XCTUnwrap(isolatedDefaults?.defaults)
+    final class Counter: @unchecked Sendable { var count = 0 }
+    let encodeCounter = Counter()
+    let service = PreferencesService(
+      defaults: defaults,
+      encodePendingCAASDownloads: { list in
+        encodeCounter.count += 1
+        return try JSONEncoder().encode(list)
+      }
+    )
+
+    final class Flag: @unchecked Sendable { var triggered = false }
+
+    // 1. No-op empty write / removeAll() on already-empty array skips encoding and observation
+    let emptyWriteFlag = Flag()
+    withObservationTracking {
+      _ = service.pendingCAASDownloads
+    } onChange: {
+      emptyWriteFlag.triggered = true
+    }
+    service.pendingCAASDownloads.removeAll()
+    service.pendingCAASDownloads = []
+    XCTAssertEqual(encodeCounter.count, 0)
+    XCTAssertFalse(emptyWriteFlag.triggered)
+
+    // 2. Writing a new item encodes once and triggers observation
+    let item = PendingCAASDownload(
+      layerID: "shom",
+      layerName: "SHOM",
+      boundsWKT: "POLYGON((-5 47, 0 47, 0 50, -5 50, -5 47))",
+      zoomMax: 14,
+      createdAt: Date(timeIntervalSince1970: 1_737_900_000)
+    )
+    service.pendingCAASDownloads = [item]
+    XCTAssertEqual(encodeCounter.count, 1)
+    XCTAssertTrue(emptyWriteFlag.triggered)
+
+    // 3. Re-assigning an identical array skips re-encoding and observation
+    let identicalWriteFlag = Flag()
+    withObservationTracking {
+      _ = service.pendingCAASDownloads
+    } onChange: {
+      identicalWriteFlag.triggered = true
+    }
+    service.pendingCAASDownloads = [item]
+    XCTAssertEqual(encodeCounter.count, 1)
+    XCTAssertFalse(identicalWriteFlag.triggered)
+  }
+
+  func testTrackingModes_NoOpWriteSkipsObservationAndClearAllRemovesCorruptedKeys() throws {
+    let defaults = try XCTUnwrap(isolatedDefaults?.defaults)
+    // Seed corrupted values before init so in-memory properties stay nil while raw UserDefaults keys exist
+    defaults.set("invalid_mode", forKey: "savedTrackingMode")
+    defaults.set("invalid_mode", forKey: "lastMapTrackingMode")
+    defaults.set("not_a_double", forKey: "savedLatitude")
+
+    let service = PreferencesService(defaults: defaults)
+    XCTAssertNil(service.savedTrackingMode)
+    XCTAssertNil(service.lastMapTrackingMode)
+    XCTAssertNil(service.savedLatitude)
+
+    service.clearAll()
+    XCTAssertNil(defaults.object(forKey: "savedTrackingMode"))
+    XCTAssertNil(defaults.object(forKey: "lastMapTrackingMode"))
+    XCTAssertNil(defaults.object(forKey: "savedLatitude"))
+
+    service.savedTrackingMode = .courseUp
+    service.lastMapTrackingMode = .free
+
+    final class Flag: @unchecked Sendable { var triggered = false }
+    let sameModeFlag = Flag()
+    withObservationTracking {
+      _ = service.savedTrackingMode
+      _ = service.lastMapTrackingMode
+    } onChange: {
+      sameModeFlag.triggered = true
+    }
+
+    service.savedTrackingMode = .courseUp
+    service.lastMapTrackingMode = .free
+    XCTAssertFalse(sameModeFlag.triggered)
+
+    service.lastMapTrackingMode = .northUp
+    XCTAssertTrue(sameModeFlag.triggered)
   }
 }

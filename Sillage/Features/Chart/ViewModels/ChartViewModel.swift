@@ -16,7 +16,7 @@ import OSLog
 
 /// Represents a camera movement instruction to be consumed by the UI layer.
 enum CameraMoveEvent {
-  case center(coordinate: CLLocationCoordinate2D, zoom: Double?, heading: Measurement<UnitAngle>?)
+  case center(coordinate: CLLocationCoordinate2D, zoom: Double?, heading: Measurement<UnitAngle>?, isAutoFollow: Bool = false)
   case fitBounds(bounds: GeographicBoundingBox, padding: UIEdgeInsets, animated: Bool)
   case positionAtScreenFraction(coordinate: CLLocationCoordinate2D, yFraction: CGFloat, xFraction: CGFloat)
 }
@@ -47,7 +47,15 @@ final class ChartViewModel: ChartCameraControlling {
   // MARK: - Viewport & Camera State
 
   var trackingMode: ChartTrackingMode = .free
-  var currentVisibleBounds: GeographicBoundingBox?
+
+  private var storedCurrentVisibleBounds: GeographicBoundingBox?
+  var currentVisibleBounds: GeographicBoundingBox? {
+    get { storedCurrentVisibleBounds }
+    set {
+      guard storedCurrentVisibleBounds != newValue else { return }
+      storedCurrentVisibleBounds = newValue
+    }
+  }
 
   /// Bottom edge of the telemetry HUD in screen coordinates, measured by `MainView`. Camera framings use it
   /// so framed content stays clear of the HUD whatever its height (1 or 2 rows). `nil` until measured.
@@ -55,7 +63,16 @@ final class ChartViewModel: ChartCameraControlling {
 
   var centerCoordinate: CLLocationCoordinate2D = AppConstants.defaultMapCenter
   var zoomLevel: Double = 10.0
-  var chartDirection: Measurement<UnitAngle> = Measurement(value: 0.0, unit: UnitAngle.degrees)
+
+  private var storedChartDirection: Measurement<UnitAngle> = Measurement(value: 0.0, unit: UnitAngle.degrees)
+  var chartDirection: Measurement<UnitAngle> {
+    get { storedChartDirection }
+    set {
+      guard storedChartDirection != newValue else { return }
+      storedChartDirection = newValue
+    }
+  }
+
   var isMapMoving: Bool = false
   var mapScale: Measurement<UnitLength>? = nil
 
@@ -153,6 +170,7 @@ final class ChartViewModel: ChartCameraControlling {
   private let waypointService: WaypointService
   private let activeNavigationService: ActiveNavigationService
   private let anchorService: AnchorService
+  @ObservationIgnored private let clock: any Clock<Duration>
 
   // MARK: - Lifecycle & Tasks
 
@@ -172,6 +190,8 @@ final class ChartViewModel: ChartCameraControlling {
   @ObservationIgnored private var anchorObservationTask: TaskCancellable?
   @ObservationIgnored private var centerCoordinateThrottleTask: TaskCancellable?
   @ObservationIgnored private var mapScaleThrottleTask: TaskCancellable?
+  @ObservationIgnored private var cameraSaveThrottleTask: TaskCancellable?
+  @ObservationIgnored private var hasPendingCameraSave = false
   @ObservationIgnored private var pendingCenterCoordinate: CLLocationCoordinate2D?
   @ObservationIgnored private var pendingScaleAndZoom: (metersPerPoint: Double, zoomLevel: Double)?
 
@@ -209,7 +229,8 @@ final class ChartViewModel: ChartCameraControlling {
     chartCatalogService: ChartCatalogService,
     anchorService: AnchorService,
     waypointService: WaypointService,
-    activeNavigationService: ActiveNavigationService
+    activeNavigationService: ActiveNavigationService,
+    clock: any Clock<Duration> = ContinuousClock()
   ) {
     self.instrumentDampingService = instrumentDampingService
     self.preferencesService = preferencesService
@@ -217,6 +238,7 @@ final class ChartViewModel: ChartCameraControlling {
     self.anchorService = anchorService
     self.waypointService = waypointService
     self.activeNavigationService = activeNavigationService
+    self.clock = clock
     self.trackingMode = self.preferencesService.lastMapTrackingMode ?? .free
 
     // Pure init: only synchronous in-memory state (no Task, no observation, no stream subscription).
@@ -265,6 +287,9 @@ final class ChartViewModel: ChartCameraControlling {
     centerCoordinateThrottleTask = nil
     mapScaleThrottleTask?.cancel()
     mapScaleThrottleTask = nil
+    cameraSaveThrottleTask?.cancel()
+    cameraSaveThrottleTask = nil
+    hasPendingCameraSave = false
   }
 
   /// Suspends background-redundant 1 Hz auto-follow camera updates and anchor-preview observation
@@ -272,6 +297,7 @@ final class ChartViewModel: ChartCameraControlling {
   /// Why: avoids emitting MapLibre camera moves and waking `@MainActor` at 1 Hz when no chart frame
   /// can be rendered, while keeping domain instrument and navigation services running uninterrupted.
   func pauseForBackground() {
+    flushPendingCameraSaveIfNeeded()
     guard !isPausedForBackground else { return }
     isPausedForBackground = true
     guard isStarted else { return }
@@ -324,7 +350,9 @@ final class ChartViewModel: ChartCameraControlling {
 
   private func performCenterCoordinateUpdate(_ newCenter: CLLocationCoordinate2D, force: Bool = false) {
     if force {
-      self.centerCoordinate = newCenter
+      if self.centerCoordinate.latitude != newCenter.latitude || self.centerCoordinate.longitude != newCenter.longitude {
+        self.centerCoordinate = newCenter
+      }
       return
     }
     let deltaDistance = self.centerCoordinate.distance(to: newCenter)
@@ -412,12 +440,14 @@ final class ChartViewModel: ChartCameraControlling {
         // No MapLibreView mounted yet (e.g. cold background wake-up before foreground presentation):
         // update the viewport snapshot directly so `applyInitialViewportCamera` and `restoreCameraAfterStyleLoad`
         // open immediately at the vessel's latest position without a jump or style-load overwrite.
-        centerCoordinate = coordinate
+        if centerCoordinate.latitude != coordinate.latitude || centerCoordinate.longitude != coordinate.longitude {
+          centerCoordinate = coordinate
+        }
         if let heading {
           chartDirection = heading
         }
       } else {
-        emitCameraMove(.center(coordinate: coordinate, zoom: nil, heading: heading))
+        emitCameraMove(.center(coordinate: coordinate, zoom: nil, heading: heading, isAutoFollow: true))
       }
     }
   }
@@ -795,12 +825,43 @@ final class ChartViewModel: ChartCameraControlling {
 
   // MARK: - Persistence
 
+  /// Immediately persists the current camera state and clears any pending throttled auto-follow save.
   func saveCameraState() {
+    cameraSaveThrottleTask?.cancel()
+    cameraSaveThrottleTask = nil
+    hasPendingCameraSave = false
     preferencesService.saveCameraState(
       coordinate: centerCoordinate,
       zoom: zoomLevel,
       direction: chartDirection.converted(to: .degrees).value
     )
+  }
+
+  /// Trailing-edge throttle coalescing continuous auto-follow camera saves into a single `UserDefaults`
+  /// write per `AppConstants.Map.autoFollowCameraSaveInterval` window so 1 Hz tracking does not flood `cfprefsd`.
+  /// Flushes immediately if already backgrounded, and is flushed on user gestures, `.background`, and termination.
+  func scheduleThrottledCameraSave() {
+    if isPausedForBackground {
+      saveCameraState()
+      return
+    }
+    hasPendingCameraSave = true
+    guard cameraSaveThrottleTask == nil else { return }
+    let clock = self.clock
+    let task = Task { @MainActor [weak self] in
+      try? await clock.sleep(for: AppConstants.Map.autoFollowCameraSaveInterval)
+      guard let self, !Task.isCancelled else { return }
+      self.cameraSaveThrottleTask = nil
+      guard self.hasPendingCameraSave else { return }
+      self.saveCameraState()
+    }
+    cameraSaveThrottleTask = TaskCancellable(task)
+  }
+
+  /// Persists any pending throttled auto-follow camera state immediately (used on `.background` and termination).
+  func flushPendingCameraSaveIfNeeded() {
+    guard hasPendingCameraSave else { return }
+    saveCameraState()
   }
 
   func loadSavedCameraState() {

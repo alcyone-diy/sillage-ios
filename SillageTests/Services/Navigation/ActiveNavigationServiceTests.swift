@@ -582,7 +582,7 @@ struct ActiveNavigationServiceTests {
     try await activeNavigationService.setDestination(waypointID: target.id)
     try await waitUntil { box.lastEvent != nil }
 
-    if case .center(let centeredCoord, let zoom, let heading) = box.lastEvent {
+    if case .center(let centeredCoord, let zoom, let heading, _) = box.lastEvent {
       #expect(centeredCoord == target.coordinate)
       #expect(zoom == nil)
       #expect(heading == nil)

@@ -166,4 +166,177 @@ struct MapCameraControllerTests {
     #expect(sut.consumePendingReloadCamera() == snapshot)
     #expect(sut.consumePendingReloadCamera() == nil)
   }
+
+  // MARK: - Auto-Follow Camera Save Throttle Classification
+
+  @Test("shouldThrottleCameraSave only throttles programmatic updates while tracking is active")
+  func cameraSaveThrottleClassification() {
+    // Programmatic auto-follow in .northUp / .courseUp -> throttle
+    #expect(MapCameraController.shouldThrottleCameraSave(for: .programmatic, trackingMode: .northUp) == true)
+    #expect(MapCameraController.shouldThrottleCameraSave(for: .programmatic, trackingMode: .courseUp) == true)
+    #expect(
+      MapCameraController.shouldThrottleCameraSave(
+        for: [.programmatic, .transitionCancelled],
+        trackingMode: .courseUp
+      ) == true
+    )
+
+    // Programmatic framing in .free -> save immediately
+    #expect(MapCameraController.shouldThrottleCameraSave(for: .programmatic, trackingMode: .free) == false)
+
+    // User gestures (even while tracking stays active, e.g. pinch zoom or compass reset) -> save immediately
+    let gestureReasons: [MLNCameraChangeReason] = [
+      .gesturePan,
+      .gesturePinch,
+      .gestureRotate,
+      .gestureZoomIn,
+      .gestureZoomOut,
+      .gestureOneFingerZoom,
+      .gestureTilt,
+      .resetNorth,
+      [.programmatic, .resetNorth],
+      [.programmatic, .gesturePinch]
+    ]
+    for reason in gestureReasons {
+      #expect(MapCameraController.shouldThrottleCameraSave(for: reason, trackingMode: .northUp) == false)
+      #expect(MapCameraController.shouldThrottleCameraSave(for: reason, trackingMode: .courseUp) == false)
+      #expect(MapCameraController.shouldThrottleCameraSave(for: reason, trackingMode: .free) == false)
+    }
+
+    // Unknown / empty reason -> save immediately
+    #expect(MapCameraController.shouldThrottleCameraSave(for: [], trackingMode: .northUp) == false)
+  }
+
+  // MARK: - Auto-Follow Stationary Skip Thresholds
+
+  @Test("shortestHeadingDelta handles normal spans, 0°/360° wrap-around, and returns nil for non-finite angles")
+  func shortestHeadingDeltaCalculation() throws {
+    let normal = try #require(
+      MapCameraController.shortestHeadingDelta(
+        from: Measurement(value: 10.0, unit: .degrees),
+        to: Measurement(value: 10.2, unit: .degrees)
+      )
+    )
+    #expect(abs(normal.converted(to: .degrees).value - 0.2) < 1e-9)
+
+    let wrapForward = try #require(
+      MapCameraController.shortestHeadingDelta(
+        from: Measurement(value: 359.9, unit: .degrees),
+        to: Measurement(value: 0.1, unit: .degrees)
+      )
+    )
+    #expect(abs(wrapForward.converted(to: .degrees).value - 0.2) < 1e-9)
+
+    let wrapBackward = try #require(
+      MapCameraController.shortestHeadingDelta(
+        from: Measurement(value: 0.1, unit: .degrees),
+        to: Measurement(value: 359.8, unit: .degrees)
+      )
+    )
+    #expect(abs(wrapBackward.converted(to: .degrees).value - 0.3) < 1e-9)
+
+    let opposite = try #require(
+      MapCameraController.shortestHeadingDelta(
+        from: Measurement(value: 90.0, unit: .degrees),
+        to: Measurement(value: 270.0, unit: .degrees)
+      )
+    )
+    #expect(abs(opposite.converted(to: .degrees).value - 180.0) < 1e-9)
+
+    let nonFinite = MapCameraController.shortestHeadingDelta(
+      from: Measurement(value: .nan, unit: .degrees),
+      to: Measurement(value: 90.0, unit: .degrees)
+    )
+    #expect(nonFinite == nil)
+  }
+
+  @Test("shouldSkipAutoFollowCenter skips only when screen offset < 0.5 pt, heading delta < 0.25°, and zoom is unchanged")
+  func shouldSkipAutoFollowCenterThresholds() {
+    let center = CGPoint(x: 195.0, y: 420.0)
+    let heading0 = Measurement(value: 0.0, unit: UnitAngle.degrees)
+
+    // Sub-threshold offset (0.49 pt) with no heading change -> skip
+    #expect(
+      MapCameraController.shouldSkipAutoFollowCenter(
+        currentCenterScreenPoint: center,
+        targetScreenPoint: CGPoint(x: 195.49, y: 420.0),
+        currentHeading: heading0,
+        targetHeading: nil,
+        hasExplicitZoomChange: false
+      ) == true
+    )
+
+    // Exact 0.5 pt boundary and diagonal > 0.5 pt (hypot(0.4, 0.4) ~= 0.566) -> do not skip
+    #expect(
+      MapCameraController.shouldSkipAutoFollowCenter(
+        currentCenterScreenPoint: center,
+        targetScreenPoint: CGPoint(x: 195.5, y: 420.0),
+        currentHeading: heading0,
+        targetHeading: nil,
+        hasExplicitZoomChange: false
+      ) == false
+    )
+    #expect(
+      MapCameraController.shouldSkipAutoFollowCenter(
+        currentCenterScreenPoint: center,
+        targetScreenPoint: CGPoint(x: 195.4, y: 420.4),
+        currentHeading: heading0,
+        targetHeading: nil,
+        hasExplicitZoomChange: false
+      ) == false
+    )
+
+    // Sub-threshold offset + sub-threshold heading across 0°/360° wrap (0.2° < 0.25°) -> skip
+    #expect(
+      MapCameraController.shouldSkipAutoFollowCenter(
+        currentCenterScreenPoint: center,
+        targetScreenPoint: CGPoint(x: 195.2, y: 420.1),
+        currentHeading: Measurement(value: 359.9, unit: .degrees),
+        targetHeading: Measurement(value: 0.1, unit: .degrees),
+        hasExplicitZoomChange: false
+      ) == true
+    )
+
+    // Sub-threshold offset + heading >= 0.25° (exact boundary and wrap-around 0.3°) -> do not skip
+    #expect(
+      MapCameraController.shouldSkipAutoFollowCenter(
+        currentCenterScreenPoint: center,
+        targetScreenPoint: center,
+        currentHeading: Measurement(value: 10.0, unit: .degrees),
+        targetHeading: Measurement(value: 10.25, unit: .degrees),
+        hasExplicitZoomChange: false
+      ) == false
+    )
+    #expect(
+      MapCameraController.shouldSkipAutoFollowCenter(
+        currentCenterScreenPoint: center,
+        targetScreenPoint: center,
+        currentHeading: Measurement(value: 359.8, unit: .degrees),
+        targetHeading: Measurement(value: 0.1, unit: .degrees),
+        hasExplicitZoomChange: false
+      ) == false
+    )
+
+    // Explicit zoom change -> never skip even at zero offset & zero heading delta
+    #expect(
+      MapCameraController.shouldSkipAutoFollowCenter(
+        currentCenterScreenPoint: center,
+        targetScreenPoint: center,
+        currentHeading: heading0,
+        targetHeading: heading0,
+        hasExplicitZoomChange: true
+      ) == false
+    )
+
+    // Non-finite screen points -> never skip
+    #expect(
+      MapCameraController.shouldSkipAutoFollowCenter(
+        currentCenterScreenPoint: center,
+        targetScreenPoint: CGPoint(x: CGFloat.nan, y: 420.0),
+        currentHeading: heading0,
+        targetHeading: nil,
+        hasExplicitZoomChange: false
+      ) == false
+    )
+  }
 }

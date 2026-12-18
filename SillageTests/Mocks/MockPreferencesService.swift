@@ -41,8 +41,10 @@ final class MockPreferencesService: PreferencesServiceProtocol {
   var savedCameraCoordinate: CLLocationCoordinate2D?
   var savedCameraZoom: Double?
   var savedCameraDirection: Double?
+  var saveCameraStateCallCount: Int = 0
 
   func saveCameraState(coordinate: CLLocationCoordinate2D, zoom: Double, direction: Double) {
+    saveCameraStateCallCount += 1
     savedCameraCoordinate = coordinate
     savedCameraZoom = zoom
     savedCameraDirection = direction
@@ -100,6 +102,7 @@ final class MockPreferencesService: PreferencesServiceProtocol {
     savedCameraCoordinate = nil
     savedCameraZoom = nil
     savedCameraDirection = nil
+    saveCameraStateCallCount = 0
     activeTrackSessionID = nil
     displayedTrackSessionID = nil
     isBaroAlarmEnabled = false

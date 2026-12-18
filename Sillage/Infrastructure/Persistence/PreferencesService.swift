@@ -188,24 +188,40 @@ class PreferencesService: PreferencesServiceProtocol {
   }
 
   var savedLatitude: Double? {
-    didSet { defaults.set(savedLatitude, forKey: savedLatitudeKey) }
+    didSet {
+      guard savedLatitude != oldValue else { return }
+      defaults.set(savedLatitude, forKey: savedLatitudeKey)
+    }
   }
 
   var savedLongitude: Double? {
-    didSet { defaults.set(savedLongitude, forKey: savedLongitudeKey) }
+    didSet {
+      guard savedLongitude != oldValue else { return }
+      defaults.set(savedLongitude, forKey: savedLongitudeKey)
+    }
   }
 
   var savedZoom: Double? {
-    didSet { defaults.set(savedZoom, forKey: savedZoomKey) }
+    didSet {
+      guard savedZoom != oldValue else { return }
+      defaults.set(savedZoom, forKey: savedZoomKey)
+    }
   }
 
   var savedDirection: Double? {
-    didSet { defaults.set(savedDirection, forKey: savedDirectionKey) }
+    didSet {
+      guard savedDirection != oldValue else { return }
+      defaults.set(savedDirection, forKey: savedDirectionKey)
+    }
   }
 
+  private var storedSavedTrackingMode: ChartTrackingMode?
   var savedTrackingMode: ChartTrackingMode? {
-    didSet {
-      if let value = savedTrackingMode {
+    get { storedSavedTrackingMode }
+    set {
+      guard storedSavedTrackingMode != newValue else { return }
+      storedSavedTrackingMode = newValue
+      if let value = newValue {
         defaults.set(value.rawValue, forKey: savedTrackingModeKey)
       } else {
         defaults.removeObject(forKey: savedTrackingModeKey)
@@ -213,9 +229,13 @@ class PreferencesService: PreferencesServiceProtocol {
     }
   }
 
+  private var storedLastMapTrackingMode: ChartTrackingMode?
   var lastMapTrackingMode: ChartTrackingMode? {
-    didSet {
-      if let value = lastMapTrackingMode {
+    get { storedLastMapTrackingMode }
+    set {
+      guard storedLastMapTrackingMode != newValue else { return }
+      storedLastMapTrackingMode = newValue
+      if let value = newValue {
         defaults.set(value.rawValue, forKey: lastMapTrackingModeKey)
       } else {
         defaults.removeObject(forKey: lastMapTrackingModeKey)
@@ -381,14 +401,21 @@ class PreferencesService: PreferencesServiceProtocol {
     didSet { defaults.set(rawGPSAccuracyMode, forKey: gpsAccuracyModeKey) }
   }
 
+  private var storedPendingCAASDownloads: [PendingCAASDownload]
+
+  // Guarded setter avoids redundant JSON encoding, UserDefaults IPC, and @Observable invalidation
+  // when callers run no-op mutations (e.g. `removeAll()` on an already empty list).
   var pendingCAASDownloads: [PendingCAASDownload] {
-    didSet {
-      if pendingCAASDownloads.isEmpty {
+    get { storedPendingCAASDownloads }
+    set {
+      guard storedPendingCAASDownloads != newValue else { return }
+      storedPendingCAASDownloads = newValue
+      if newValue.isEmpty {
         defaults.removeObject(forKey: pendingCAASDownloadsKey)
         return
       }
       do {
-        let data = try encodePendingCAASDownloads(pendingCAASDownloads)
+        let data = try encodePendingCAASDownloads(newValue)
         defaults.set(data, forKey: pendingCAASDownloadsKey)
       } catch {
         Logger.storage.error("Failed to encode pendingCAASDownloads: \(error.localizedDescription, privacy: .public)")
@@ -422,8 +449,8 @@ class PreferencesService: PreferencesServiceProtocol {
     self.savedLongitude = defaults.object(forKey: savedLongitudeKey) as? Double
     self.savedZoom = defaults.object(forKey: savedZoomKey) as? Double
     self.savedDirection = defaults.object(forKey: savedDirectionKey) as? Double
-    self.savedTrackingMode = defaults.string(forKey: savedTrackingModeKey).flatMap { ChartTrackingMode(rawValue: $0) }
-    self.lastMapTrackingMode = defaults.string(forKey: lastMapTrackingModeKey).flatMap { ChartTrackingMode(rawValue: $0) }
+    self.storedSavedTrackingMode = defaults.string(forKey: savedTrackingModeKey).flatMap { ChartTrackingMode(rawValue: $0) }
+    self.storedLastMapTrackingMode = defaults.string(forKey: lastMapTrackingModeKey).flatMap { ChartTrackingMode(rawValue: $0) }
     self.gloveModeEnabled = defaults.bool(forKey: gloveModeEnabledKey)
     self.hasAcceptedDisclaimer = defaults.bool(forKey: hasAcceptedDisclaimerKey)
     self.isOpenSeaMapOverlayEnabled = defaults.bool(forKey: isOpenSeaMapOverlayEnabledKey)
@@ -432,9 +459,9 @@ class PreferencesService: PreferencesServiceProtocol {
 
     if let data = defaults.data(forKey: pendingCAASDownloadsKey),
        let list = try? JSONDecoder().decode([PendingCAASDownload].self, from: data) {
-      self.pendingCAASDownloads = list
+      self.storedPendingCAASDownloads = list
     } else {
-      self.pendingCAASDownloads = []
+      self.storedPendingCAASDownloads = []
     }
 
     self.isCOGVectorEnabled = defaults.object(forKey: isCOGVectorEnabledKey) as? Bool ?? true
@@ -463,10 +490,18 @@ class PreferencesService: PreferencesServiceProtocol {
   }
 
   func saveCameraState(coordinate: CLLocationCoordinate2D, zoom: Double, direction: Double) {
-    savedLatitude = coordinate.latitude
-    savedLongitude = coordinate.longitude
-    savedZoom = zoom
-    savedDirection = direction
+    if savedLatitude != coordinate.latitude {
+      savedLatitude = coordinate.latitude
+    }
+    if savedLongitude != coordinate.longitude {
+      savedLongitude = coordinate.longitude
+    }
+    if savedZoom != zoom {
+      savedZoom = zoom
+    }
+    if savedDirection != direction {
+      savedDirection = direction
+    }
   }
 
   func loadCameraState() -> (coordinate: CLLocationCoordinate2D, zoom: Double, direction: Double)? {
@@ -498,12 +533,19 @@ class PreferencesService: PreferencesServiceProtocol {
     savedDirection = nil
     savedTrackingMode = nil
     lastMapTrackingMode = nil
+    defaults.removeObject(forKey: savedLatitudeKey)
+    defaults.removeObject(forKey: savedLongitudeKey)
+    defaults.removeObject(forKey: savedZoomKey)
+    defaults.removeObject(forKey: savedDirectionKey)
+    defaults.removeObject(forKey: savedTrackingModeKey)
+    defaults.removeObject(forKey: lastMapTrackingModeKey)
     gloveModeEnabled = false
     hasAcceptedDisclaimer = false
     isOpenSeaMapOverlayEnabled = false
     geoGarageUsername = nil
     geoGarageCustomerID = nil
     pendingCAASDownloads = []
+    defaults.removeObject(forKey: pendingCAASDownloadsKey)
     isCOGVectorEnabled = true
     isCOGVectorTicksEnabled = true
     cogVectorTimeHorizon = Measurement(value: 3600, unit: .seconds)
