@@ -127,13 +127,15 @@ enum WaypointMagneticSnap {
       }
 
       // Unproject all 4 corners (not just 2 opposite corners) so rotated `courseUp` maps never
-      // collapse the latitude or longitude envelope and miss targets inside the reticle.
+      // collapse the latitude or longitude envelope, plus `reticlePoint` to detect >180° wrapped spans.
+      let center = unproject(reticlePoint)
       let topLeft = unproject(CGPoint(x: reticlePoint.x - radius, y: reticlePoint.y - radius))
       let topRight = unproject(CGPoint(x: reticlePoint.x + radius, y: reticlePoint.y - radius))
       let bottomRight = unproject(CGPoint(x: reticlePoint.x + radius, y: reticlePoint.y + radius))
       let bottomLeft = unproject(CGPoint(x: reticlePoint.x - radius, y: reticlePoint.y + radius))
 
-      guard CLLocationCoordinate2DIsValid(topLeft),
+      guard CLLocationCoordinate2DIsValid(center),
+            CLLocationCoordinate2DIsValid(topLeft),
             CLLocationCoordinate2DIsValid(topRight),
             CLLocationCoordinate2DIsValid(bottomRight),
             CLLocationCoordinate2DIsValid(bottomLeft) else {
@@ -155,8 +157,13 @@ enum WaypointMagneticSnap {
       let minLon = rawMinLon - lonMargin
       let maxLon = rawMaxLon + lonMargin
 
-      // Fail-open on longitude near or across the ±180° antimeridian (or at world-level zoom).
-      let isLongitudeUnbounded = lonSpan >= 180.0 || minLon <= -180.0 || maxLon >= 180.0
+      // Fail-open on longitude near/across ±180°, or when a >180° wrapped span inverts [rawMinLon, rawMaxLon]
+      // onto the complement hemisphere (detected by `center.longitude` falling outside the corner interval).
+      let isCenterOutsideLongitudeSpan = center.longitude < rawMinLon || center.longitude > rawMaxLon
+      let isLongitudeUnbounded = isCenterOutsideLongitudeSpan
+        || lonSpan >= 180.0
+        || minLon <= -180.0
+        || maxLon >= 180.0
 
       return SearchBounds(
         minLatitude: minLat,

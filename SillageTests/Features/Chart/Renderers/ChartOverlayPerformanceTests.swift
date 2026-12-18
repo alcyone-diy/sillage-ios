@@ -278,7 +278,31 @@ struct ChartOverlayPerformanceTests {
     // Latitude culling still rejects far-away latitudes
     #expect(!antimeridianBounds.contains(CLLocationCoordinate2D(latitude: 10.0, longitude: 179.95)))
 
-    // 2. Invalid unprojected corner -> fails completely open so no valid target is ever dropped
+    // 2. >180° antimeridian span (e.g. 260° centered on 180° -> corners wrap to +50° / -50°, giving lonSpan = 100° < 180°)
+    //    `center.longitude` falls outside [-50°, +50°] and forces longitude fail-open instead of keeping the complement hemisphere.
+    let wideAntimeridianBounds = WaypointMagneticSnap.SearchBounds.around(
+      reticlePoint: reticle,
+      searchRadius: 22,
+      unproject: { pt in
+        let lon: CLLocationDegrees
+        if pt.x < reticle.x {
+          lon = 50.0
+        } else if pt.x > reticle.x {
+          lon = -50.0
+        } else {
+          lon = 180.0
+        }
+        let lat: CLLocationDegrees = pt.y < reticle.y ? 10.0 : (pt.y > reticle.y ? -10.0 : 0.0)
+        return CLLocationCoordinate2D(latitude: lat, longitude: lon)
+      }
+    )
+    #expect(wideAntimeridianBounds.isUnbounded == false)
+    #expect(wideAntimeridianBounds.isLongitudeUnbounded == true)
+    #expect(wideAntimeridianBounds.contains(CLLocationCoordinate2D(latitude: 0.0, longitude: 170.0)))
+    #expect(wideAntimeridianBounds.contains(CLLocationCoordinate2D(latitude: 0.0, longitude: -170.0)))
+    #expect(!wideAntimeridianBounds.contains(CLLocationCoordinate2D(latitude: 45.0, longitude: 170.0)))
+
+    // 3. Invalid unprojected corner -> fails completely open so no valid target is ever dropped
     let invalidCornerBounds = WaypointMagneticSnap.SearchBounds.around(
       reticlePoint: reticle,
       searchRadius: 22,
@@ -287,7 +311,7 @@ struct ChartOverlayPerformanceTests {
     #expect(invalidCornerBounds.isUnbounded == true)
     #expect(invalidCornerBounds.contains(Self.laRochelle))
 
-    // 3. Streaming evaluation snaps seamlessly to a target across the ±180° antimeridian
+    // 4. Streaming evaluation snaps seamlessly to a target across the ±180° antimeridian
     let westOfAntimeridian = CLLocationCoordinate2D(latitude: -17.8, longitude: -179.95)
     let wp = WaypointVisualState(id: "wp-fiji", name: "Fiji", coordinate: westOfAntimeridian, colorHex: "#00AAFF")
     let snap = WaypointMagneticSnap.evaluate(
