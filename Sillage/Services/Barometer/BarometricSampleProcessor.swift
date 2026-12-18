@@ -325,6 +325,9 @@ actor BarometricSampleProcessor {
 
     lastSaveTimestamp = now
     let reading = BarometricReading(timestamp: now, pressure: averagePressure)
+    // Keep insert and trend computation combined under the same `now` anchor; splitting them into
+    // separate `add` + `computeRecentTrends` calls would advance the 3h cache coverage past `now`
+    // under a live `Date.now` clock and force a full SQLite re-read every 2 minutes.
     let snapshot = await historyStore.recordAndComputeTrends(reading: reading, at: now)
 
     guard activeSessionID == sessionID, !Task.isCancelled else { return }

@@ -325,5 +325,15 @@ final class BarometricHistoryStoreTests {
     // If a cache miss occurred, r0 (deleted from SQLite) would be gone and maxDrop1Hour would be nil.
     let drop1h = try #require(snapshot.maxDrop1Hour?.converted(to: .hectopascals).value)
     #expect(abs(drop1h - (-4.0)) < 1e-6)
+
+    // 4. Also verify the default `at: nil` path under a live advancing clock hits the RAM cache
+    //    (r0 is still absent from SQLite, so peak 1018.0 hPa can only come from RAM).
+    let nextTime = capturedT0.addingTimeInterval(120)
+    clockBox.value = nextTime
+    let r2 = BarometricReading(timestamp: nextTime, pressure: Measurement(value: 1013.0, unit: .hectopascals))
+    let defaultAnchorSnapshot = await localStore.recordAndComputeTrends(reading: r2)
+
+    let drop1hDefaultAnchor = try #require(defaultAnchorSnapshot.maxDrop1Hour?.converted(to: .hectopascals).value)
+    #expect(abs(drop1hDefaultAnchor - (-5.0)) < 1e-6)
   }
 }
