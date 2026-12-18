@@ -22,10 +22,16 @@ enum TileProxyError: Error, Sendable, Equatable {
 /// Protocol for network tile downloading with authentication headers.
 protocol TileProxyManagerProtocol: Sendable {
   func fetchTile(z: Int, x: Int, y: Int, layerID: String) async throws -> Data?
-  func fetchTile(url: URL) async throws -> Data?
+  func fetchTile(url: URL, accessToken: String?) async throws -> Data?
 }
 
-actor TileProxyManager: TileProxyManagerProtocol {
+extension TileProxyManagerProtocol {
+  func fetchTile(url: URL) async throws -> Data? {
+    try await fetchTile(url: url, accessToken: nil)
+  }
+}
+
+final class TileProxyManager: TileProxyManagerProtocol, Sendable {
   private let session: URLSession
   private let keychainManager: any KeychainManaging
   private let configuration: AppConfiguration
@@ -59,18 +65,26 @@ actor TileProxyManager: TileProxyManagerProtocol {
     guard let url = URL(string: "https://tiles.geogarage.com/\(clientID)/\(layerID)/\(z)/\(x)/\(y).png") else {
       throw URLError(.badURL)
     }
-    return try await fetchTile(url: url)
+    return try await fetchTile(url: url, accessToken: nil)
   }
 
-  func fetchTile(url: URL) async throws -> Data? {
+  func fetchTile(url: URL, accessToken: String?) async throws -> Data? {
     // MapLibre's native C++ engine already handles request coalescing per view.
-    // We avoid custom coalescing (via unstructured Tasks or dictionaries) to ensure 
+    // We avoid custom coalescing (via unstructured Tasks or dictionaries) to ensure
     // that swift cancellation flows directly and synchronously down to the URLSession task.
     // If MapLibre cancels the tile, the URLSession TCP connection is killed instantly.
-    
+
     var request = URLRequest(url: url)
-    if let token = try await keychainManager.retrieveValidToken(for: GeoGarageKeychainKeys.accessToken) {
-      request.addValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    // Reuse the token already validated by TileProxyURLProtocol to avoid redundant Keychain lookups
+    // on every tile request; treat nil or blank tokens as absent and fall back to Keychain.
+    let resolvedToken: String?
+    if let trimmed = accessToken?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
+      resolvedToken = trimmed
+    } else {
+      resolvedToken = try await keychainManager.retrieveValidToken(for: GeoGarageKeychainKeys.accessToken)
+    }
+    if let resolvedToken {
+      request.addValue("Bearer \(resolvedToken)", forHTTPHeaderField: "Authorization")
     }
     let taggedRequest: URLRequest
     if let mutableRequest = (request as NSURLRequest).mutableCopy() as? NSMutableURLRequest {

@@ -61,9 +61,22 @@ extension KeychainManaging {
 /// A lightweight, robust manager for securely storing and retrieving items in the iOS Keychain.
 /// Implemented as an `actor` so async callers always leave `@MainActor` and serialize `SecItem*` access.
 actor KeychainManager: KeychainManaging {
+  private enum CachedEntry: Sendable, Equatable {
+    case value(String)
+    case absent
+  }
+
   private static let service = "com.alcyone-sillage.sillage"
 
-  init() {}
+  /// Accounts eligible for in-memory write-through caching.
+  /// Callers opt in explicitly from the composition root for high-frequency, main-app-only credentials
+  /// so hot paths avoid serialized `securityd` XPC calls while long-lived or shared secrets remain uncached.
+  private let cachedAccounts: Set<String>
+  private var cache: [String: CachedEntry] = [:]
+
+  init(cachedAccounts: Set<String> = []) {
+    self.cachedAccounts = cachedAccounts
+  }
 
   /// Saves a token to the Keychain asynchronously.
   func save(token: String, for account: String) throws(KeychainError) {
@@ -72,6 +85,16 @@ actor KeychainManager: KeychainManaging {
       throw KeychainError.encodingFailed
     }
 
+    // Invalidate before writing so a failed update/replace never leaves a stale cached token.
+    cache.removeValue(forKey: account)
+    try persistToKeychain(data: data, for: account)
+
+    if cachedAccounts.contains(account) {
+      cache[account] = .value(token)
+    }
+  }
+
+  private func persistToKeychain(data: Data, for account: String) throws(KeychainError) {
     // IMPORTANT: Never include `kSecAttrAccessible` in `query` dictionaries for `SecItemCopyMatching`,
     // `SecItemUpdate`, or `SecItemDelete` so existing items created under an older accessibility class remain visible.
     let query: [String: Any] = [
@@ -138,6 +161,15 @@ actor KeychainManager: KeychainManaging {
 
   /// Retrieves a token from the Keychain asynchronously.
   func retrieveToken(for account: String) throws(KeychainError) -> String? {
+    if let cached = cache[account] {
+      switch cached {
+      case .value(let token):
+        return token
+      case .absent:
+        return nil
+      }
+    }
+
     let query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: Self.service,
@@ -150,6 +182,9 @@ actor KeychainManager: KeychainManaging {
     let status = SecItemCopyMatching(query as CFDictionary, &item)
 
     if status == errSecItemNotFound {
+      if cachedAccounts.contains(account) {
+        cache[account] = .absent
+      }
       return nil
     }
 
@@ -163,11 +198,17 @@ actor KeychainManager: KeychainManaging {
       throw KeychainError.decodingFailed
     }
 
+    if cachedAccounts.contains(account) {
+      cache[account] = .value(token)
+    }
     return token
   }
 
   /// Deletes a token from the Keychain asynchronously.
   func deleteToken(for account: String) throws(KeychainError) {
+    // Invalidate before deleting so a failed delete never leaves a stale cached token.
+    cache.removeValue(forKey: account)
+
     let query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: Self.service,
@@ -176,6 +217,9 @@ actor KeychainManager: KeychainManaging {
 
     let status = SecItemDelete(query as CFDictionary)
     if status == errSecSuccess || status == errSecItemNotFound {
+      if cachedAccounts.contains(account) {
+        cache[account] = .absent
+      }
       return
     }
 
@@ -186,6 +230,10 @@ actor KeychainManager: KeychainManaging {
   /// Idempotently migrates existing Keychain items to `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`
   /// so background chart downloads and tile decryption succeed while the device screen is locked.
   func migrateAccessibilityIfNeeded(for accounts: [String]) throws(KeychainError) {
+    for account in accounts {
+      cache.removeValue(forKey: account)
+    }
+
     let targetAccessible = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String
 
     for account in accounts {

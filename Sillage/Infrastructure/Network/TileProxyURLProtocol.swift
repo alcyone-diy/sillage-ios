@@ -228,6 +228,7 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
   private static func fetchTileData(
     for url: URL,
     depth: Int = 0,
+    cachedAccessToken: String? = nil,
     dependencies: Dependencies
   ) async throws -> (Data, TilePayloadSource)? {
     try Task.checkCancellation()
@@ -250,14 +251,22 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
 
     try Task.checkCancellation()
 
-    // 3. Intercept & Verify: Local Authorization Firewall for remote network calls
-    guard let keychain = dependencies.keychainManager else {
-      Logger.network.warning("TileProxyURLProtocol invoked without a configured KeychainManager; failing closed for \(url.path, privacy: .private)")
-      return nil
-    }
-    guard try await keychain.retrieveValidToken(for: GeoGarageKeychainKeys.accessToken) != nil else {
-      // Rule 2: Fail-Closed for remote network streaming if unauthenticated
-      return nil
+    // 3. Intercept & Verify: Local Authorization Firewall for remote network calls.
+    // Reuse the validated token across 404 overzoom recursion and forward it to TileProxyManager
+    // so a tile request hits Keychain at most once.
+    let accessToken: String
+    if let cachedAccessToken {
+      accessToken = cachedAccessToken
+    } else {
+      guard let keychain = dependencies.keychainManager else {
+        Logger.network.warning("TileProxyURLProtocol invoked without a configured KeychainManager; failing closed for \(url.path, privacy: .private)")
+        return nil
+      }
+      guard let retrievedToken = try await keychain.retrieveValidToken(for: GeoGarageKeychainKeys.accessToken) else {
+        // Rule 2: Fail-Closed for remote network streaming if unauthenticated
+        return nil
+      }
+      accessToken = retrievedToken
     }
 
     try Task.checkCancellation()
@@ -267,7 +276,7 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
       Logger.network.warning("TileProxyURLProtocol invoked without a configured TileProxyManager; failing closed for \(url.path, privacy: .private)")
       return nil
     }
-    if let data = try await networkManager.fetchTile(url: url) {
+    if let data = try await networkManager.fetchTile(url: url, accessToken: accessToken) {
       return (data, .network)
     }
 
@@ -281,7 +290,12 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
       return nil
     }
 
-    return try await Self.generateFallbackTile(for: url, depth: depth, dependencies: dependencies)
+    return try await Self.generateFallbackTile(
+      for: url,
+      depth: depth,
+      accessToken: accessToken,
+      dependencies: dependencies
+    )
   }
 
   // MARK: - URL Parsing
@@ -311,6 +325,7 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
   private static func generateFallbackTile(
     for url: URL,
     depth: Int,
+    accessToken: String,
     dependencies: Dependencies
   ) async throws -> (Data, TilePayloadSource)? {
     try Task.checkCancellation()
@@ -325,7 +340,12 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
     guard let host = url.host, let parentURL = URL(string: "https://\(host)/\(components.clientID)/\(components.layerID)/\(parentZ)/\(parentX)/\(parentY).png") else { return nil }
 
     // Recursively fetch parent tile
-    guard let (parentData, _) = try await Self.fetchTileData(for: parentURL, depth: depth + 1, dependencies: dependencies),
+    guard let (parentData, _) = try await Self.fetchTileData(
+      for: parentURL,
+      depth: depth + 1,
+      cachedAccessToken: accessToken,
+      dependencies: dependencies
+    ),
           let source = CGImageSourceCreateWithData(parentData as CFData, nil),
           let parentImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
       return nil

@@ -16,9 +16,14 @@ final class MockKeychainManager: KeychainManaging, @unchecked Sendable {
   private let storage = OSAllocatedUnfairLock<[String: String]>(initialState: [:])
   private let errorLock = OSAllocatedUnfairLock<KeychainError?>(initialState: nil)
   private let migratedAccountsLock = OSAllocatedUnfairLock<[[String]]>(initialState: [])
+  private let retrieveCallCountLock = OSAllocatedUnfairLock<Int>(initialState: 0)
 
   var migrationCalls: [[String]] {
     migratedAccountsLock.withLock { $0 }
+  }
+
+  var retrieveCallCount: Int {
+    retrieveCallCountLock.withLock { $0 }
   }
 
   init(initialTokens: [String: String] = [:]) {
@@ -37,6 +42,7 @@ final class MockKeychainManager: KeychainManaging, @unchecked Sendable {
   }
 
   func retrieveToken(for account: String) async throws(KeychainError) -> String? {
+    retrieveCallCountLock.withLock { $0 += 1 }
     if let error = errorLock.withLock({ $0 }) {
       throw error
     }
@@ -60,5 +66,6 @@ final class MockKeychainManager: KeychainManaging, @unchecked Sendable {
   func clearAll() {
     storage.withLock { $0.removeAll() }
     migratedAccountsLock.withLock { $0.removeAll() }
+    retrieveCallCountLock.withLock { $0 = 0 }
   }
 }

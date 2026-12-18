@@ -46,6 +46,7 @@ final class MockTileProxyManager: TileProxyManagerProtocol, @unchecked Sendable 
     var dataByPath: [String: Data] = [:]
     var errorToThrow: Error?
     var lastRequestedURL: URL?
+    var receivedAccessTokens: [String?] = []
     var callCount: Int = 0
   }
 
@@ -67,6 +68,14 @@ final class MockTileProxyManager: TileProxyManagerProtocol, @unchecked Sendable 
     lock.withLock { $0.lastRequestedURL }
   }
 
+  var lastAccessToken: String? {
+    lock.withLock { $0.receivedAccessTokens.last ?? nil }
+  }
+
+  var receivedAccessTokens: [String?] {
+    lock.withLock { $0.receivedAccessTokens }
+  }
+
   var callCount: Int {
     lock.withLock { $0.callCount }
   }
@@ -75,12 +84,13 @@ final class MockTileProxyManager: TileProxyManagerProtocol, @unchecked Sendable 
     guard let url = URL(string: "https://tiles.geogarage.com/mockClient/\(layerID)/\(z)/\(x)/\(y).png") else {
       return nil
     }
-    return try await fetchTile(url: url)
+    return try await fetchTile(url: url, accessToken: nil)
   }
 
-  func fetchTile(url: URL) async throws -> Data? {
+  func fetchTile(url: URL, accessToken: String?) async throws -> Data? {
     try lock.withLock { state in
       state.lastRequestedURL = url
+      state.receivedAccessTokens.append(accessToken)
       state.callCount += 1
       if let errorToThrow = state.errorToThrow {
         throw errorToThrow
@@ -217,6 +227,8 @@ final class TileProxyURLProtocolTests: XCTestCase {
     XCTAssertEqual(data, sampleNetworkData, "Must return remote network tile data")
     XCTAssertEqual(httpResponse.allHeaderFields["Cache-Control"] as? String, "max-age=604800, public", "Remote network tiles must be cacheable")
     XCTAssertEqual(mockNetworkManager.lastRequestedURL, tileURL, "Network manager must have received the tile URL")
+    XCTAssertEqual(mockNetworkManager.lastAccessToken, "test_valid_token", "Validated access token must be forwarded to TileProxyManager")
+    XCTAssertEqual(mockKeychain?.retrieveCallCount, 1, "Keychain must be queried once per tile fetch")
   }
 
   func testTileProxyURLProtocol_failsClosedWhenTileProxyManagerNotConfigured() async {
@@ -469,6 +481,42 @@ final class TileProxyURLProtocolTests: XCTestCase {
 
     XCTAssertGreaterThan(topLeftPixel.r, 200, "Top-left quadrant must be red (not vertically flipped to blue)")
     XCTAssertLessThan(topLeftPixel.b, 50, "Top-left quadrant must not contain bottom-left blue pixels")
+  }
+
+  func testTileProxyURLProtocol_reusesAccessTokenAcrossOverzoomRecursionWithoutRequeryingKeychain() async throws {
+    guard let mockNetworkManager, let mockKeychain, let customSession else {
+      XCTFail("Missing test fixtures")
+      return
+    }
+
+    guard let grandparentPNG = makeQuadrantTestPNG() else {
+      XCTFail("Failed to create grandparent PNG")
+      return
+    }
+
+    // z=12 and z=11 return 404 (nil); z=10 returns the grandparent PNG.
+    mockNetworkManager.setResponseData(nil)
+    mockNetworkManager.setResponseData(grandparentPNG, forPath: "/cus_999/shom/10/100/200.png")
+
+    guard let childURL = URL(string: "https://tiles.geogarage.com/cus_999/shom/12/400/800.png") else {
+      XCTFail("Failed to create child URL")
+      return
+    }
+
+    let (_, response) = try await customSession.data(from: childURL)
+    let httpResponse = try XCTUnwrap(response as? HTTPURLResponse)
+    XCTAssertEqual(httpResponse.statusCode, 200)
+    XCTAssertEqual(mockNetworkManager.callCount, 3, "Should attempt z=12, z=11, and z=10")
+    XCTAssertEqual(
+      mockNetworkManager.receivedAccessTokens,
+      ["test_valid_token", "test_valid_token", "test_valid_token"],
+      "Should pass the validated access token through every overzoom recursion level"
+    )
+    XCTAssertEqual(
+      mockKeychain.retrieveCallCount,
+      1,
+      "Should read the access token from Keychain only once across the entire overzoom fallback chain"
+    )
   }
 
   // MARK: - Helpers

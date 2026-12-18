@@ -196,6 +196,87 @@ final class KeychainManagerTests: XCTestCase {
     XCTAssertNil(afterFinalDelete)
   }
 
+  func testWriteThroughCache_servesCachedAccountFromMemoryAndBypassesUncachedAccount() async throws {
+    let cachedAccount = "com.alcyone-sillage.tests.cached.\(UUID().uuidString)"
+    let uncachedAccount = "com.alcyone-sillage.tests.uncached.\(UUID().uuidString)"
+    let cachedManager = KeychainManager(cachedAccounts: [cachedAccount])
+
+    defer {
+      deleteRawKeychainItem(for: cachedAccount)
+      deleteRawKeychainItem(for: uncachedAccount)
+    }
+
+    try await cachedManager.save(token: "initial-cached", for: cachedAccount)
+    try await cachedManager.save(token: "initial-uncached", for: uncachedAccount)
+
+    // Mutate both items directly in Security.framework behind the actor's back.
+    try updateRawKeychainItem(token: "external-cached", for: cachedAccount)
+    try updateRawKeychainItem(token: "external-uncached", for: uncachedAccount)
+
+    // Cached account serves the write-through value without hitting SecItemCopyMatching.
+    let cachedRead = try await cachedManager.retrieveToken(for: cachedAccount)
+    XCTAssertEqual(cachedRead, "initial-cached")
+
+    // Uncached account always reads fresh from Keychain.
+    let uncachedRead = try await cachedManager.retrieveToken(for: uncachedAccount)
+    XCTAssertEqual(uncachedRead, "external-uncached")
+
+    // Saving through KeychainManager writes through to both Keychain and the in-memory cache.
+    try await cachedManager.save(token: "updated-cached", for: cachedAccount)
+    let updatedRead = try await cachedManager.retrieveToken(for: cachedAccount)
+    XCTAssertEqual(updatedRead, "updated-cached")
+    XCTAssertEqual(readRawKeychainToken(for: cachedAccount), "updated-cached")
+
+    // migrateAccessibilityIfNeeded atomically invalidates the cache so subsequent reads refresh from Keychain.
+    try updateRawKeychainItem(token: "post-migration-external", for: cachedAccount)
+    try await cachedManager.migrateAccessibilityIfNeeded(for: [cachedAccount])
+    let postMigrationRead = try await cachedManager.retrieveToken(for: cachedAccount)
+    XCTAssertEqual(postMigrationRead, "post-migration-external")
+
+    // deleteToken removes the item from Keychain and caches absence.
+    try await cachedManager.deleteToken(for: cachedAccount)
+    XCTAssertNil(readRawKeychainToken(for: cachedAccount))
+
+    // Re-insert directly behind the cache to prove deleteToken wrote `.absent` to the cache
+    // rather than re-reading Keychain on the next lookup.
+    try insertLegacyWhenUnlockedItem(token: "recreated-behind-cache", for: cachedAccount)
+    let postDeleteCachedRead = try await cachedManager.retrieveToken(for: cachedAccount)
+    XCTAssertNil(postDeleteCachedRead)
+
+    // Invalidating via migration exposes the externally recreated item.
+    try await cachedManager.migrateAccessibilityIfNeeded(for: [cachedAccount])
+    let postDeleteRefreshedRead = try await cachedManager.retrieveToken(for: cachedAccount)
+    XCTAssertEqual(postDeleteRefreshedRead, "recreated-behind-cache")
+  }
+
+  func testWriteThroughCache_cachesAbsentUntilSaveOrMigration() async throws {
+    let cachedAccount = "com.alcyone-sillage.tests.absent.\(UUID().uuidString)"
+    let cachedManager = KeychainManager(cachedAccounts: [cachedAccount])
+
+    defer {
+      deleteRawKeychainItem(for: cachedAccount)
+    }
+
+    // Initial miss caches `.absent`.
+    let initialRead = try await cachedManager.retrieveToken(for: cachedAccount)
+    XCTAssertNil(initialRead)
+
+    // Inserting directly behind the cache is not observed while `.absent` is cached.
+    try insertLegacyWhenUnlockedItem(token: "external-insert", for: cachedAccount)
+    let cachedAbsentRead = try await cachedManager.retrieveToken(for: cachedAccount)
+    XCTAssertNil(cachedAbsentRead)
+
+    // Migration invalidates the cached absence and upgrades the item.
+    try await cachedManager.migrateAccessibilityIfNeeded(for: [cachedAccount])
+    let refreshedRead = try await cachedManager.retrieveToken(for: cachedAccount)
+    XCTAssertEqual(refreshedRead, "external-insert")
+
+    // Subsequent save updates both cache and Keychain.
+    try await cachedManager.save(token: "fresh-token", for: cachedAccount)
+    let savedRead = try await cachedManager.retrieveToken(for: cachedAccount)
+    XCTAssertEqual(savedRead, "fresh-token")
+  }
+
   // MARK: - Raw Security.framework Helpers
 
   private func insertLegacyWhenUnlockedItem(token: String, for account: String) throws {
@@ -207,6 +288,43 @@ final class KeychainManagerTests: XCTestCase {
       kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
     ]
     XCTAssertEqual(SecItemAdd(legacyItem as CFDictionary, nil), errSecSuccess)
+  }
+
+  private func updateRawKeychainItem(token: String, for account: String) throws {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: "com.alcyone-sillage.sillage",
+      kSecAttrAccount as String: account
+    ]
+    let update: [String: Any] = [
+      kSecValueData as String: Data(token.utf8)
+    ]
+    XCTAssertEqual(SecItemUpdate(query as CFDictionary, update as CFDictionary), errSecSuccess)
+  }
+
+  private func readRawKeychainToken(for account: String) -> String? {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: "com.alcyone-sillage.sillage",
+      kSecAttrAccount as String: account,
+      kSecReturnData as String: kCFBooleanTrue as Any,
+      kSecMatchLimit as String: kSecMatchLimitOne
+    ]
+    var item: CFTypeRef?
+    guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+          let data = item as? Data else {
+      return nil
+    }
+    return String(data: data, encoding: .utf8)
+  }
+
+  private func deleteRawKeychainItem(for account: String) {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: "com.alcyone-sillage.sillage",
+      kSecAttrAccount as String: account
+    ]
+    SecItemDelete(query as CFDictionary)
   }
 
   private func readAccessibleAttribute(for account: String) -> String? {

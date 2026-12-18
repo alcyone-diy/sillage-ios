@@ -101,7 +101,11 @@ final class AppEnvironment {
 
   init(overrides: Overrides = .init()) {
     let configuration = overrides.configuration ?? .fromBundle()
-    let keychainManager = overrides.keychainManager ?? KeychainManager()
+    // Only cache the short-lived GeoGarage access token in memory (read on every online tile request);
+    // long-lived secrets like refreshToken and packageSecret remain uncached on the heap.
+    let keychainManager = overrides.keychainManager ?? KeychainManager(
+      cachedAccounts: [GeoGarageKeychainKeys.accessToken]
+    )
 
     self.metadata = overrides.metadata
     self.bootDate = Date.now
