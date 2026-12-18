@@ -80,8 +80,8 @@ public actor PositionBasedVelocityCalculator {
     noiseMultiplier: Double,
     windowDuration: TimeInterval? = nil
   ) -> VelocityEstimate {
-    // Reject non-finite coordinates before entering longitude-wrapping loops (guards against infinite `while` on ±inf).
-    guard coordinate.latitude.isFinite, coordinate.longitude.isFinite else {
+    // Reject invalid/non-finite coordinates at the boundary (nil over defaults).
+    guard CLLocationCoordinate2DIsValid(coordinate) else {
       return VelocityEstimate(
         speedOverGround: nil,
         speedOverGroundAccuracy: nil,
@@ -160,8 +160,10 @@ public actor PositionBasedVelocityCalculator {
       let dLatRad = lat2Rad - candidate.latRad
 
       var dLonRad = lon2Rad - candidate.lonRad
-      while dLonRad > MeasurementMathBoundary.piRadians { dLonRad -= MeasurementMathBoundary.twoPiRadians }
-      while dLonRad < -MeasurementMathBoundary.piRadians { dLonRad += MeasurementMathBoundary.twoPiRadians }
+      if abs(dLonRad) > MeasurementMathBoundary.piRadians {
+        // O(1) IEEE-754 remainder into [-π, +π] avoids unbounded subtraction loops.
+        dLonRad = dLonRad.remainder(dividingBy: MeasurementMathBoundary.twoPiRadians)
+      }
 
       let dx = MeasurementMathBoundary.earthRadiusMeters * dLonRad * cos(meanLatRad)
       let dy = MeasurementMathBoundary.earthRadiusMeters * dLatRad

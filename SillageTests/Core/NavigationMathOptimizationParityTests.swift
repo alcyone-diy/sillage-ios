@@ -94,21 +94,28 @@ struct NavigationMathOptimizationParityTests {
 
   // MARK: - PositionBasedVelocityCalculator Anti-Meridian & Non-Finite Guards
 
-  @Test("PositionBasedVelocityCalculator wraps longitude across the ±180° anti-meridian and rejects non-finite coordinates")
+  @Test("PositionBasedVelocityCalculator wraps longitude across ±180° and rejects invalid or huge coordinates")
   func velocityCalculatorAntiMeridianAndNonFinite() async throws {
     let calculator = PositionBasedVelocityCalculator()
     let t0 = Date(timeIntervalSince1970: 1_700_000_000)
     let accuracy = Measurement<UnitLength>(value: 1.0, unit: .meters)
 
-    // Non-finite inputs must return nil immediately without hanging the longitude wrap loop
-    let infEstimate = await calculator.calculate(
-      coordinate: CLLocationCoordinate2D(latitude: 0.0, longitude: .infinity),
-      horizontalAccuracy: accuracy,
-      timestamp: t0,
-      noiseMultiplier: 1.0
-    )
-    #expect(infEstimate.speedOverGround == nil)
-    #expect(infEstimate.courseOverGround == nil)
+    // Non-finite and out-of-range coordinates (including huge finite floats) return nil without hanging or polluting history
+    let invalidCoordinates: [CLLocationCoordinate2D] = [
+      CLLocationCoordinate2D(latitude: 0.0, longitude: .infinity),
+      CLLocationCoordinate2D(latitude: 0.0, longitude: 1e20),
+      CLLocationCoordinate2D(latitude: 95.0, longitude: 0.0)
+    ]
+    for (offset, coord) in invalidCoordinates.enumerated() {
+      let estimate = await calculator.calculate(
+        coordinate: coord,
+        horizontalAccuracy: accuracy,
+        timestamp: t0.addingTimeInterval(Double(offset) * 0.1),
+        noiseMultiplier: 1.0
+      )
+      #expect(estimate.speedOverGround == nil)
+      #expect(estimate.courseOverGround == nil)
+    }
 
     // Eastbound crossing from +179.9999°E to -179.9999°W along the equator (~22.24 m East in 2 s -> ~11.12 m/s, COG ~90°)
     _ = await calculator.calculate(
