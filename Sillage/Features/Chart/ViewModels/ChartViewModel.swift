@@ -157,6 +157,7 @@ final class ChartViewModel: ChartCameraControlling {
   // MARK: - Lifecycle & Tasks
 
   @ObservationIgnored private var isStarted = false
+  @ObservationIgnored private var isPausedForBackground = false
   /// `withObservationTracking` cannot be cancelled directly; every loop captures the generation it was started in
   /// and bails out when `stop()` / `start()` has bumped it, preventing duplicate parallel loops after a restart.
   @ObservationIgnored private var observationGeneration: UInt64 = 0
@@ -236,10 +237,12 @@ final class ChartViewModel: ChartCameraControlling {
     let generation = observationGeneration
 
     setupCatalogStreams()
-    setupInstrumentTask()
     setupNavigationActivationTask()
     setupDraftWaypointObservation(generation: generation)
-    setupAnchorInteractionObservation()
+    if !isPausedForBackground {
+      setupInstrumentTask(replayCurrent: true)
+      setupAnchorInteractionObservation()
+    }
   }
 
   /// Cancels every task and invalidates pending observation loops.
@@ -247,6 +250,7 @@ final class ChartViewModel: ChartCameraControlling {
   func stop() {
     observationGeneration &+= 1
     isStarted = false
+    isPausedForBackground = false
     instrumentTask?.cancel()
     instrumentTask = nil
     highlightRequestsTask?.cancel()
@@ -261,6 +265,33 @@ final class ChartViewModel: ChartCameraControlling {
     centerCoordinateThrottleTask = nil
     mapScaleThrottleTask?.cancel()
     mapScaleThrottleTask = nil
+  }
+
+  /// Suspends background-redundant 1 Hz auto-follow camera updates and anchor-preview observation
+  /// while the app is in `.background` (screen off).
+  /// Why: avoids emitting MapLibre camera moves and waking `@MainActor` at 1 Hz when no chart frame
+  /// can be rendered, while keeping domain instrument and navigation services running uninterrupted.
+  func pauseForBackground() {
+    guard !isPausedForBackground else { return }
+    isPausedForBackground = true
+    guard isStarted else { return }
+    instrumentTask?.cancel()
+    instrumentTask = nil
+    anchorObservationTask?.cancel()
+    anchorObservationTask = nil
+  }
+
+  /// Resumes auto-follow camera tracking and anchor-preview observation upon returning to `.active`,
+  /// immediately syncing the camera to the latest vessel position before the first visible frame.
+  func resumeFromBackground() {
+    guard isPausedForBackground else { return }
+    isPausedForBackground = false
+    guard isStarted else { return }
+    if let currentState = instrumentDampingService.state {
+      handleInstrumentStateForAutoFollow(currentState)
+    }
+    setupInstrumentTask(replayCurrent: false)
+    setupAnchorInteractionObservation()
   }
 
   // MARK: - Throttled Camera Updates
@@ -358,17 +389,18 @@ final class ChartViewModel: ChartCameraControlling {
     })
   }
 
-  private func setupInstrumentTask() {
-    let stream = instrumentDampingService.observeState()
+  private func setupInstrumentTask(replayCurrent: Bool) {
+    let stream = instrumentDampingService.observeState(replayCurrent: replayCurrent)
     instrumentTask = TaskCancellable(Task { @MainActor [weak self] in
       for await state in stream {
-        guard !Task.isCancelled, let self else { break }
+        guard !Task.isCancelled, let self, !self.isPausedForBackground else { break }
         self.handleInstrumentStateForAutoFollow(state)
       }
     })
   }
 
   private func handleInstrumentStateForAutoFollow(_ state: InstrumentState) {
+    guard !isPausedForBackground else { return }
     // Auto-centering on incoming GPS updates is suspended in two cases:
     // 1. While a fixed screen-centered crosshair mode is active (`interactionState.suspendsCameraAutoFollow`),
     //    to avoid pulling the camera while aiming with the crosshair.
@@ -376,7 +408,17 @@ final class ChartViewModel: ChartCameraControlling {
     //    the user's touch within the tolerance margin. Once the gesture finishes, centering resumes deterministically.
     if trackingMode != .free, !isMapMoving, !interactionState.suspendsCameraAutoFollow, let coordinate = state.coordinate {
       let heading = (trackingMode == .courseUp) ? state.smoothedCOG : nil
-      emitCameraMove(.center(coordinate: coordinate, zoom: nil, heading: heading))
+      if cameraMoveContinuations.isEmpty {
+        // No MapLibreView mounted yet (e.g. cold background wake-up before foreground presentation):
+        // update the viewport snapshot directly so `applyInitialViewportCamera` and `restoreCameraAfterStyleLoad`
+        // open immediately at the vessel's latest position without a jump or style-load overwrite.
+        centerCoordinate = coordinate
+        if let heading {
+          chartDirection = heading
+        }
+      } else {
+        emitCameraMove(.center(coordinate: coordinate, zoom: nil, heading: heading))
+      }
     }
   }
 
@@ -432,12 +474,12 @@ final class ChartViewModel: ChartCameraControlling {
   private func setupAnchorInteractionObservation() {
     syncAnchorInteractionPhase(preview: anchorService.setupPreview)
 
-    // Subscribe synchronously so no anchor setup transition is missed between `start()` and the first Task tick.
-    let stateUpdates = anchorService.stateUpdates
+    // Subscribe synchronously without replaying the snapshot we already synced above.
+    let stateUpdates = anchorService.observeStateUpdates(replayCurrent: false)
     anchorObservationTask = TaskCancellable(Task { @MainActor [weak self] in
       for await state in stateUpdates {
-        guard !Task.isCancelled else { break }
-        self?.syncAnchorInteractionPhase(preview: state.setupPreview)
+        guard !Task.isCancelled, let self, !self.isPausedForBackground else { break }
+        self.syncAnchorInteractionPhase(preview: state.setupPreview)
       }
     })
   }

@@ -57,11 +57,14 @@ final class InstrumentDampingService<C: Clock & Sendable> where C.Duration == Du
   // Time-based circular buffer to compute a stable vector average.
   @ObservationIgnored private var courseOverGroundBuffer: [(timestamp: C.Instant, cosX: Double, sinY: Double)] = []
   
-  private let cutOffSpeed = Measurement(value: 0.5, unit: UnitSpeed.knots)
-  private let resumeSpeed = Measurement(value: 1.0, unit: UnitSpeed.knots)
-  
+  // Pre-computed in sensor base units (`.metersPerSecond`, `.meters`) so 1 Hz fix and watchdog
+  // evaluations compare `Measurement` instances directly without per-tick unit conversions.
+  private let cutOffSpeed = Measurement(value: 0.5, unit: UnitSpeed.knots).converted(to: .metersPerSecond)
+  private let resumeSpeed = Measurement(value: 1.0, unit: UnitSpeed.knots).converted(to: .metersPerSecond)
+  private let minimumSpeedForTimeout = Measurement(value: 0.1, unit: UnitSpeed.metersPerSecond)
+
   private let distanceUpdateThreshold = Measurement(value: 1.0, unit: UnitLength.meters)
-  private let speedUpdateThreshold = Measurement(value: 0.1, unit: UnitSpeed.knots)
+  private let speedUpdateThreshold = Measurement(value: 0.1, unit: UnitSpeed.knots).converted(to: .metersPerSecond)
   private let courseUpdateThreshold = Measurement(value: 1.0, unit: UnitAngle.degrees)
   private let timeUpdateThreshold: TimeInterval = 1.0
   
@@ -112,13 +115,13 @@ final class InstrumentDampingService<C: Clock & Sendable> where C.Duration == Du
     continuations.removeAll()
   }
   
-  public func observeState() -> AsyncStream<InstrumentState> {
+  public func observeState(replayCurrent: Bool = true) -> AsyncStream<InstrumentState> {
     AsyncStream { continuation in
       let id = UUID()
       self.continuations[id] = continuation
       
-      // Yield current state snapshot immediately upon subscription
-      if let currentState = self.state {
+      // Yield current state snapshot immediately upon subscription unless the caller already hydrated synchronously.
+      if replayCurrent, let currentState = self.state {
         continuation.yield(currentState)
       }
       
@@ -380,11 +383,16 @@ final class InstrumentDampingService<C: Clock & Sendable> where C.Duration == Du
   /// Delay without a fix after which the vessel is considered stopped (SOG dropped), adapted to the distance filter.
   private func stationaryTimeout(for fix: NavigationFix) -> Duration {
     guard let speed = fix.speedOverGround else { return .seconds(10) }
-    let sogMPS = speed.converted(to: .metersPerSecond).value
     switch positioningService.currentDistanceFilter {
     case .distance(let filter):
-      let filterMeters = filter.converted(to: .meters).value
-      return .seconds(min(max((filterMeters / max(sogMPS, 0.1)) * 1.5, 4.0), 20.0))
+      let effectiveSpeed = max(speed, minimumSpeedForTimeout)
+      let sogMPS = effectiveSpeed.unit == .metersPerSecond
+        ? effectiveSpeed.value
+        : effectiveSpeed.converted(to: .metersPerSecond).value
+      let filterMeters = filter.unit == .meters
+        ? filter.value
+        : filter.converted(to: .meters).value
+      return .seconds(min(max((filterMeters / sogMPS) * 1.5, 4.0), 20.0))
     case .unfiltered:
       // Without a distance filter fixes keep flowing even when stationary, so no filter-derived delay applies:
       // use the floor so a stalled stream is detected as quickly as the finest filtered case.

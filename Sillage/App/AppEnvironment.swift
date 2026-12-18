@@ -460,9 +460,6 @@ final class AppEnvironment {
       waypointService: navServices.waypointService,
       activeNavigationService: navServices.activeNavigationService
     )
-    // Streams/observations start here (never in `init`) so the ViewModels stay pure and testable.
-    chartViewModel.start()
-
     let chartOverlayViewModel = ChartOverlayViewModel(
       instrumentDampingService: navServices.instrumentDampingService,
       preferencesService: preferencesService,
@@ -470,6 +467,15 @@ final class AppEnvironment {
       waypointService: navServices.waypointService,
       activeNavigationService: navServices.activeNavigationService
     )
+
+    // Pre-pause before `start()` on headless background wake-ups so neither ViewModel performs a throwaway
+    // hydration or subscribes to 1 Hz streams while no screen is visible; reconciled again at `.ready`.
+    if !AppDelegate.isRunningUnitTests && UIApplication.shared.applicationState == .background {
+      chartOverlayViewModel.pauseForBackground()
+      chartViewModel.pauseForBackground()
+    }
+    // Streams/observations start here (never in `init`) so the ViewModels stay pure and testable.
+    chartViewModel.start()
     chartOverlayViewModel.start()
 
     let savedTrackDisplayViewModel = SavedTrackDisplayViewModel(
@@ -588,6 +594,17 @@ final class AppEnvironment {
 
     Logger.system.info("✅ AppEnvironment bootstrap complete. Transitioning to ready.")
     state = .ready(container)
+    // Reconcile chart background pause immediately after `.ready` with zero suspension points in between,
+    // closing the race window where the screen locks or unlocks during SplashView / bootstrap `await`s.
+    if !AppDelegate.isRunningUnitTests {
+      if UIApplication.shared.applicationState == .background {
+        container.chartOverlayViewModel.pauseForBackground()
+        container.chartViewModel.pauseForBackground()
+      } else {
+        container.chartOverlayViewModel.resumeFromBackground()
+        container.chartViewModel.resumeFromBackground()
+      }
+    }
     self.bootstrapOverrides = nil
     // Start external stop observation BEFORE resuming or silencing persisted alerts.
     container.anchorAlertOrchestrator.start { [weak anchorService = container.anchorService] in

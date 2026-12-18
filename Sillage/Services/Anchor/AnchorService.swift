@@ -191,12 +191,18 @@ final class AnchorService {
   private var updateContinuations: [UUID: AsyncStream<AnchorState>.Continuation] = [:]
   
   public var stateUpdates: AsyncStream<AnchorState> {
+    observeStateUpdates(replayCurrent: true)
+  }
+
+  public func observeStateUpdates(replayCurrent: Bool = true) -> AsyncStream<AnchorState> {
     let (stream, continuation) = AsyncStream.makeStream(of: AnchorState.self)
     let id = UUID()
     updateContinuations[id] = continuation
     
-    // Yield current state snapshot immediately upon subscription
-    continuation.yield(currentState)
+    // Yield current state snapshot immediately upon subscription unless the caller already hydrated synchronously.
+    if replayCurrent {
+      continuation.yield(currentState)
+    }
     
     continuation.onTermination = { @Sendable [weak self] _ in
       Task { @MainActor [weak self] in

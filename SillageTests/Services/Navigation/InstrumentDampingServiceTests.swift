@@ -1007,5 +1007,38 @@ struct InstrumentDampingServiceTests {
     #expect(positioning.requestedFilters["ActiveGoTo"] == .unfiltered)
   }
 
+  @Test("observeState(replayCurrent: false) skips existing snapshot and emits only subsequent updates")
+  @MainActor
+  func testObserveStateWithoutReplayEmitsOnlySubsequentUpdates() async throws {
+    let positioning = MockPositioningService()
+    let clock = MockClock()
+    let service = Self.makeService(positioning, clock)
+    service.start()
+    defer { service.stop() }
+
+    positioning.continuation.yield(.active(Self.makeFix(speed: 4.0, cog: 90.0)))
+    try await waitFor { service.state != nil }
+
+    final class StateCounter { var count = 0; var lastSOG: Double? }
+    let counter = StateCounter()
+    let stream = service.observeState(replayCurrent: false)
+    let task = Task { @MainActor in
+      for await state in stream {
+        counter.count += 1
+        counter.lastSOG = state.smoothedSOG?.converted(to: .knots).value
+      }
+    }
+    defer { task.cancel() }
+
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(counter.count == 0)
+
+    clock.advance(by: .seconds(1.5))
+    positioning.continuation.yield(.active(Self.makeFix(speed: 6.0, cog: 90.0)))
+    try await waitFor { counter.count == 1 }
+    #expect(counter.count == 1)
+    #expect(abs((counter.lastSOG ?? 0) - 6.0) < 0.01)
+  }
+
   private enum StubError: Error { case lost }
 }

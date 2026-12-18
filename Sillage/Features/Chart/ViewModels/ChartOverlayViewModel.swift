@@ -53,8 +53,9 @@ final class ChartOverlayViewModel {
   // MARK: - Lifecycle & Tasks
 
   @ObservationIgnored private var isStarted = false
+  @ObservationIgnored private var isPausedForBackground = false
   /// `withObservationTracking` cannot be cancelled directly; every loop captures the generation it was started in
-  /// and bails out when `stop()` / `start()` has bumped it, preventing duplicate parallel loops after a restart.
+  /// and bails out when `stop()` / `start()` / `pauseForBackground()` has bumped it, preventing duplicate parallel loops after a restart.
   @ObservationIgnored private var observationGeneration: UInt64 = 0
 
   @ObservationIgnored private var instrumentTask: TaskCancellable?
@@ -85,19 +86,49 @@ final class ChartOverlayViewModel {
   func start() {
     guard !isStarted else { return }
     isStarted = true
-    observationGeneration &+= 1
-    let generation = observationGeneration
-
-    setupWaypointService(generation: generation)
-    setupAnchorService()
-    setupInstrumentTask()
-    observePreferences(generation: generation)
+    guard !isPausedForBackground else { return }
+    startSubscriptions()
   }
 
   /// Cancels every task and invalidates pending observation loops.
   func stop() {
-    observationGeneration &+= 1
     isStarted = false
+    isPausedForBackground = false
+    cancelSubscriptions()
+  }
+
+  /// Suspends chart-only visual projections while the app is in `.background` (screen off).
+  /// Why: avoids rebuilding MapLibre geometries (64-pt GPS accuracy polygon, 1,000-pt anchor swing history)
+  /// at 1 Hz for an unrendered screen while domain services (instruments, anchor watch, alarms, Live Activity)
+  /// continue running uninterrupted.
+  func pauseForBackground() {
+    guard !isPausedForBackground else { return }
+    isPausedForBackground = true
+    guard isStarted else { return }
+    cancelSubscriptions()
+  }
+
+  /// Resumes chart visual projections upon returning to `.active`, performing an immediate synchronous
+  /// refresh of all projected states so the first visible frame is up to date with zero stale-frame flash.
+  func resumeFromBackground() {
+    guard isPausedForBackground else { return }
+    isPausedForBackground = false
+    guard isStarted else { return }
+    startSubscriptions()
+  }
+
+  private func startSubscriptions() {
+    observationGeneration &+= 1
+    let generation = observationGeneration
+
+    setupWaypointService(generation: generation)
+    setupInstrumentTask()
+    setupAnchorService(hydrate: instrumentDampingService.state == nil)
+    observePreferences(generation: generation)
+  }
+
+  private func cancelSubscriptions() {
+    observationGeneration &+= 1
     instrumentTask?.cancel()
     instrumentTask = nil
     anchorObservationTask?.cancel()
@@ -124,7 +155,7 @@ final class ChartOverlayViewModel {
       _ = activeNavigationService.resolvedRoute
     } onChange: { [weak self] in
       Task { @MainActor [weak self] in
-        guard let self, self.isStarted, self.observationGeneration == generation else { return }
+        guard let self, self.isStarted, !self.isPausedForBackground, self.observationGeneration == generation else { return }
         self.syncActiveTargetVisualState()
         self.observeActiveNavigation(generation: generation)
       }
@@ -139,7 +170,7 @@ final class ChartOverlayViewModel {
       _ = waypointService.editPreview
     } onChange: { [weak self] in
       Task { @MainActor [weak self] in
-        guard let self, self.isStarted, self.observationGeneration == generation else { return }
+        guard let self, self.isStarted, !self.isPausedForBackground, self.observationGeneration == generation else { return }
         self.handleWaypointsChange(
           waypoints: self.waypointService.currentWaypoints,
           draftWaypoint: self.waypointService.draftWaypoint
@@ -242,15 +273,17 @@ final class ChartOverlayViewModel {
 
   // MARK: - Anchor Projection
 
-  private func setupAnchorService() {
-    handleAnchorStateChange()
+  private func setupAnchorService(hydrate: Bool) {
+    if hydrate {
+      handleAnchorStateChange()
+    }
 
-    // Subscribe synchronously so no anchor state change is missed between `start()` and the first Task tick.
-    let stateUpdates = anchorService.stateUpdates
+    // Subscribe synchronously without replaying the snapshot we already hydrated synchronously above.
+    let stateUpdates = anchorService.observeStateUpdates(replayCurrent: false)
     anchorObservationTask = TaskCancellable(Task { @MainActor [weak self] in
       for await _ in stateUpdates {
-        guard !Task.isCancelled else { break }
-        self?.handleAnchorStateChange()
+        guard !Task.isCancelled, let self, !self.isPausedForBackground else { break }
+        self.handleAnchorStateChange()
       }
     })
   }
@@ -312,17 +345,18 @@ final class ChartOverlayViewModel {
 
   private func setupInstrumentTask() {
     // Hydrate synchronously when an initial instrument state already exists so the first rendered frame
-    // matches waypoints and anchor hydration; the replayed stream element is a no-op thanks to `!=` guards.
+    // matches waypoints and anchor hydration; skip replaying that exact snapshot on the stream to avoid
+    // rebuilding the 64-pt accuracy polygon and anchor swing array twice.
     if let currentState = instrumentDampingService.state {
       refreshInstrumentVisualStates(state: currentState)
     } else if !isDataStale {
       isDataStale = true
     }
 
-    let stream = instrumentDampingService.observeState()
+    let stream = instrumentDampingService.observeState(replayCurrent: false)
     instrumentTask = TaskCancellable(Task { @MainActor [weak self] in
       for await state in stream {
-        guard !Task.isCancelled, let self else { break }
+        guard !Task.isCancelled, let self, !self.isPausedForBackground else { break }
         self.refreshInstrumentVisualStates(state: state)
       }
     })
@@ -419,7 +453,7 @@ final class ChartOverlayViewModel {
       _ = preferencesService.isCOGVectorTicksEnabled
     } onChange: { [weak self] in
       Task { @MainActor [weak self] in
-        guard let self, self.isStarted, self.observationGeneration == generation else { return }
+        guard let self, self.isStarted, !self.isPausedForBackground, self.observationGeneration == generation else { return }
         self.updateHeadingVector(state: self.instrumentDampingService.state)
         self.observePreferences(generation: generation)
       }

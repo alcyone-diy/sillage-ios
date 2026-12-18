@@ -42,9 +42,23 @@ struct SillageApp: App {
         appDelegate.handleProtectedDataAvailabilityChange()
         if case .ready(let container) = appDelegate.environment.state {
           container.anchorLiveActivityController.handleDidBecomeActive()
+          container.chartOverlayViewModel.resumeFromBackground()
+          container.chartViewModel.resumeFromBackground()
         }
       case .background:
+        if case .ready(let container) = appDelegate.environment.state {
+          container.chartOverlayViewModel.pauseForBackground()
+          container.chartViewModel.pauseForBackground()
+        }
         performEmergencySave()
+      case .inactive where oldPhase == .background:
+        // Rehydrate synchronously at `willEnterForeground` so the very first frame rendered during
+        // the foreground transition is already up to date, without touching `.active -> .inactive`
+        // (Control Center / notification banners).
+        if case .ready(let container) = appDelegate.environment.state {
+          container.chartOverlayViewModel.resumeFromBackground()
+          container.chartViewModel.resumeFromBackground()
+        }
       case .inactive:
         break
       @unknown default:
@@ -66,6 +80,13 @@ struct SillageApp: App {
           .onAppear {
             container.appViewModel.isReady = true
             container.appViewModel.processDeferredIntent()
+            if scenePhase == .background {
+              container.chartOverlayViewModel.pauseForBackground()
+              container.chartViewModel.pauseForBackground()
+            } else {
+              container.chartOverlayViewModel.resumeFromBackground()
+              container.chartViewModel.resumeFromBackground()
+            }
           }
           .environment(container.appViewModel)
           .environment(container.chartViewModel)
