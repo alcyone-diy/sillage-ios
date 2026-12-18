@@ -377,4 +377,92 @@ struct MBTilesDownloadWorkerOptimizationTests {
     #expect(!fm.fileExists(atPath: tmpURL.path + "-shm"))
     #expect(!fm.fileExists(atPath: tmpURL.path + "-journal"))
   }
+
+  private actor SlowFinalTilePipeline: TileFetchPipeline {
+    nonisolated let format: String = "png"
+    private let slowDelay: Duration
+
+    init(slowDelay: Duration) {
+      self.slowDelay = slowDelay
+    }
+
+    func fetchTileData(zoom: Int, x: Int, y: Int) async throws -> Data? {
+      try await Task.sleep(for: slowDelay)
+      return Data([0x89, 0x50, 0x4E, 0x47, UInt8(zoom & 0xFF), UInt8(x & 0xFF), UInt8(y & 0xFF)])
+    }
+  }
+
+  @Test("100% progress is emitted once and strictly after WAL finalization and close on nominal and full-resume paths")
+  func hundredPercentProgressEmittedOnlyAfterFinalizationAndClose() async throws {
+    let tempDir = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let tmpURL = tempDir.appendingPathComponent(".\(UUID().uuidString).mbtiles.tmp")
+    let worker = MBTilesDownloadWorker()
+    let bounds = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: 46.14, longitude: -1.18),
+      northEast: CLLocationCoordinate2D(latitude: 46.16, longitude: -1.16)
+    )
+
+    // Delay > 200ms throttle interval so the final loop iteration would emit a premature 1.0 without the guard.
+    let slowPipeline = SlowFinalTilePipeline(slowDelay: .milliseconds(250))
+
+    struct ProgressSnapshot: Sendable {
+      let percentage: Double
+      let walExists: Bool
+      let shmExists: Bool
+    }
+
+    let nominalEvents = OSAllocatedUnfairLock<[ProgressSnapshot]>(initialState: [])
+    try await worker.executeDownload(
+      bounds: bounds,
+      minZoom: 10,
+      maxZoom: 10,
+      destinationURL: tmpURL,
+      regionName: "Progress Ordering Nominal",
+      pipeline: slowPipeline
+    ) { progress in
+      let fm = FileManager.default
+      let snapshot = ProgressSnapshot(
+        percentage: progress.percentage,
+        walExists: fm.fileExists(atPath: tmpURL.path + "-wal"),
+        shmExists: fm.fileExists(atPath: tmpURL.path + "-shm")
+      )
+      nominalEvents.withLock { $0.append(snapshot) }
+    }
+
+    let recordedNominal = nominalEvents.withLock { $0 }
+    let nominalCompletions = recordedNominal.filter { $0.percentage >= 1.0 }
+    #expect(nominalCompletions.count == 1)
+    let finalNominal = try #require(recordedNominal.last)
+    #expect(finalNominal.percentage == 1.0)
+    #expect(!finalNominal.walExists)
+    #expect(!finalNominal.shmExists)
+
+    // Full-resume path (`missingCoordinates.isEmpty`) must also emit 1.0 once, after WAL finalization and close.
+    let resumeEvents = OSAllocatedUnfairLock<[ProgressSnapshot]>(initialState: [])
+    try await worker.executeDownload(
+      bounds: bounds,
+      minZoom: 10,
+      maxZoom: 10,
+      destinationURL: tmpURL,
+      regionName: "Progress Ordering Resume",
+      pipeline: MockTileFetchPipeline()
+    ) { progress in
+      let fm = FileManager.default
+      let snapshot = ProgressSnapshot(
+        percentage: progress.percentage,
+        walExists: fm.fileExists(atPath: tmpURL.path + "-wal"),
+        shmExists: fm.fileExists(atPath: tmpURL.path + "-shm")
+      )
+      resumeEvents.withLock { $0.append(snapshot) }
+    }
+
+    let recordedResume = resumeEvents.withLock { $0 }
+    #expect(recordedResume.count == 1)
+    let finalResume = try #require(recordedResume.first)
+    #expect(finalResume.percentage == 1.0)
+    #expect(!finalResume.walExists)
+    #expect(!finalResume.shmExists)
+  }
 }

@@ -157,12 +157,6 @@ public actor MBTilesDownloadWorker {
       Logger.offline.info("MBTiles '\(regionName, privacy: .public)': Total \(totalExpectedTiles, privacy: .public) tiles, existing \(existingKeys.count, privacy: .public), remaining to download: \(missingCoordinates.count, privacy: .public)")
 
       var completedTilesCount = totalExpectedTiles - missingCoordinates.count
-      reportProgress(
-        completedCount: completedTilesCount,
-        totalCount: totalExpectedTiles,
-        force: true,
-        handler: progressHandler
-      )
 
       if missingCoordinates.isEmpty {
         if isTemporaryDestination {
@@ -170,9 +164,22 @@ public actor MBTilesDownloadWorker {
         }
         try dbQueue.close()
         self.databaseQueue = nil
+        reportProgress(
+          completedCount: completedTilesCount,
+          totalCount: totalExpectedTiles,
+          force: true,
+          handler: progressHandler
+        )
         Logger.offline.info("MBTiles '\(regionName, privacy: .public)': All tiles already downloaded and verified.")
         return
       }
+
+      reportProgress(
+        completedCount: completedTilesCount,
+        totalCount: totalExpectedTiles,
+        force: true,
+        handler: progressHandler
+      )
 
       // 4. Bounded Concurrency TaskGroup (Strictly 2 concurrent operations)
       // No retry here: `TileFetchPipeline` owns retry/backoff; retrying again would multiply attempts and break
@@ -218,13 +225,15 @@ public actor MBTilesDownloadWorker {
             }
           }
 
-          // Throttled progress notification
-          reportProgress(
-            completedCount: completedTilesCount,
-            totalCount: totalExpectedTiles,
-            force: false,
-            handler: progressHandler
-          )
+          // Throttled progress notification (reserve 100% strictly for post-finalization & close).
+          if completedTilesCount < totalExpectedTiles {
+            reportProgress(
+              completedCount: completedTilesCount,
+              totalCount: totalExpectedTiles,
+              force: false,
+              handler: progressHandler
+            )
+          }
 
           // Schedule next tile
           if let nextCoord = iterator.next() {
