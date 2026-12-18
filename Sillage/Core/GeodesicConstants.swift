@@ -32,3 +32,40 @@ public enum GeodesicConstants {
     )
   }
 }
+
+/// Pre-computed scalar unit factors and fast-path extractors derived once from `Foundation.Measurement`
+/// (never manual `* .pi / 180` formulas) for 1 Hz geodesic, kinematic, and geomagnetic math boundaries.
+internal enum MeasurementMathBoundary {
+  nonisolated static let earthRadiusMeters: Double =
+    GeodesicConstants.earthMeanRadius.converted(to: .meters).value
+  nonisolated static let radiansPerDegree: Double =
+    Measurement(value: 1.0, unit: UnitAngle.degrees).converted(to: .radians).value
+  nonisolated static let degreesPerRadian: Double =
+    Measurement(value: 1.0, unit: UnitAngle.radians).converted(to: .degrees).value
+  nonisolated static let piRadians: Double =
+    Measurement(value: 180.0, unit: UnitAngle.degrees).converted(to: .radians).value
+  nonisolated static let twoPiRadians: Double =
+    Measurement(value: 360.0, unit: UnitAngle.degrees).converted(to: .radians).value
+  nonisolated static let kilometersPerMeter: Double =
+    Measurement(value: 1.0, unit: UnitLength.meters).converted(to: .kilometers).value
+
+  nonisolated static func meters(from length: Measurement<UnitLength>) -> Double {
+    length.unit == .meters ? length.value : length.converted(to: .meters).value
+  }
+
+  nonisolated static func metersPerSecond(from speed: Measurement<UnitSpeed>) -> Double {
+    speed.unit == .metersPerSecond ? speed.value : speed.converted(to: .metersPerSecond).value
+  }
+
+  nonisolated static func radians(from angle: Measurement<UnitAngle>) -> Double {
+    if angle.unit == .radians { return angle.value }
+    if angle.unit == .degrees { return angle.value * radiansPerDegree }
+    return angle.converted(to: .radians).value
+  }
+
+  nonisolated static func degrees(from angle: Measurement<UnitAngle>) -> Double {
+    if angle.unit == .degrees { return angle.value }
+    if angle.unit == .radians { return angle.value * degreesPerRadian }
+    return angle.converted(to: .degrees).value
+  }
+}

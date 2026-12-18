@@ -49,11 +49,15 @@ public struct ActiveLegMetrics: Sendable, Equatable {
 public enum ActiveLegEvaluator {
 
   /// Default arrival radius: the boat is "at" the waypoint once closer than this (0.1 nm).
+  /// Pre-computed in `.meters` so 1 Hz arrival checks compare directly against geodesic range without conversion.
   nonisolated public static let defaultArrivalRadius = Measurement<UnitLength>(value: 0.1, unit: .nauticalMiles)
+    .converted(to: .meters)
 
   /// Below this VMG the boat is not really closing in (beam reach to the mark, drifting): a TTG would be
   /// meaningless, and a near-zero VMG would otherwise yield an absurdly large one.
+  /// Pre-computed in `.metersPerSecond` so 1 Hz evaluations compare directly against sensor SOG without conversion.
   nonisolated public static let minimumVelocityMadeGoodForTimeToGo = Measurement<UnitSpeed>(value: 0.1, unit: .knots)
+    .converted(to: .metersPerSecond)
 
   /// Determines whether `state` qualifies to lock an unset direct-leg origin coordinate.
   ///
@@ -79,6 +83,32 @@ public enum ActiveLegEvaluator {
     origin: CLLocationCoordinate2D?,
     state: InstrumentState?
   ) -> ActiveLegMetrics {
+    evaluateCore(destination: destination, origin: origin, state: state) { current, validOrigin in
+      current.crossTrackError(from: validOrigin, to: destination)
+    }
+  }
+
+  /// Internal fast-path overload used by `ActiveNavigationService` with a cached `origin -> destination`
+  /// bearing. A `nil` `precomputedOriginToDestinationBearing` explicitly means no valid leg bearing exists
+  /// (e.g. `origin == destination` or `origin == nil`) and never falls back to recomputing `greatCircleBearing`.
+  nonisolated internal static func evaluate(
+    destination: CLLocationCoordinate2D,
+    origin: CLLocationCoordinate2D?,
+    precomputedOriginToDestinationBearing: Measurement<UnitAngle>?,
+    state: InstrumentState?
+  ) -> ActiveLegMetrics {
+    evaluateCore(destination: destination, origin: origin, state: state) { current, validOrigin in
+      guard let legBearing = precomputedOriginToDestinationBearing else { return nil }
+      return current.crossTrackError(from: validOrigin, legBearing: legBearing)
+    }
+  }
+
+  nonisolated private static func evaluateCore(
+    destination: CLLocationCoordinate2D,
+    origin: CLLocationCoordinate2D?,
+    state: InstrumentState?,
+    crossTrackError: (CLLocationCoordinate2D, CLLocationCoordinate2D) -> Measurement<UnitLength>?
+  ) -> ActiveLegMetrics {
     guard let state else { return .empty }
 
     switch state.gpsState {
@@ -94,7 +124,7 @@ public enum ActiveLegEvaluator {
       let bearing = current.greatCircleBearing(to: destination)
       let range = current.geodesicDistance(to: destination)
       let validOrigin = origin.flatMap { CLLocationCoordinate2DIsValid($0) ? $0 : nil }
-      let crossTrack = validOrigin.flatMap { current.crossTrackError(from: $0, to: destination) }
+      let crossTrack = validOrigin.flatMap { crossTrackError(current, $0) }
       let vmg = velocityMadeGood(state: state, bearingToWaypoint: bearing)
       return ActiveLegMetrics(
         bearingToWaypoint: bearing,
@@ -117,8 +147,8 @@ public enum ActiveLegEvaluator {
           let bearingToWaypoint else {
       return nil
     }
-    let offCourse = (cog - bearingToWaypoint).converted(to: .radians)
-    return sog * cos(offCourse.value)
+    let offCourseRadians = MeasurementMathBoundary.radians(from: cog - bearingToWaypoint)
+    return sog * cos(offCourseRadians)
   }
 
   /// TTG is derived from VMG, never from raw SOG: sailing away from the mark or tacking across it must not show a
@@ -130,9 +160,10 @@ public enum ActiveLegEvaluator {
     guard let range, let velocityMadeGood, velocityMadeGood >= minimumVelocityMadeGoodForTimeToGo else {
       return nil
     }
-    let metersPerSecond = velocityMadeGood.converted(to: .metersPerSecond).value
+    let metersPerSecond = MeasurementMathBoundary.metersPerSecond(from: velocityMadeGood)
+    let rangeMeters = MeasurementMathBoundary.meters(from: range)
     // No `Measurement` operator divides a length by a speed; this is the only raw-value step.
-    return Measurement(value: range.converted(to: .meters).value / metersPerSecond, unit: .seconds)
+    return Measurement(value: rangeMeters / metersPerSecond, unit: .seconds)
   }
 
   /// The boat has reached the waypoint. Only a healthy GPS may declare an arrival: a degraded or stale fix must never

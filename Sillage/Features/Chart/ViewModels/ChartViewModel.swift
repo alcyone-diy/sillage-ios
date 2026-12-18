@@ -137,7 +137,7 @@ final class ChartViewModel: ChartCameraControlling {
     )
   }
 
-  let calloutViewModel = MapCalloutViewModel()
+  let calloutViewModel: MapCalloutViewModel
   let measureToolViewModel = MeasureToolViewModel()
   let routeBuilderViewModel = RouteBuilderViewModel()
 
@@ -230,8 +230,12 @@ final class ChartViewModel: ChartCameraControlling {
     anchorService: AnchorService,
     waypointService: WaypointService,
     activeNavigationService: ActiveNavigationService,
+    magneticDeclinationService: MagneticDeclinationService,
     clock: any Clock<Duration> = ContinuousClock()
   ) {
+    self.calloutViewModel = MapCalloutViewModel(
+      magneticDeclinationService: magneticDeclinationService
+    )
     self.instrumentDampingService = instrumentDampingService
     self.preferencesService = preferencesService
     self.chartCatalogService = chartCatalogService

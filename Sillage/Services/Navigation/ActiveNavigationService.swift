@@ -154,9 +154,18 @@ public final class ActiveNavigationService {
   /// route progress writes, and deferred Go To origin locks) so concurrent transitions and instrument ticks can never
   /// reorder writes. Never cancelled directly and never propagates errors to subsequent queued writes.
   @ObservationIgnored private var persistenceTask: Task<Void, Never>?
+  private struct CachedLegBearing {
+    let origin: CLLocationCoordinate2D
+    let destination: CLLocationCoordinate2D
+    let bearing: Measurement<UnitAngle>?
+  }
+
   /// Incremented on every committed `activeNavigation` change so fire-and-forget route persistence tasks queued
   /// before a transition detect they are obsolete when their turn arrives in `persistenceTask`.
   @ObservationIgnored private var navigationGeneration: UInt64 = 0
+  /// Caches the static `origin -> destination` bearing across 1 Hz ticks, keyed directly by coordinate pair
+  /// so any programmatic route/waypoint mutation invalidates it immediately with zero stale-cache window.
+  @ObservationIgnored private var cachedLegBearing: CachedLegBearing?
   @ObservationIgnored private var latestObservedInstrumentState: InstrumentState?
   @ObservationIgnored private var isStarted: Bool = false
 
@@ -522,6 +531,9 @@ public final class ActiveNavigationService {
     if activeNavigation != next {
       navigationGeneration &+= 1
       activeNavigation = next
+      if next == nil {
+        cachedLegBearing = nil
+      }
     }
     let generation = navigationGeneration
     switch next {
@@ -700,9 +712,14 @@ public final class ActiveNavigationService {
         Logger.navigation.info("Locked deferred GoTo origin coordinate on first active GPS fix for waypoint \(leg.waypoint.id, privacy: .public).")
       }
 
+      let originBearing = cachedOriginToDestinationBearing(
+        from: leg.originCoordinate,
+        to: leg.waypoint.coordinate
+      )
       let evaluated = ActiveLegEvaluator.evaluate(
         destination: leg.waypoint.coordinate,
         origin: leg.originCoordinate,
+        precomputedOriginToDestinationBearing: originBearing,
         state: state
       )
       if metrics != evaluated {
@@ -723,14 +740,20 @@ public final class ActiveNavigationService {
         setActiveNavigation(.route(progress), persistRouteChange: true)
       }
 
-      guard let resolved = progress.resolved(in: route) else {
+      // Resolve leg endpoints in O(1) directly from live `route.points` (no reversed copy, zero stale geometry risk).
+      guard let endpoints = progress.resolvedLegEndpoints(in: route) else {
         clearInvalidActiveRoute()
         return
       }
 
+      let originBearing = cachedOriginToDestinationBearing(
+        from: endpoints.originCoordinate,
+        to: endpoints.target.coordinate
+      )
       let evaluated = ActiveLegEvaluator.evaluate(
-        destination: resolved.target.coordinate,
-        origin: resolved.originCoordinate,
+        destination: endpoints.target.coordinate,
+        origin: endpoints.originCoordinate,
+        precomputedOriginToDestinationBearing: originBearing,
         state: state
       )
       if metrics != evaluated {
@@ -744,8 +767,32 @@ public final class ActiveNavigationService {
       ) else {
         return
       }
+      // Full `ResolvedActiveRoute` is only needed once on waypoint passage.
+      guard let resolved = progress.resolved(in: route) else {
+        clearInvalidActiveRoute()
+        return
+      }
       handleRouteArrival(at: resolved)
     }
+  }
+
+  private func cachedOriginToDestinationBearing(
+    from origin: CLLocationCoordinate2D?,
+    to destination: CLLocationCoordinate2D
+  ) -> Measurement<UnitAngle>? {
+    guard let origin,
+          CLLocationCoordinate2DIsValid(origin),
+          CLLocationCoordinate2DIsValid(destination) else {
+      return nil
+    }
+    if let cached = cachedLegBearing,
+       cached.origin == origin,
+       cached.destination == destination {
+      return cached.bearing
+    }
+    let bearing = origin.greatCircleBearing(to: destination)
+    cachedLegBearing = CachedLegBearing(origin: origin, destination: destination, bearing: bearing)
+    return bearing
   }
 
   /// One advance per instrument update: a leg shorter than the arrival radius is skipped on the next update rather

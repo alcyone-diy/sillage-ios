@@ -178,4 +178,32 @@ extension ActiveRoute {
       travelPoints: travelPoints
     )
   }
+
+  /// Resolves only the active leg endpoints (`target`, `originCoordinate`) in O(1) directly from `route.points`
+  /// without allocating a reversed `travelPoints` copy, so 1 Hz evaluations always observe live route geometry.
+  nonisolated internal func resolvedLegEndpoints(
+    in route: Route
+  ) -> (target: RoutePoint, originCoordinate: CLLocationCoordinate2D?)? {
+    guard route.id == routeID else { return nil }
+    let count = route.points.count
+    guard targetIndex >= 0, targetIndex < count else { return nil }
+
+    let targetPointIndex = direction == .forward ? targetIndex : (count - 1 - targetIndex)
+    let target = route.points[targetPointIndex]
+
+    let originCoordinate: CLLocationCoordinate2D?
+    switch origin {
+    case .plannedPreviousPoint:
+      if targetIndex > 0 {
+        let previousPointIndex = direction == .forward ? (targetIndex - 1) : (count - targetIndex)
+        originCoordinate = route.points[previousPointIndex].coordinate
+      } else {
+        originCoordinate = nil
+      }
+    case .boat(let locked):
+      originCoordinate = locked
+    }
+
+    return (target: target, originCoordinate: originCoordinate)
+  }
 }

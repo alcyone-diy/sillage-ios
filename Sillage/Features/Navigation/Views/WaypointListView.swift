@@ -210,6 +210,7 @@ struct WaypointDetailContainer: View {
 
   let waypointID: String
   let initialWaypoint: Waypoint?
+  let magneticDeclinationService: MagneticDeclinationService
   @Environment(WaypointService.self) private var waypointService
   @Environment(ActiveNavigationService.self) private var activeNavigationService
   @Environment(ChartViewModel.self) private var chartViewModel
@@ -223,9 +224,14 @@ struct WaypointDetailContainer: View {
     let reloadTrigger: Int
   }
 
-  init(waypointID: String, waypoint: Waypoint? = nil) {
+  init(
+    waypointID: String,
+    waypoint: Waypoint? = nil,
+    magneticDeclinationService: MagneticDeclinationService
+  ) {
     self.waypointID = waypointID
     self.initialWaypoint = waypoint
+    self.magneticDeclinationService = magneticDeclinationService
   }
 
   var body: some View {
@@ -297,7 +303,8 @@ struct WaypointDetailContainer: View {
         waypointService: waypointService,
         activeNavigationService: activeNavigationService,
         editingWaypoint: waypointToUse,
-        startEditable: false
+        startEditable: false,
+        magneticDeclinationService: magneticDeclinationService
       )
       appViewModel.activeWaypointDetailViewModel = vm
       state = .loaded(vm)

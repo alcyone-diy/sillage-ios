@@ -22,7 +22,9 @@ public struct HeadingVectorData: Equatable, Sendable {
 /// based on navigation telemetry (SOG/COG), decoupling the heavy math from the ViewModels.
 public struct HeadingVectorPredictor: Sendable {
   
+  // Pre-computed in sensor base unit (`.metersPerSecond`) so 1 Hz predictions avoid per-fix unit conversion.
   private static let minimumPredictionSpeed = Measurement<UnitSpeed>(value: 0.5, unit: .knots)
+    .converted(to: .metersPerSecond)
   
   /// Predicts the vessel's future path based on current speed and course.
   /// - Parameters:
@@ -42,11 +44,14 @@ public struct HeadingVectorPredictor: Sendable {
     // Cut-off below 0.5 knots to avoid erratic spinning vectors when nearly stationary
     if sog < Self.minimumPredictionSpeed { return nil }
     
-    let speedInMps = sog.converted(to: .metersPerSecond).value
+    let speedInMps = MeasurementMathBoundary.metersPerSecond(from: sog)
     let totalDistanceMeters = speedInMps * timeHorizonSeconds
     let totalDistance = Measurement<UnitLength>(value: totalDistanceMeters, unit: .meters)
     
-    guard let endCoordinate = startCoordinate.rhumbCoordinate(atDistance: totalDistance, bearing: cog) else {
+    // Hoist origin and bearing trigonometric invariants out of the tick loop so multi-hour
+    // heading vectors compute `sin`/`cos`/`tan` of the vessel latitude and COG only once.
+    guard let projection = CLLocationCoordinate2D.RhumbLineProjection(origin: startCoordinate, bearing: cog),
+          let endCoordinate = projection.coordinate(atDistance: totalDistance) else {
       return nil
     }
     
@@ -63,7 +68,7 @@ public struct HeadingVectorPredictor: Sendable {
         let tickDistanceMeters = speedInMps * currentTickSeconds
         let tickDistance = Measurement<UnitLength>(value: tickDistanceMeters, unit: .meters)
         
-        if let tickCoord = startCoordinate.rhumbCoordinate(atDistance: tickDistance, bearing: cog) {
+        if let tickCoord = projection.coordinate(atDistance: tickDistance) {
           let isMajor = currentTickSeconds.truncatingRemainder(dividingBy: majorIntervalSeconds) == 0
           if isMajor {
             majorTicks.append(tickCoord)

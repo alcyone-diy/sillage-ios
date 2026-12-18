@@ -35,6 +35,10 @@ final class AppEnvironment {
   /// ships in the binary; the secret lives in the Keychain.
   public let geoGaragePartnerSecretService: any GeoGaragePartnerSecretServiceProtocol
 
+  /// Single geomagnetic declination actor shared across map callouts and waypoint editors so
+  /// `WMM.COF` is loaded and parsed at most once per app launch.
+  public let magneticDeclinationService: MagneticDeclinationService
+
   /// The app's single Keychain gateway, created once here and injected everywhere (no singleton).
   /// Never create another `KeychainManager` elsewhere: one actor instance serializes every `SecItem*` call.
   /// Collaborators take it as a required argument so tests must pass a mock instead of silently using the real Keychain.
@@ -120,6 +124,8 @@ final class AppEnvironment {
     self.offlineChartsProgressMonitor = OfflineChartsProgressMonitor()
     self.geoGaragePartnerSecretService = overrides.partnerSecretService
       ?? GeoGaragePartnerSecretService(keychainManager: keychainManager)
+    self.magneticDeclinationService = overrides.magneticDeclinationService
+      ?? MagneticDeclinationService()
 
     // Strip collaborators already materialized onto `self` so `self` remains the single source of truth.
     var remainingOverrides = overrides
@@ -130,6 +136,7 @@ final class AppEnvironment {
     remainingOverrides.isProtectedDataAvailable = nil
     remainingOverrides.offlineMapManager = nil
     remainingOverrides.partnerSecretService = nil
+    remainingOverrides.magneticDeclinationService = nil
     self.bootstrapOverrides = remainingOverrides
 
     // Pure synchronous callback wiring (no I/O, no KVO, no unstructured Task in `init`).
@@ -430,7 +437,8 @@ final class AppEnvironment {
     let appViewModel = AppViewModel(
       preferencesService: preferencesService,
       chartImportService: ChartImportService(chartStorageService: chartStorageService),
-      anchorService: anchorService
+      anchorService: anchorService,
+      magneticDeclinationService: self.magneticDeclinationService
     )
 
     navServices.instrumentDampingService.start()
@@ -458,7 +466,8 @@ final class AppEnvironment {
       chartCatalogService: chartCatalogService,
       anchorService: anchorService,
       waypointService: navServices.waypointService,
-      activeNavigationService: navServices.activeNavigationService
+      activeNavigationService: navServices.activeNavigationService,
+      magneticDeclinationService: self.magneticDeclinationService
     )
     let chartOverlayViewModel = ChartOverlayViewModel(
       instrumentDampingService: navServices.instrumentDampingService,

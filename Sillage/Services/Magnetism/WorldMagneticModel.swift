@@ -23,6 +23,43 @@ nonisolated public struct WorldMagneticModel: Sendable {
   public let releaseDate: String
 
   public static let maxDegree: Int = 12
+  private static let numTerms: Int = (maxDegree + 1) * (maxDegree + 2) / 2
+
+  // WGS-84 ellipsoid & geomagnetic reference parameters (matching NOAA MAG_SetDefaults).
+  private static let semiMajorAxisKm: Double = 6378.137
+  private static let flattening: Double = 1.0 / 298.257223563
+  private static let eccentricitySquared: Double = flattening * (2.0 - flattening)
+  private static let geomagneticMeanRadiusKm: Double = 6371.2
+
+  // Pre-computed Schmidt quasi-normalization ratios (91 constants for degree <= 12);
+  // depends only on (n, m), never on coordinate or date.
+  private static let schmidtQuasiNorm: [Double] = {
+    var table = [Double](repeating: 0.0, count: numTerms)
+    table[0] = 1.0
+    for n in 1...maxDegree {
+      let index = n * (n + 1) / 2
+      let idxPrev = (n - 1) * n / 2
+      table[index] = table[idxPrev] * Double(2 * n - 1) / Double(n)
+      for m in 1...n {
+        let i = n * (n + 1) / 2 + m
+        let iPrev = n * (n + 1) / 2 + m - 1
+        table[i] = table[iPrev] * sqrt(Double((n - m + 1) * (m == 1 ? 2 : 1)) / Double(n + m))
+      }
+    }
+    return table
+  }()
+
+  // Pre-computed Gauss-normalized Legendre recurrence coefficients k(n, m) = ((n-1)^2 - m^2) / ((2n-1)(2n-3)).
+  private static let legendreRecurrenceK: [Double] = {
+    var table = [Double](repeating: 0.0, count: numTerms)
+    for n in 2...maxDegree {
+      for m in 0...(n - 2) {
+        let index = n * (n + 1) / 2 + m
+        table[index] = Double((n - 1) * (n - 1) - m * m) / Double((2 * n - 1) * (2 * n - 3))
+      }
+    }
+    return table
+  }()
 
   // Flat arrays for spherical harmonic coefficients up to degree 12.
   // Index formula: n * (n + 1) / 2 + m
@@ -146,21 +183,15 @@ nonisolated public struct WorldMagneticModel: Sendable {
     guard latitudeDegrees >= -90.0 && latitudeDegrees <= 90.0 else { return nil }
     guard longitudeDegrees >= -180.0 && longitudeDegrees <= 180.0 else { return nil }
 
-    // WGS-84 ellipsoid parameters (matching NOAA MAG_SetDefaults)
-    let a = 6378.137 // semi-major axis (km)
-    let fla = 1.0 / 298.257223563 // flattening
-    let epssq = fla * (2.0 - fla) // first eccentricity squared
-    let re = 6371.2 // geomagnetic mean radius of Earth (km)
-
-    let phiRad = Measurement(value: latitudeDegrees, unit: UnitAngle.degrees).converted(to: .radians).value
+    let phiRad = latitudeDegrees * MeasurementMathBoundary.radiansPerDegree
     let cosLat = cos(phiRad)
     let sinLat = sin(phiRad)
-    let altKm = Measurement(value: altitudeMeters, unit: UnitLength.meters).converted(to: .kilometers).value
+    let altKm = altitudeMeters * MeasurementMathBoundary.kilometersPerMeter
 
     // Geodetic to Spherical conversion
-    let rc = a / sqrt(1.0 - epssq * sinLat * sinLat)
+    let rc = Self.semiMajorAxisKm / sqrt(1.0 - Self.eccentricitySquared * sinLat * sinLat)
     let xp = (rc + altKm) * cosLat
-    let zp = (rc * (1.0 - epssq) + altKm) * sinLat
+    let zp = (rc * (1.0 - Self.eccentricitySquared) + altKm) * sinLat
     let r = sqrt(xp * xp + zp * zp)
     guard r > 0 else { return nil }
 
@@ -175,14 +206,24 @@ nonisolated public struct WorldMagneticModel: Sendable {
 
     // Compute relative radius powers: (re / r)^(n + 2)
     var relRadiusPower = [Double](repeating: 0.0, count: Self.maxDegree + 1)
-    let ratio = re / r
+    let ratio = Self.geomagneticMeanRadiusKm / r
     relRadiusPower[0] = ratio * ratio
     for n in 1...Self.maxDegree {
       relRadiusPower[n] = relRadiusPower[n - 1] * ratio
     }
 
-    // Longitude in radians
-    let lonRad = Measurement(value: longitudeDegrees, unit: UnitAngle.degrees).converted(to: .radians).value
+    // Longitude in radians and pre-computed cos/sin(m * lon) for m = 0...12
+    // (13 exact trig pairs instead of 90 redundant evaluations inside the (n, m) loop).
+    let lonRad = longitudeDegrees * MeasurementMathBoundary.radiansPerDegree
+    var cosMLonTable = [Double](repeating: 0.0, count: Self.maxDegree + 1)
+    var sinMLonTable = [Double](repeating: 0.0, count: Self.maxDegree + 1)
+    cosMLonTable[0] = 1.0
+    sinMLonTable[0] = 0.0
+    for m in 1...Self.maxDegree {
+      let mLon = Double(m) * lonRad
+      cosMLonTable[m] = cos(mLon)
+      sinMLonTable[m] = sin(mLon)
+    }
 
     // Spherical harmonics summation (NOAA MAG_Summation)
     var bxSph = 0.0
@@ -190,21 +231,26 @@ nonisolated public struct WorldMagneticModel: Sendable {
     var bzSph = 0.0
 
     for n in 1...Self.maxDegree {
+      let relRadiusPowerN = relRadiusPower[n]
+      let nPlusOne = Double(n + 1)
+      let rowOffset = n * (n + 1) / 2
       for m in 0...n {
-        let index = n * (n + 1) / 2 + m
+        let index = rowOffset + m
         let gnm = g[index] + dt * dg[index]
         let hnm = h[index] + dt * dh[index]
-        let cosMLon = cos(Double(m) * lonRad)
-        let sinMLon = sin(Double(m) * lonRad)
+        let cosMLon = cosMLonTable[m]
+        let sinMLon = sinMLonTable[m]
+        let gCosPlusHSin = gnm * cosMLon + hnm * sinMLon
+        let p = pcup[index]
 
         // Radial component Bz (Down in spherical coords)
-        bzSph -= relRadiusPower[n] * (gnm * cosMLon + hnm * sinMLon) * Double(n + 1) * pcup[index]
+        bzSph -= relRadiusPowerN * gCosPlusHSin * nPlusOne * p
 
         // Longitudinal component By (East in spherical coords before 1/cos(phi))
-        bySph += relRadiusPower[n] * (gnm * sinMLon - hnm * cosMLon) * Double(m) * pcup[index]
+        bySph += relRadiusPowerN * (gnm * sinMLon - hnm * cosMLon) * Double(m) * p
 
         // Latitudinal component Bx (North in spherical coords)
-        bxSph -= relRadiusPower[n] * (gnm * cosMLon + hnm * sinMLon) * dpcup[index]
+        bxSph -= relRadiusPowerN * gCosPlusHSin * dpcup[index]
       }
     }
 
@@ -219,16 +265,14 @@ nonisolated public struct WorldMagneticModel: Sendable {
     let by = bySph                                // East
 
     let declinationRadians = atan2(by, bx)
-    return Measurement(value: declinationRadians, unit: UnitAngle.radians).converted(to: .degrees).value
+    return declinationRadians * MeasurementMathBoundary.degreesPerRadian
   }
 
   // MARK: - Legendre Polynomials (NOAA MAG_PcupLow algorithm)
 
   private func computeLegendre(sinLatitude x: Double) -> (p: [Double], dp: [Double]) {
-    let numTerms = (Self.maxDegree + 1) * (Self.maxDegree + 2) / 2
-    var pcup = [Double](repeating: 0.0, count: numTerms)
-    var dpcup = [Double](repeating: 0.0, count: numTerms)
-    var schmidt = [Double](repeating: 0.0, count: numTerms)
+    var pcup = [Double](repeating: 0.0, count: Self.numTerms)
+    var dpcup = [Double](repeating: 0.0, count: Self.numTerms)
 
     pcup[0] = 1.0
     dpcup[0] = 0.0
@@ -236,24 +280,27 @@ nonisolated public struct WorldMagneticModel: Sendable {
 
     // Gauss-normalized associated Legendre functions recurrence
     for n in 1...Self.maxDegree {
+      let rowOffset = n * (n + 1) / 2
+      let prevRowOffset = (n - 1) * n / 2
+      let prev2RowOffset = (n - 2) * (n - 1) / 2
       for m in 0...n {
-        let index = n * (n + 1) / 2 + m
+        let index = rowOffset + m
         if n == m {
-          let idxPrev = (n - 1) * n / 2 + m - 1
+          let idxPrev = prevRowOffset + m - 1
           pcup[index] = z * pcup[idxPrev]
           dpcup[index] = z * dpcup[idxPrev] + x * pcup[idxPrev]
         } else if n == 1 && m == 0 {
-          let idxPrev = (n - 1) * n / 2 + m
+          let idxPrev = prevRowOffset + m
           pcup[index] = x * pcup[idxPrev]
           dpcup[index] = x * dpcup[idxPrev] - z * pcup[idxPrev]
         } else if n > 1 && n != m {
-          let idx1 = (n - 2) * (n - 1) / 2 + m
-          let idx2 = (n - 1) * n / 2 + m
+          let idx2 = prevRowOffset + m
           if m > n - 2 {
             pcup[index] = x * pcup[idx2]
             dpcup[index] = x * dpcup[idx2] - z * pcup[idx2]
           } else {
-            let k = Double((n - 1) * (n - 1) - m * m) / Double((2 * n - 1) * (2 * n - 3))
+            let idx1 = prev2RowOffset + m
+            let k = Self.legendreRecurrenceK[index]
             pcup[index] = x * pcup[idx2] - k * pcup[idx1]
             dpcup[index] = x * dpcup[idx2] - z * pcup[idx2] - k * dpcup[idx1]
           }
@@ -261,26 +308,12 @@ nonisolated public struct WorldMagneticModel: Sendable {
       }
     }
 
-    // Schmidt quasi-normalization ratios
-    schmidt[0] = 1.0
-    for n in 1...Self.maxDegree {
-      let index = n * (n + 1) / 2
-      let idxPrev = (n - 1) * n / 2
-      schmidt[index] = schmidt[idxPrev] * Double(2 * n - 1) / Double(n)
-      for m in 1...n {
-        let i = n * (n + 1) / 2 + m
-        let iPrev = n * (n + 1) / 2 + m - 1
-        schmidt[i] = schmidt[iPrev] * sqrt(Double((n - m + 1) * (m == 1 ? 2 : 1)) / Double(n + m))
-      }
-    }
-
-    // Convert Gauss-normalized functions to Schmidt quasi-normalized version
-    for n in 1...Self.maxDegree {
-      for m in 0...n {
-        let index = n * (n + 1) / 2 + m
-        pcup[index] = pcup[index] * schmidt[index]
-        dpcup[index] = -dpcup[index] * schmidt[index]
-      }
+    // Convert Gauss-normalized functions to Schmidt quasi-normalized version using pre-computed table
+    let schmidt = Self.schmidtQuasiNorm
+    for index in 1..<Self.numTerms {
+      let factor = schmidt[index]
+      pcup[index] *= factor
+      dpcup[index] = -dpcup[index] * factor
     }
 
     return (pcup, dpcup)

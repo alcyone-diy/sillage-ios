@@ -271,7 +271,8 @@ struct CommandPanelView: View {
     case .waypointDetail(let id, let waypoint):
       WaypointDetailContainer(
         waypointID: id,
-        waypoint: waypoint
+        waypoint: waypoint,
+        magneticDeclinationService: appEnvironment.magneticDeclinationService
       )
     case .waypointDraft(let item):
       if let draftViewModel = appViewModel.activeWaypointDetailViewModel {

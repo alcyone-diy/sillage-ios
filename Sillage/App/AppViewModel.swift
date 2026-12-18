@@ -33,6 +33,7 @@ final class AppViewModel {
   private var preferencesService: PreferencesServiceProtocol
   private let chartImportService: ChartImportService
   private let anchorService: AnchorService?
+  private let magneticDeclinationService: MagneticDeclinationService
 
   var importError: ChartImportError?
   var showImportError: Bool = false
@@ -68,11 +69,13 @@ final class AppViewModel {
   init(
     preferencesService: PreferencesServiceProtocol,
     chartImportService: ChartImportService? = nil,
-    anchorService: AnchorService? = nil
+    anchorService: AnchorService? = nil,
+    magneticDeclinationService: MagneticDeclinationService
   ) {
     self.preferencesService = preferencesService
     self.chartImportService = chartImportService ?? ChartImportService()
     self.anchorService = anchorService
+    self.magneticDeclinationService = magneticDeclinationService
     self.isGloveModeEnabled = preferencesService.gloveModeEnabled
   }
 
@@ -86,7 +89,8 @@ final class AppViewModel {
     let newVM = WaypointDetailViewModel(
       waypointService: waypointService,
       defaultName: item.defaultName,
-      initialCoordinate: item.coordinate
+      initialCoordinate: item.coordinate,
+      magneticDeclinationService: magneticDeclinationService
     )
     activeWaypointDetailViewModel = newVM
     return newVM

@@ -23,6 +23,7 @@ extension ChartViewModel {
     waypointService: WaypointService? = nil,
     activeNavigationService: ActiveNavigationService? = nil,
     chartCatalogService: ChartCatalogService? = nil,
+    magneticDeclinationService: MagneticDeclinationService = MagneticDeclinationService(),
     configuration: AppConfiguration = AppConfiguration(geoGarageClientID: "test_client_id"),
     clock: any Clock<Duration> = ContinuousClock(),
     autoStart: Bool = true
@@ -47,6 +48,7 @@ extension ChartViewModel {
       anchorService: anchorService,
       waypointService: resolvedWaypointService,
       activeNavigationService: resolvedActiveNavigationService,
+      magneticDeclinationService: magneticDeclinationService,
       clock: clock
     )
     // Mirrors the app bootstrap; pass `autoStart: false` to exercise the pure-init contract.

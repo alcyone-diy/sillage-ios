@@ -211,16 +211,19 @@ final class InstrumentDampingService<C: Clock & Sendable> where C.Duration == Du
     // 2. Course Over Ground (COG) Smoothing via Vector Circular Average
     if courseState == .active {
       if cogDampingDuration <= 0 {
-        // Damping bypassed: pass raw fix COG directly
+        // Damping bypassed: pass raw fix COG directly, unified in `.degrees` so downstream
+        // 1 Hz consumers never incur unit conversions.
         courseOverGroundBuffer.removeAll()
-        finalCourseOverGround = fix.courseOverGround
+        finalCourseOverGround = fix.courseOverGround.map {
+          $0.unit == .degrees ? $0 : $0.converted(to: .degrees)
+        }
         lastSmoothedCourseOverGround = finalCourseOverGround
       } else {
         let now = clock.now
         courseOverGroundBuffer.removeAll { $0.timestamp.duration(to: now) > .seconds(cogDampingDuration) }
         
         if let course = fix.courseOverGround {
-          let radians = course.converted(to: .radians).value
+          let radians = MeasurementMathBoundary.radians(from: course)
           courseOverGroundBuffer.append((timestamp: now, cosX: cos(radians), sinY: sin(radians)))
         }
         
@@ -244,10 +247,13 @@ final class InstrumentDampingService<C: Clock & Sendable> where C.Duration == Du
             finalCourseOverGround = nil
             lastSmoothedCourseOverGround = nil
           } else {
-            var smoothedAngle = atan2(meanY, meanX)
-            if smoothedAngle < 0 { smoothedAngle += .pi * 2 }
+            var smoothedDegrees = atan2(meanY, meanX) * MeasurementMathBoundary.degreesPerRadian
+            if smoothedDegrees < 0 { smoothedDegrees += 360.0 }
+            // Guard against tiny negative values rounding to 360.0 or IEEE-754 `-0.0`.
+            if smoothedDegrees >= 360.0 { smoothedDegrees -= 360.0 }
+            if smoothedDegrees == 0 { smoothedDegrees = 0.0 }
 
-            finalCourseOverGround = Measurement(value: smoothedAngle, unit: .radians)
+            finalCourseOverGround = Measurement(value: smoothedDegrees, unit: .degrees)
             lastSmoothedCourseOverGround = finalCourseOverGround
           }
         }
@@ -421,7 +427,8 @@ final class InstrumentDampingService<C: Clock & Sendable> where C.Duration == Du
     } else if newState.smoothedSOG != currentState.smoothedSOG { return true }
     
     if let newCOG = newState.smoothedCOG, let currentCOG = currentState.smoothedCOG {
-      let diffDegrees = abs((newCOG - currentCOG).converted(to: .degrees).value).truncatingRemainder(dividingBy: 360)
+      let deltaDegrees = MeasurementMathBoundary.degrees(from: newCOG - currentCOG)
+      let diffDegrees = abs(deltaDegrees).truncatingRemainder(dividingBy: 360)
       let shortestArc = Measurement<UnitAngle>(value: diffDegrees > 180 ? 360 - diffDegrees : diffDegrees, unit: .degrees)
       if shortestArc >= courseUpdateThreshold { return true }
     } else if newState.smoothedCOG != currentState.smoothedCOG { return true }

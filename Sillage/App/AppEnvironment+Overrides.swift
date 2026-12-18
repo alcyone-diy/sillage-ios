@@ -32,6 +32,7 @@ extension AppEnvironment {
     var anchorAlertOrchestrator: (any AnchorAlertOrchestrating)? = nil
     var anchorLiveActivityClient: (any AnchorLiveActivityClientProtocol)? = nil
     var positioningService: (any PositioningService)? = nil
+    var magneticDeclinationService: MagneticDeclinationService? = nil
     var chartDownloaderSessionConfiguration: URLSessionConfiguration? = nil
     var isProtectedDataAvailable: (@MainActor () -> Bool)? = nil
 
