@@ -8,6 +8,7 @@
 //  See LICENSE file in the project root for full license information.
 //
 
+import CoreLocation
 import Foundation
 import GRDB
 import OSLog
@@ -134,6 +135,55 @@ public struct TrackService: Sendable {
         .order(TrackPointRecord.Columns.timestamp_unix.asc)
         .fetchAll(db)
       return records.map { $0.domainModel }
+    }
+  }
+
+  /// Streams track coordinates directly from SQLite and decimates them on the fly, avoiding
+  /// materializing full `[TrackPoint]` arrays in RAM for multi-week offshore passages.
+  /// Always retains the exact first and last coordinate of every segment.
+  /// - Parameters:
+  ///   - sessionID: The unique identifier of the track session.
+  ///   - maxPointCount: Target maximum number of sampled points before stride decimation kicks in.
+  /// - Returns: A `TrackGeometry` containing at least one valid segment (≥ 2 coordinates), or `nil`.
+  public func fetchTrackGeometry(
+    for sessionID: String,
+    maxPointCount: Int = TrackGeometryBuilder.defaultMaxPointCount
+  ) async throws -> TrackGeometry? {
+    try await databaseManager.reader.read { db in
+      let totalCount = try TrackPointRecord
+        .filter(TrackPointRecord.Columns.sessionID == sessionID)
+        .fetchCount(db)
+      guard totalCount >= 2 else { return nil }
+
+      // Read only the three geometric columns in composite-index order (sessionID, segmentIndex, timestamp_unix)
+      // through a reusable GRDB Row cursor so peak memory stays bounded by maxPointCount (~160 KB).
+      let request = TrackPointRecord
+        .select(
+          TrackPointRecord.Columns.segmentIndex,
+          TrackPointRecord.Columns.latitude_deg,
+          TrackPointRecord.Columns.longitude_deg
+        )
+        .filter(TrackPointRecord.Columns.sessionID == sessionID)
+        .order(
+          TrackPointRecord.Columns.segmentIndex.asc,
+          TrackPointRecord.Columns.timestamp_unix.asc
+        )
+      let cursor = try Row.fetchCursor(db, request)
+
+      var builder = TrackGeometryBuilder.StreamingBuilder(
+        totalPointCount: totalCount,
+        maxPointCount: maxPointCount
+      )
+      while let row = try cursor.next() {
+        let segmentIndex: Int = row[0]
+        let latitude: CLLocationDegrees = row[1]
+        let longitude: CLLocationDegrees = row[2]
+        builder.append(
+          segmentIndex: segmentIndex,
+          coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+        )
+      }
+      return builder.finish()
     }
   }
   

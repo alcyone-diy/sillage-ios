@@ -10,7 +10,6 @@
 
 import Foundation
 import GRDB
-import CoreLocation
 
 public enum GPXExportError: Error {
   case emptyTrack
@@ -18,6 +17,11 @@ public enum GPXExportError: Error {
 }
 
 public struct GPXExportService: Sendable {
+  /// Pre-computed divisor derived once from `Foundation.Measurement` at the GPX serialization boundary.
+  /// Dividing by this coefficient matches `UnitConverterLinear.value(fromBaseUnitValue:)` bit-for-bit.
+  private nonisolated static let metersPerSecondPerKnot: Double =
+    Measurement(value: 1.0, unit: UnitSpeed.knots).converted(to: .metersPerSecond).value
+
   // Added sessionID and sessionName to uniquely identify and properly name the trace in the GPX file.
   /// Exports track points from a database cursor into a GPX file.
   /// - Parameters:
@@ -66,6 +70,8 @@ public struct GPXExportService: Sendable {
       let isoFormatter = ISO8601DateFormatter()
 
       var pointBuffer = ""
+      // Pre-allocate once for a 500-point XML batch (~330 B/point with SOG + COG) and reuse across flushes.
+      pointBuffer.reserveCapacity(180_000)
       var count = 0
       var currentSegmentIndex: Int?
       let total = totalCount ?? 0
@@ -75,33 +81,30 @@ public struct GPXExportService: Sendable {
         // Strict cooperative cancellation check to immediately abort on user cancel
         try Task.checkCancellation()
 
-        let point = record.domainModel
-        if let activeSegment = currentSegmentIndex, point.segmentIndex != activeSegment {
+        if let activeSegment = currentSegmentIndex, record.segmentIndex != activeSegment {
           pointBuffer += "\n          </trkseg>\n          <trkseg>"
         }
-        currentSegmentIndex = point.segmentIndex
+        currentSegmentIndex = record.segmentIndex
 
-        let latString = String(format: "%.6f", locale: enUSLocale, point.coordinate.latitude)
-        let lonString = String(format: "%.6f", locale: enUSLocale, point.coordinate.longitude)
-        let timeString = isoFormatter.string(from: point.timestamp)
+        let latString = String(format: "%.6f", locale: enUSLocale, record.latitude_deg)
+        let lonString = String(format: "%.6f", locale: enUSLocale, record.longitude_deg)
+        let timeString = isoFormatter.string(from: Date(timeIntervalSince1970: record.timestamp_unix))
 
         pointBuffer += "\n      <trkpt lat=\"\(latString)\" lon=\"\(lonString)\">"
         pointBuffer += "\n        <time>\(timeString)</time>"
         pointBuffer += "\n        <extensions>"
 
-        let horizontalAccuracyString = String(format: "%.1f", locale: enUSLocale, point.horizontalAccuracy.converted(to: .meters).value)
+        let horizontalAccuracyString = String(format: "%.1f", locale: enUSLocale, record.horizontalAccuracy_m)
         pointBuffer += "\n          <sillage:accuracy unit=\"meter\">\(horizontalAccuracyString)</sillage:accuracy>"
 
-        if point.speedOverGround != nil || point.courseOverGround != nil {
-          if let speedOverGround = point.speedOverGround {
-            let sogString = String(format: "%.2f", locale: enUSLocale, speedOverGround.converted(to: .knots).value)
-            pointBuffer += "\n          <sillage:sog unit=\"knot\">\(sogString)</sillage:sog>"
-          }
+        if let speedOverGroundMps = record.speedOverGround_mps {
+          let sogString = String(format: "%.2f", locale: enUSLocale, speedOverGroundMps / Self.metersPerSecondPerKnot)
+          pointBuffer += "\n          <sillage:sog unit=\"knot\">\(sogString)</sillage:sog>"
+        }
 
-          if let courseOverGround = point.courseOverGround {
-            let cogString = String(format: "%.1f", locale: enUSLocale, courseOverGround.converted(to: .degrees).value)
-            pointBuffer += "\n          <sillage:cog unit=\"degree\">\(cogString)</sillage:cog>"
-          }
+        if let courseOverGroundDeg = record.courseOverGround_deg {
+          let cogString = String(format: "%.1f", locale: enUSLocale, courseOverGroundDeg)
+          pointBuffer += "\n          <sillage:cog unit=\"degree\">\(cogString)</sillage:cog>"
         }
 
         pointBuffer += "\n        </extensions>"
@@ -113,7 +116,7 @@ public struct GPXExportService: Sendable {
           if let bufferData = pointBuffer.data(using: .utf8) {
             try fileHandle.write(contentsOf: bufferData)
           }
-          pointBuffer = ""
+          pointBuffer.removeAll(keepingCapacity: true)
 
           // Throttling: Emit progress only if it advanced by >= 1% to save CPU & battery
           if total > 0 {

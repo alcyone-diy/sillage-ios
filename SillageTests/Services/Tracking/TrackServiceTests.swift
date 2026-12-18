@@ -555,5 +555,319 @@ struct TrackServiceTests {
     let modified = await iterator.next()
     #expect(modified??.name == "Second Name")
   }
+
+  // MARK: - Streaming Track Geometry & GPX Export Parity
+
+  @Test("fetchTrackGeometry returns nil for empty, single-point, and isolated single-point-segment tracks")
+  func testFetchTrackGeometryReturnsNilForDegenerateTracks() async throws {
+    let dbManager = try makeDatabaseManager()
+    let trackService = TrackService(databaseManager: dbManager)
+
+    let emptyID = "geometry-empty"
+    let singleID = "geometry-single"
+    let isolatedID = "geometry-isolated"
+
+    try await dbManager.write { db in
+      try TrackSessionRecord(id: emptyID, startTime: Date()).insert(db)
+      try TrackSessionRecord(id: singleID, startTime: Date()).insert(db)
+      try TrackSessionRecord(id: isolatedID, startTime: Date()).insert(db)
+
+      try TrackPointRecord(
+        id: nil,
+        sessionID: singleID,
+        timestamp: Date(timeIntervalSince1970: 1_000),
+        segmentIndex: 0,
+        coordinate: CLLocationCoordinate2D(latitude: 46.1, longitude: -1.1),
+        horizontalAccuracy: Measurement(value: 5.0, unit: .meters)
+      ).insert(db)
+
+      for seg in 0..<3 {
+        try TrackPointRecord(
+          id: nil,
+          sessionID: isolatedID,
+          timestamp: Date(timeIntervalSince1970: Double(1_000 + seg * 10)),
+          segmentIndex: seg,
+          coordinate: CLLocationCoordinate2D(latitude: 46.1 + Double(seg) * 0.1, longitude: -1.1),
+          horizontalAccuracy: Measurement(value: 5.0, unit: .meters)
+        ).insert(db)
+      }
+    }
+
+    #expect(try await trackService.fetchTrackGeometry(for: emptyID) == nil)
+    #expect(try await trackService.fetchTrackGeometry(for: singleID) == nil)
+    #expect(try await trackService.fetchTrackGeometry(for: isolatedID) == nil)
+  }
+
+  @Test("fetchTrackGeometry streams and decimates multi-segment tracks while always preserving first and last point of every segment")
+  func testFetchTrackGeometryPreservesFirstAndLastOfEverySegmentUnderDecimation() async throws {
+    let dbManager = try makeDatabaseManager()
+    let trackService = TrackService(databaseManager: dbManager)
+    let sessionID = "geometry-decimated-multiseg"
+
+    // 4 segments total (103 points, maxPointCount = 10 -> stride = 10):
+    // - Segment 0: 35 points (indices 0...34 -> end index 34 not divisible by 10)
+    // - Segment 1: 1 isolated point (index 35 -> must be discarded without polluting bounds/antimeridian)
+    // - Segment 2: 2 points (indices 36...37 -> neither divisible by 10, must still retain both endpoints)
+    // - Segment 3: 65 points (indices 38...102 -> start 38 and end 102 not divisible by 10)
+    let seg0Coords = (0..<35).map { i in
+      CLLocationCoordinate2D(latitude: 46.0 + Double(i) * 0.001, longitude: -1.5 + Double(i) * 0.001)
+    }
+    let isolatedCoord = CLLocationCoordinate2D(latitude: -40.0, longitude: 179.0)
+    let seg2Coords = [
+      CLLocationCoordinate2D(latitude: 46.20, longitude: -1.20),
+      CLLocationCoordinate2D(latitude: 46.21, longitude: -1.19)
+    ]
+    let seg3Coords = (0..<65).map { i in
+      CLLocationCoordinate2D(latitude: 46.30 + Double(i) * 0.001, longitude: -1.10 + Double(i) * 0.001)
+    }
+
+    try await dbManager.write { db in
+      try TrackSessionRecord(id: sessionID, startTime: Date(timeIntervalSince1970: 1_000)).insert(db)
+      var t: TimeInterval = 1_000
+      for coord in seg0Coords {
+        try TrackPointRecord(
+          id: nil,
+          sessionID: sessionID,
+          timestamp: Date(timeIntervalSince1970: t),
+          segmentIndex: 0,
+          coordinate: coord,
+          horizontalAccuracy: Measurement(value: 5.0, unit: .meters)
+        ).insert(db)
+        t += 1
+      }
+      try TrackPointRecord(
+        id: nil,
+        sessionID: sessionID,
+        timestamp: Date(timeIntervalSince1970: t),
+        segmentIndex: 1,
+        coordinate: isolatedCoord,
+        horizontalAccuracy: Measurement(value: 5.0, unit: .meters)
+      ).insert(db)
+      t += 1
+      for coord in seg2Coords {
+        try TrackPointRecord(
+          id: nil,
+          sessionID: sessionID,
+          timestamp: Date(timeIntervalSince1970: t),
+          segmentIndex: 2,
+          coordinate: coord,
+          horizontalAccuracy: Measurement(value: 5.0, unit: .meters)
+        ).insert(db)
+        t += 1
+      }
+      for coord in seg3Coords {
+        try TrackPointRecord(
+          id: nil,
+          sessionID: sessionID,
+          timestamp: Date(timeIntervalSince1970: t),
+          segmentIndex: 3,
+          coordinate: coord,
+          horizontalAccuracy: Measurement(value: 5.0, unit: .meters)
+        ).insert(db)
+        t += 1
+      }
+    }
+
+    let geometry = try #require(
+      try await trackService.fetchTrackGeometry(for: sessionID, maxPointCount: 10)
+    )
+
+    // Segment 1 (isolated 1-point outlier) must be dropped, leaving segments 0, 2, 3.
+    #expect(geometry.segments.count == 3)
+
+    // Segment 0: indices 0, 10, 20, 30, 34 -> 5 points, exact first and last preserved.
+    #expect(geometry.segments[0].count == 5)
+    #expect(geometry.segments[0].first == seg0Coords.first)
+    #expect(geometry.segments[0].last == seg0Coords.last)
+
+    // Segment 2: indices 36, 37 -> both preserved even though stride = 10.
+    #expect(geometry.segments[1] == seg2Coords)
+
+    // Segment 3: indices 38, 40, 50, 60, 70, 80, 90, 100, 102 -> 9 points, exact first and last preserved.
+    #expect(geometry.segments[2].count == 9)
+    #expect(geometry.segments[2].first == seg3Coords.first)
+    #expect(geometry.segments[2].last == seg3Coords.last)
+
+    // Bounds must match the retained segments only (not polluted by isolated outlier at -40, 179).
+    let bounds = try #require(geometry.bounds)
+    #expect(bounds.southWest == seg0Coords.first)
+    #expect(bounds.northEast == seg3Coords.last)
+  }
+
+  @Test("fetchTrackGeometry avoids duplicate segment endpoints when stride lands on segment end")
+  func testFetchTrackGeometryNoDuplicateEndpointsWhenAlignedWithStride() async throws {
+    let dbManager = try makeDatabaseManager()
+    let trackService = TrackService(databaseManager: dbManager)
+    let sessionID = "geometry-stride-aligned"
+
+    // 20 points total, maxPointCount = 4 -> stride = 5.
+    // Segment 0: indices 0...10 (11 points -> 0, 5, 10: last index 10 is already on stride).
+    // Segment 1: indices 11...19 (9 points -> 11, 15, 19).
+    let sourceCoords = (0..<20).map { i in
+      CLLocationCoordinate2D(latitude: 46.0 + Double(i) * 0.01, longitude: -1.0)
+    }
+    try await dbManager.write { db in
+      try TrackSessionRecord(id: sessionID, startTime: Date(timeIntervalSince1970: 1_000)).insert(db)
+      for (i, coord) in sourceCoords.enumerated() {
+        let segmentIndex = i <= 10 ? 0 : 1
+        try TrackPointRecord(
+          id: nil,
+          sessionID: sessionID,
+          timestamp: Date(timeIntervalSince1970: Double(1_000 + i)),
+          segmentIndex: segmentIndex,
+          coordinate: coord,
+          horizontalAccuracy: Measurement(value: 5.0, unit: .meters)
+        ).insert(db)
+      }
+    }
+
+    let geometry = try #require(
+      try await trackService.fetchTrackGeometry(for: sessionID, maxPointCount: 4)
+    )
+
+    #expect(geometry.segments.count == 2)
+    #expect(geometry.segments[0] == [sourceCoords[0], sourceCoords[5], sourceCoords[10]])
+    #expect(geometry.segments[1] == [sourceCoords[11], sourceCoords[15], sourceCoords[19]])
+  }
+
+  @Test("fetchTrackGeometry matches TrackGeometryBuilder.build when undecimated and handles anti-meridian")
+  func testFetchTrackGeometryParityAndAntimeridian() async throws {
+    let dbManager = try makeDatabaseManager()
+    let trackService = TrackService(databaseManager: dbManager)
+    let sessionID = "geometry-antimeridian"
+
+    try await dbManager.write { db in
+      try TrackSessionRecord(id: sessionID, startTime: Date(timeIntervalSince1970: 1_000)).insert(db)
+      let coords = [
+        CLLocationCoordinate2D(latitude: -17.5, longitude: 179.0),
+        CLLocationCoordinate2D(latitude: -17.8, longitude: 179.8),
+        CLLocationCoordinate2D(latitude: -18.0, longitude: -179.5)
+      ]
+      for (idx, coord) in coords.enumerated() {
+        try TrackPointRecord(
+          id: nil,
+          sessionID: sessionID,
+          timestamp: Date(timeIntervalSince1970: Double(1_000 + idx * 10)),
+          segmentIndex: 0,
+          coordinate: coord,
+          horizontalAccuracy: Measurement(value: 5.0, unit: .meters)
+        ).insert(db)
+      }
+    }
+
+    let streamed = try await trackService.fetchTrackGeometry(for: sessionID)
+    let fullPoints = try await trackService.fetchTrackPoints(for: sessionID)
+    let built = TrackGeometryBuilder.build(from: fullPoints)
+
+    #expect(streamed == built)
+    #expect(streamed?.bounds == nil)
+  }
+
+  @Test("GPXExportService raw-column streaming produces byte-for-byte identical output to Measurement-based formatting across multiple buffer flushes")
+  func testGPXExportServiceExactByteParityAcrossFlushes() async throws {
+    let dbManager = try makeDatabaseManager()
+    let trackService = TrackService(databaseManager: dbManager)
+    let sessionID = "gpx-parity<&>1"
+    let sessionName = "Passage \"Re\" & 'Oleron'"
+    let baseTimestamp: Double = 1_700_000_000
+
+    // 1,050 points across 2 segments exercises two 500-point buffer flushes + trailing flush,
+    // plus every optional combination of SOG and COG and exact .xx5 knot rounding boundaries.
+    let halfWayKnotBoundaries: [Double] = [0.005, 1.005, 5.125, 10.005, 12.345, 19.995]
+    var records: [TrackPointRecord] = []
+    records.reserveCapacity(1_050)
+    for i in 0..<1_050 {
+      let segmentIndex = i < 525 ? 0 : 1
+      let sog: Measurement<UnitSpeed>?
+      if i < halfWayKnotBoundaries.count {
+        sog = Measurement(value: halfWayKnotBoundaries[i], unit: .knots).converted(to: .metersPerSecond)
+      } else if i % 4 == 0 || i % 4 == 1 {
+        sog = Measurement(value: Double(i % 25) * 0.43, unit: .metersPerSecond)
+      } else {
+        sog = nil
+      }
+      let cog: Measurement<UnitAngle>? = (i % 4 == 0 || i % 4 == 2)
+        ? Measurement(value: Double((i * 17) % 360), unit: .degrees)
+        : nil
+      records.append(
+        TrackPointRecord(
+          id: nil,
+          sessionID: sessionID,
+          timestamp: Date(timeIntervalSince1970: baseTimestamp + Double(i)),
+          segmentIndex: segmentIndex,
+          coordinate: CLLocationCoordinate2D(
+            latitude: 46.150000 + Double(i) * 0.000013,
+            longitude: -1.150000 - Double(i) * 0.000017
+          ),
+          horizontalAccuracy: Measurement(value: 3.2 + Double(i % 7) * 0.5, unit: .meters),
+          speedOverGround: sog,
+          courseOverGround: cog
+        )
+      )
+    }
+
+    var session = TrackSessionRecord(id: sessionID, startTime: Date(timeIntervalSince1970: baseTimestamp))
+    session.name = sessionName
+
+    try await dbManager.write { [session, records] db in
+      try session.insert(db)
+      for record in records {
+        try record.insert(db)
+      }
+    }
+
+    let tempURL = URL(fileURLWithPath: NSTemporaryDirectory())
+      .appendingPathComponent("test_gpx_parity_\(UUID().uuidString).gpx")
+    defer { try? FileManager.default.removeItem(at: tempURL) }
+
+    for try await _ in trackService.exportSession(id: sessionID, to: tempURL) {}
+    let actualContent = try String(contentsOf: tempURL, encoding: .utf8)
+
+    // Build expected reference GPX using TrackPoint domainModel + Measurement.converted(to:).
+    let enUSLocale = Locale(identifier: "en_US")
+    let isoFormatter = ISO8601DateFormatter()
+    var expected = """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <gpx version="1.1" creator="\(AppConstants.appName)" xmlns="http://www.topografix.com/GPX/1/1" xmlns:sillage="\(AppConstants.appURLString)/gpx">
+      <trk>
+        <name>\(sessionName.xmlEscaped)</name>
+        <desc>Session ID: \(sessionID.xmlEscaped)</desc>
+        <trkseg>
+    """
+    var activeSegment: Int?
+    for record in records {
+      let point = record.domainModel
+      if let current = activeSegment, point.segmentIndex != current {
+        expected += "\n          </trkseg>\n          <trkseg>"
+      }
+      activeSegment = point.segmentIndex
+      let lat = String(format: "%.6f", locale: enUSLocale, point.coordinate.latitude)
+      let lon = String(format: "%.6f", locale: enUSLocale, point.coordinate.longitude)
+      let time = isoFormatter.string(from: point.timestamp)
+      let acc = String(format: "%.1f", locale: enUSLocale, point.horizontalAccuracy.converted(to: .meters).value)
+      expected += "\n      <trkpt lat=\"\(lat)\" lon=\"\(lon)\">"
+      expected += "\n        <time>\(time)</time>"
+      expected += "\n        <extensions>"
+      expected += "\n          <sillage:accuracy unit=\"meter\">\(acc)</sillage:accuracy>"
+      if let sog = point.speedOverGround {
+        let sogStr = String(format: "%.2f", locale: enUSLocale, sog.converted(to: .knots).value)
+        expected += "\n          <sillage:sog unit=\"knot\">\(sogStr)</sillage:sog>"
+      }
+      if let cog = point.courseOverGround {
+        let cogStr = String(format: "%.1f", locale: enUSLocale, cog.converted(to: .degrees).value)
+        expected += "\n          <sillage:cog unit=\"degree\">\(cogStr)</sillage:cog>"
+      }
+      expected += "\n        </extensions>"
+      expected += "\n      </trkpt>"
+    }
+    expected += """
+
+        </trkseg>
+      </trk>
+    </gpx>
+    """
+
+    #expect(actualContent == expected)
+  }
 }
 

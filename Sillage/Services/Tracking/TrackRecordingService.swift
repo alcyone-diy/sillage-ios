@@ -447,10 +447,9 @@ public final class TrackRecordingService {
     
     // Update session with filtering Logic (Anti-Jitter)
     do {
-      try telemetry.process(fix: navigationFix, filters: filters)
+      let outcome = try telemetry.process(fix: navigationFix, filters: filters)
+      guard outcome == .recorded else { return }
       saveNavigationFix(navigationFix)
-    } catch TrackSessionTelemetry.ProcessError.filteredOut {
-      return
     } catch {
       Logger.database.error("Failed to process navigation fix: \(String(describing: error), privacy: .public)")
       return

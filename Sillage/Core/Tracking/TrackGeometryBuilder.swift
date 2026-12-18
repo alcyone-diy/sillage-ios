@@ -33,6 +33,7 @@ public enum TrackGeometryBuilder: Sendable {
   public nonisolated static let defaultMaxPointCount: Int = 10_000
 
   /// Builds segmented polyline geometry and optional bounding box from raw track points.
+  /// Always retains the exact first and last coordinate of every segment.
   ///
   /// - Parameters:
   ///   - points: Ordered raw track points from persistence or live recording.
@@ -44,33 +45,87 @@ public enum TrackGeometryBuilder: Sendable {
   ) -> TrackGeometry? {
     guard points.count >= 2 else { return nil }
 
-    let clampedMaxPoints = max(1, maxPointCount)
-    let strideCount = max(1, points.count / clampedMaxPoints)
+    var builder = StreamingBuilder(totalPointCount: points.count, maxPointCount: maxPointCount)
+    for point in points {
+      builder.append(segmentIndex: point.segmentIndex, coordinate: point.coordinate)
+    }
+    return builder.finish()
+  }
 
-    var segments: [[CLLocationCoordinate2D]] = []
-    var currentSegment: [CLLocationCoordinate2D] = []
-    var currentSegmentIndex: Int?
+  /// Single-use incremental geometry builder for streaming database cursors without materializing `[TrackPoint]`.
+  /// Always retains the exact first and last coordinate of every segment (preserving segment endpoints
+  /// and preventing short segments from disappearing under heavy stride decimation), while still
+  /// discarding truly isolated 1-point segments.
+  public struct StreamingBuilder: Sendable, ~Copyable {
+    private let strideCount: Int
+    private var currentIndex: Int = 0
+    private var segments: [[CLLocationCoordinate2D]] = []
+    private var currentSegment: [CLLocationCoordinate2D] = []
+    private var currentSegmentIndex: Int?
+    /// Most recent coordinate skipped by stride in the active segment, flushed on segment end
+    /// so every segment preserves its exact final point without duplicating stride-aligned endpoints.
+    private var pendingTailCoordinate: CLLocationCoordinate2D?
 
-    for (index, point) in points.enumerated() {
-      // Always retain the first and last recorded points so start/end markers remain exact after decimation.
-      if index % strideCount != 0 && index != 0 && index != points.count - 1 {
-        continue
+    public nonisolated init(
+      totalPointCount: Int,
+      maxPointCount: Int = TrackGeometryBuilder.defaultMaxPointCount
+    ) {
+      let clampedMaxPoints = max(1, maxPointCount)
+      self.strideCount = max(1, totalPointCount / clampedMaxPoints)
+      if totalPointCount >= 2 {
+        // Pre-allocate only the first segment (bounded by ~maxPointCount) so single-segment
+        // passages avoid reallocations without causing quadratic allocations on multi-segment tracks.
+        let expectedPoints = min(totalPointCount, (totalPointCount / self.strideCount) + 2)
+        self.currentSegment.reserveCapacity(expectedPoints)
       }
+    }
 
-      if let currentIdx = currentSegmentIndex, currentIdx != point.segmentIndex {
-        if currentSegment.count >= 2 {
-          segments.append(currentSegment)
+    public nonisolated mutating func append(segmentIndex: Int, coordinate: CLLocationCoordinate2D) {
+      let index = currentIndex
+      currentIndex += 1
+
+      if let activeSegment = currentSegmentIndex {
+        if activeSegment != segmentIndex {
+          flushCurrentSegment()
+          currentSegmentIndex = segmentIndex
+          currentSegment.append(coordinate)
+          pendingTailCoordinate = nil
+          return
         }
-        currentSegment = []
+      } else {
+        currentSegmentIndex = segmentIndex
+        currentSegment.append(coordinate)
+        pendingTailCoordinate = nil
+        return
       }
-      currentSegmentIndex = point.segmentIndex
-      currentSegment.append(point.coordinate)
+
+      if index % strideCount == 0 {
+        currentSegment.append(coordinate)
+        pendingTailCoordinate = nil
+      } else {
+        pendingTailCoordinate = coordinate
+      }
     }
 
-    if currentSegment.count >= 2 {
-      segments.append(currentSegment)
+    public nonisolated consuming func finish() -> TrackGeometry? {
+      flushCurrentSegment()
+      return TrackGeometryBuilder.makeGeometry(from: segments)
     }
 
+    private nonisolated mutating func flushCurrentSegment() {
+      if let tail = pendingTailCoordinate {
+        currentSegment.append(tail)
+        pendingTailCoordinate = nil
+      }
+      if currentSegment.count >= 2 {
+        segments.append(currentSegment)
+      }
+      currentSegment = []
+      currentSegmentIndex = nil
+    }
+  }
+
+  private nonisolated static func makeGeometry(from segments: [[CLLocationCoordinate2D]]) -> TrackGeometry? {
     guard !segments.isEmpty else { return nil }
 
     // Compute bounds and anti-meridian crossing strictly over retained segments so discarded

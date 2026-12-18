@@ -155,9 +155,8 @@ struct TrackSessionTelemetryTests {
       timestamp: Date(timeIntervalSince1970:fix1Timestamp + durationForSecondFix)
     )
     let simulatedFutureNow = startMonotonicTime.advanced(by: .seconds(10))
-    #expect(throws: TrackSessionTelemetry.ProcessError.self) {
-      try telemetry.process(fix: fix2, filters: filters, now: simulatedFutureNow)
-    }
+    let outcome = try telemetry.process(fix: fix2, filters: filters, now: simulatedFutureNow)
+    #expect(outcome == .filteredOut)
     #expect(telemetry.startTime == fix1.timestamp)
     #expect(telemetry.lastTimeUpdated == fix1.timestamp)
     #expect(telemetry.totalDistanceOverGround?.value == 0)
@@ -187,9 +186,8 @@ struct TrackSessionTelemetryTests {
       timestamp: Date(timeIntervalSince1970: fix1Timestamp + durationForSecondFix)
     )
     let simulatedFutureNow = startMonotonicTime.advanced(by: .seconds(10))
-    #expect(throws: TrackSessionTelemetry.ProcessError.self) {
-      try telemetry.process(fix: fix2, filters: filters, now: simulatedFutureNow)
-    }
+    let outcome = try telemetry.process(fix: fix2, filters: filters, now: simulatedFutureNow)
+    #expect(outcome == .filteredOut)
 
     // Stop
     let lastFix = telemetry.stop()
@@ -220,7 +218,7 @@ struct TrackSessionTelemetryTests {
     // Add first fix after 10s from start.
     let startMonotonicTime = ContinuousClock().now
     let fix1 = makeMockFix(timestamp: startDate + TimeInterval(10))
-    try? telemetry.process(fix: fix1, filters: .default, now: startMonotonicTime)
+    _ = try? telemetry.process(fix: fix1, filters: .default, now: startMonotonicTime)
     #expect(telemetry.totalDuration?.components.seconds == 0)
     let activeDuration1 = telemetry.activeTotalDuration(now: startMonotonicTime)
     #expect(activeDuration1?.components.seconds == 0)
@@ -241,7 +239,7 @@ struct TrackSessionTelemetryTests {
       timestamp: fix1.timestamp + TimeInterval(delay3)
     )
     let simulatedFuture3 = startMonotonicTime.advanced(by: .seconds(delay3))
-    try? telemetry.process(fix: fix3, filters: .default, now: simulatedFuture3)
+    _ = try? telemetry.process(fix: fix3, filters: .default, now: simulatedFuture3)
     #expect(telemetry.totalDuration?.components.seconds == Int64(delay3))
     let activeDuration3 = telemetry.activeTotalDuration(now: simulatedFuture3)
     #expect(activeDuration3?.components.seconds == Int64(delay3))
@@ -260,7 +258,7 @@ struct TrackSessionTelemetryTests {
       timestamp: fix1.timestamp + TimeInterval(delay5)
     )
     let simulatedFuture5 = startMonotonicTime.advanced(by: .seconds(delay5))
-    try? telemetry.process(fix: fix5, filters: .default, now: simulatedFuture5)
+    _ = try? telemetry.process(fix: fix5, filters: .default, now: simulatedFuture5)
     let activeDuration5 = telemetry.activeTotalDuration(now: simulatedFuture5)
     #expect(activeDuration5?.components.seconds == Int64(delay5))
   }
@@ -273,7 +271,7 @@ struct TrackSessionTelemetryTests {
     telemetry.start()
     
     let fix = makeMockFix(timestamp: Date())
-    try? telemetry.process(fix: fix, filters: .default)
+    _ = try? telemetry.process(fix: fix, filters: .default)
     #expect(telemetry.segmentIndex ?? -1 == 0)
     #expect(telemetry.totalPointCount == 1)
 
@@ -338,7 +336,7 @@ struct TrackSessionTelemetryTests {
       longitude: 0,
       timestamp: date1
     )
-    try? telemetry.process(fix: fix1, filters: .default, now: secondSegmentMonotonicTime)
+    _ = try? telemetry.process(fix: fix1, filters: .default, now: secondSegmentMonotonicTime)
     #expect(telemetry.startTime == session.startTime)
     #expect(telemetry.lastTimeUpdated == date1)
     #expect(telemetry.totalDistanceOverGround == session.totalDistanceOverGround)
@@ -388,7 +386,7 @@ struct TrackSessionTelemetryTests {
     
     let startMonotonicTime = ContinuousClock().now
     let fix1 = makeMockFix(timestamp: Date())
-    try? telemetry.process(fix: fix1, filters: .default, now: startMonotonicTime)
+    _ = try? telemetry.process(fix: fix1, filters: .default, now: startMonotonicTime)
     
     let delay2 = 10
     let simulatedFuture2 = startMonotonicTime.advanced(by: .seconds(delay2))
@@ -396,7 +394,7 @@ struct TrackSessionTelemetryTests {
       longitude: -3.15,
       timestamp: fix1.timestamp + TimeInterval(delay2
     ))
-    try? telemetry.process(fix: fix2, filters: .default, now: simulatedFuture2)
+    _ = try? telemetry.process(fix: fix2, filters: .default, now: simulatedFuture2)
     
     let distance2 = telemetry.totalDistanceOverGround
     if let distance = distance2 {
@@ -421,7 +419,7 @@ struct TrackSessionTelemetryTests {
       timestamp: fix1.timestamp + TimeInterval(delay3)
     )
     let simulatedFuture3 = startMonotonicTime.advanced(by: .seconds(delay3))
-    try? telemetry.process(fix: fix3, filters: .default, now: simulatedFuture3)
+    _ = try? telemetry.process(fix: fix3, filters: .default, now: simulatedFuture3)
     #expect(telemetry.totalDuration?.components.seconds == Int64(delay2))
     let activeDuration3 = telemetry.activeTotalDuration(now: simulatedFuture3)
     #expect(activeDuration3?.components.seconds == Int64(delay2))
@@ -437,7 +435,7 @@ struct TrackSessionTelemetryTests {
       timestamp: fix1.timestamp + TimeInterval(delay4)
     )
     let simulatedFuture4 = startMonotonicTime.advanced(by: .seconds(delay4))
-    try? telemetry.process(fix: fix4, filters: .default, now: simulatedFuture4)
+    _ = try? telemetry.process(fix: fix4, filters: .default, now: simulatedFuture4)
     #expect(telemetry.totalDuration?.components.seconds == Int64(delay4 - dateAtResume + delay2))
     let activeDuration4 = telemetry.activeTotalDuration(now: simulatedFuture4)
     #expect(activeDuration4?.components.seconds == Int64(delay4 - dateAtResume + delay2))
@@ -459,7 +457,7 @@ struct TrackSessionTelemetryTests {
     
     // Start.
     telemetry.start()
-    try? telemetry.process(fix: fix, filters: .default)
+    _ = try? telemetry.process(fix: fix, filters: .default)
     #expect(telemetry.totalPointCount == 1)
     #expect(telemetry.geographicBoundingBox != nil)
     if let boundingBox = telemetry.geographicBoundingBox {
@@ -484,13 +482,13 @@ struct TrackSessionTelemetryTests {
     
     // Start.
     telemetry.start()
-    try? telemetry.process(fix: fix1, filters: filters)
+    _ = try? telemetry.process(fix: fix1, filters: filters)
     
     let time2 = time1.addingTimeInterval(5)
     // Move precisely to Null Island.
     let fix2 = makeMockFix(latitude: 0, longitude: 0, timestamp: time2)
     
-    try? telemetry.process(fix: fix2, filters: filters)
+    _ = try? telemetry.process(fix: fix2, filters: filters)
     #expect(telemetry.totalPointCount == 2)
     
     let distance = try #require(telemetry.totalDistanceOverGround)
@@ -531,7 +529,7 @@ struct TrackSessionTelemetryTests {
     telemetry.start()
     let initialFix = makeMockFix()
     let startMonotonicTime = ContinuousClock().now
-    try? telemetry.process(fix: initialFix, filters: .default, now: startMonotonicTime)
+    _ = try? telemetry.process(fix: initialFix, filters: .default, now: startMonotonicTime)
 
     // The start() method inside telemetry internaly sets `lastRecordedNavigationFixMonotonicTime = .now`.
     // In our test context, `.now` is extremely close to our `startMonotonicTime`.
@@ -559,13 +557,13 @@ struct TrackSessionTelemetryTests {
     let startMonotonicTime = ContinuousClock().now
     telemetry.start()
     // Always call updateTime() with the first fix.
-    try? telemetry.process(fix: makeMockFix(timestamp: startTime), filters: .default, now: startMonotonicTime)
+    _ = try? telemetry.process(fix: makeMockFix(timestamp: startTime), filters: .default, now: startMonotonicTime)
 
     // Simulate a GPS fix update 10 seconds later.
     // This will push 10 seconds into `sessionDuration`
     let simulatedFutureNow1 = startMonotonicTime.advanced(by: .seconds(10))
     let tenSecondsLater = startTime.addingTimeInterval(10)
-    try? telemetry.process(fix: makeMockFix(timestamp: tenSecondsLater), filters: .default, now: simulatedFutureNow1)
+    _ = try? telemetry.process(fix: makeMockFix(timestamp: tenSecondsLater), filters: .default, now: simulatedFutureNow1)
     
     // Simulate moving 5 seconds further into the future from that anchor point
     let simulatedFutureNow2 = simulatedFutureNow1.advanced(by: .seconds(5))
@@ -591,11 +589,25 @@ struct TrackSessionTelemetryTests {
     let fix2 = makeMockFix(latitude: 46.16, longitude: -1.16, timestamp: time2)
     
     let simulatedNow = baseTime.advanced(by: .seconds(5))
-    #expect(throws: TrackSessionTelemetry.ProcessError.self) {
+    #expect(throws: TrackSessionTelemetry.ProcessError.invalidTimestamp) {
       try telemetry.process(fix: fix2, filters: .default, now: simulatedNow)
+    }
+    // Equal timestamp (timeSinceLast == 0) must also throw invalidTimestamp.
+    let fixSameTime = makeMockFix(latitude: 46.20, longitude: -1.20, timestamp: time1)
+    #expect(throws: TrackSessionTelemetry.ProcessError.invalidTimestamp) {
+      try telemetry.process(fix: fixSameTime, filters: .default, now: simulatedNow)
     }
     #expect(telemetry.totalDuration == .seconds(0))
     #expect(telemetry.totalPointCount == 1)
+  }
+
+  @Test("Processing a fix while stopped throws invalidState")
+  func testProcessWhileStoppedThrowsInvalidState() {
+    var telemetry = TrackSessionTelemetry()
+    let fix = makeMockFix(timestamp: Date(timeIntervalSince1970: 1000))
+    #expect(throws: TrackSessionTelemetry.ProcessError.invalidState) {
+      try telemetry.process(fix: fix, filters: .default)
+    }
   }
 
   @Test("Bounding box expands correctly across multiple quadrants")
@@ -649,16 +661,16 @@ struct TrackSessionTelemetryTests {
       latitude: 47.0,
       timestamp: Date(timeIntervalSince1970: fix1Timestamp + 10)
     )
-    #expect(throws: TrackSessionTelemetry.ProcessError.self) {
-      try telemetry.process(fix: fix2, filters: filters, now: startMonotonicTime.advanced(by: .seconds(10)))
-    }
+    let outcome2 = try telemetry.process(fix: fix2, filters: filters, now: startMonotonicTime.advanced(by: .seconds(10)))
+    #expect(outcome2 == .filteredOut)
     
     // Fix 3: time > 60s -> should be ACCEPTED.
     let fix3 = makeMockFix(
       latitude: 47.0,
       timestamp: Date(timeIntervalSince1970: fix1Timestamp + 61)
     )
-    try telemetry.process(fix: fix3, filters: filters, now: startMonotonicTime.advanced(by: .seconds(61)))
+    let outcome3 = try telemetry.process(fix: fix3, filters: filters, now: startMonotonicTime.advanced(by: .seconds(61)))
+    #expect(outcome3 == .recorded)
   }
 
   @Test("Distance filter only (time disabled)")
@@ -680,16 +692,16 @@ struct TrackSessionTelemetryTests {
       latitude: 46.16, longitude: -1.15,
       timestamp: Date(timeIntervalSince1970: fix1Timestamp + 100)
     )
-    #expect(throws: TrackSessionTelemetry.ProcessError.self) {
-      try telemetry.process(fix: fix2, filters: filters, now: startMonotonicTime.advanced(by: .seconds(100)))
-    }
+    let outcome2 = try telemetry.process(fix: fix2, filters: filters, now: startMonotonicTime.advanced(by: .seconds(100)))
+    #expect(outcome2 == .filteredOut)
     
     // Fix 3: distance > 10m -> should be ACCEPTED.
     let fix3 = makeMockFix(
       latitude: 47.0,
       timestamp: Date(timeIntervalSince1970: fix1Timestamp + 101)
     )
-    try telemetry.process(fix: fix3, filters: filters, now: startMonotonicTime.advanced(by: .seconds(101)))
+    let outcome3 = try telemetry.process(fix: fix3, filters: filters, now: startMonotonicTime.advanced(by: .seconds(101)))
+    #expect(outcome3 == .recorded)
   }
 
   @Test("No filters (distance and time disabled)")
@@ -740,7 +752,7 @@ struct TrackSessionTelemetryTests {
     var telemetry = TrackSessionTelemetry()
     telemetry.start()
     let fix = makeMockFix(timestamp: fixTimestamp)
-    try? telemetry.process(fix: fix, filters: .default, now: baseTime)
+    _ = try? telemetry.process(fix: fix, filters: .default, now: baseTime)
     return (telemetry, fix)
   }
 }

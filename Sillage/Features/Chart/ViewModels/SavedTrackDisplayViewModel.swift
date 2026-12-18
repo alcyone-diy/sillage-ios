@@ -82,28 +82,18 @@ final class SavedTrackDisplayViewModel {
 
   // MARK: - Saved Track Loading & Clearing
 
-  /// Fetches points for `sessionID`, builds decimated segments off the main thread, publishes `savedTrackVisualState`,
+  /// Streams and decimates track geometry for `sessionID` off the main thread, publishes `savedTrackVisualState`,
   /// and (when started) begins observing the session for deletion.
   ///
   /// - Returns: A `ChartFramingTarget` (`.bounds` for normal tracks, `.center` for ±180° anti-meridian tracks),
   ///   or `nil` when nothing was displayed (fewer than 2 usable points, or load superseded by a newer load / `clearSavedTrack()` / `stop()`).
   @discardableResult
   func loadAndDisplaySavedTrack(sessionID: String) async throws -> ChartFramingTarget? {
-    // Only the most recently requested load may publish its result (two awaits below can interleave calls).
+    // Only the most recently requested load may publish its result across the async suspension.
     savedTrackLoadGeneration &+= 1
     let generation = savedTrackLoadGeneration
 
-    let points = try await trackService.fetchTrackPoints(for: sessionID)
-    guard generation == savedTrackLoadGeneration else { return nil }
-    guard !points.isEmpty else {
-      clearSavedTrack()
-      return nil
-    }
-
-    let geometry = await Task.detached(priority: .userInitiated) {
-      TrackGeometryBuilder.build(from: points)
-    }.value
-
+    let geometry = try await trackService.fetchTrackGeometry(for: sessionID)
     guard generation == savedTrackLoadGeneration else { return nil }
     guard let geometry else {
       clearSavedTrack()

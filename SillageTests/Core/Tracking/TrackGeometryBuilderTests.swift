@@ -205,9 +205,9 @@ struct TrackGeometryBuilderTests {
     #expect(bounds.northEast == points.last?.coordinate)
   }
 
-  @Test("Always keeps the final point even when its index is not divisible by stride")
-  func preservesNonAlignedFinalPointWhenDecimating() throws {
-    let count = 30_002 // strideCount = 3; last index = 30_001 (30_001 % 3 != 0)
+  @Test("Always keeps the first and last point of every segment even when not divisible by stride")
+  func preservesNonAlignedSegmentEndpointsWhenDecimating() throws {
+    let count = 30_002 // strideCount = 3; seg 0 ends at 14_999 (% 3 == 2), seg 1 ends at 30_001 (% 3 == 1)
     let points = (0..<count).map { i in
       makePoint(
         lat: 46.0 + Double(i) * 0.00001,
@@ -220,9 +220,52 @@ struct TrackGeometryBuilderTests {
     let geometry = try #require(TrackGeometryBuilder.build(from: points))
 
     #expect(geometry.segments.count == 2)
-    #expect(geometry.segments.first?.first == points.first?.coordinate)
-    #expect(geometry.segments.last?.last == points.last?.coordinate)
+    #expect(geometry.segments[0].first == points[0].coordinate)
+    #expect(geometry.segments[0].last == points[14_999].coordinate)
+    #expect(geometry.segments[1].first == points[15_000].coordinate)
+    #expect(geometry.segments[1].last == points[30_001].coordinate)
+    // Seg 0: 0, 3, ..., 14_997 (5_000) + 14_999 = 5_001; Seg 1: 15_000, 15_003, ..., 30_000 (5_001) + 30_001 = 5_002.
     let totalSampled = geometry.segments.reduce(0) { $0 + $1.count }
-    #expect(totalSampled == 10_002)
+    #expect(totalSampled == 10_003)
+  }
+
+  // MARK: - StreamingBuilder Direct Coverage
+
+  @Test("StreamingBuilder preserves short 2-point segments, avoids stride-aligned duplicates, and drops 1-point outliers")
+  func streamingBuilderDirectEdgeCases() throws {
+    // 25 points total, maxPointCount = 5 -> stride = 5.
+    // - Seg 0: indices 0...10 (11 points; end index 10 is aligned with stride -> no duplicate)
+    // - Seg 1: index 11 (1 isolated outlier point -> must be dropped without affecting bounds/antimeridian)
+    // - Seg 2: indices 12...13 (2 points, neither divisible by 5 -> both must be kept)
+    // - Seg 3: indices 14...24 (11 points; start 14 and end 24 not divisible by 5 -> kept alongside 15, 20)
+    let seg0 = (0...10).map { i in
+      CLLocationCoordinate2D(latitude: 46.0 + Double(i) * 0.01, longitude: -1.5)
+    }
+    let outlier = CLLocationCoordinate2D(latitude: -45.0, longitude: 179.5)
+    let seg2 = [
+      CLLocationCoordinate2D(latitude: 46.20, longitude: -1.40),
+      CLLocationCoordinate2D(latitude: 46.21, longitude: -1.39)
+    ]
+    let seg3 = (0...10).map { i in
+      CLLocationCoordinate2D(latitude: 46.30 + Double(i) * 0.01, longitude: -1.30)
+    }
+
+    var builder = TrackGeometryBuilder.StreamingBuilder(totalPointCount: 25, maxPointCount: 5)
+    for coord in seg0 { builder.append(segmentIndex: 0, coordinate: coord) }
+    builder.append(segmentIndex: 1, coordinate: outlier)
+    for coord in seg2 { builder.append(segmentIndex: 2, coordinate: coord) }
+    for coord in seg3 { builder.append(segmentIndex: 3, coordinate: coord) }
+
+    let builtGeometry = builder.finish()
+    let geometry = try #require(builtGeometry)
+
+    #expect(geometry.segments.count == 3)
+    #expect(geometry.segments[0] == [seg0[0], seg0[5], seg0[10]])
+    #expect(geometry.segments[1] == seg2)
+    #expect(geometry.segments[2] == [seg3[0], seg3[1], seg3[6], seg3[10]])
+
+    let bounds = try #require(geometry.bounds)
+    #expect(bounds.southWest == CLLocationCoordinate2D(latitude: seg0[0].latitude, longitude: -1.5))
+    #expect(bounds.northEast == CLLocationCoordinate2D(latitude: seg3[10].latitude, longitude: -1.30))
   }
 }

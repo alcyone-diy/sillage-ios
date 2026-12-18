@@ -28,10 +28,14 @@ public struct TrackSessionTelemetry: Sendable {
     case paused
   }
   
+  public enum ProcessOutcome: Sendable, Equatable {
+    case recorded
+    case filteredOut
+  }
+
   public enum ProcessError: Error, Equatable {
     case invalidState
     case invalidTimestamp
-    case filteredOut
   }
   
   // MARK: - Properties
@@ -86,10 +90,10 @@ public struct TrackSessionTelemetry: Sendable {
     if let lastNavigationFix = lastReceivedNavigationFix,
        let lastMonotonicTime = lastRecordedNavigationFixMonotonicTime {
       // Set no filter to make sure the last navigation is accepted.
-      try? self.process(
+      _ = try? self.process(
         fix: lastNavigationFix,
         filters: nil,
-        now:lastMonotonicTime
+        now: lastMonotonicTime
       )
     }
     state = .stopped
@@ -135,17 +139,22 @@ public struct TrackSessionTelemetry: Sendable {
     lastRecordedNavigationFixMonotonicTime = nil
   }
   
+  @discardableResult
   public mutating func process(
     fix: NavigationFix,
     filters: TrackFilters?,
     now: ContinuousClock.Instant = ContinuousClock().now
-  ) throws {
+  ) throws(ProcessError) -> ProcessOutcome {
     guard state == .pending || state == .recording else {
-      throw ProcessError.invalidState
+      throw .invalidState
     }
-    try self.append(fix: fix, filters: filters, now: now)
+    let outcome = try self.append(fix: fix, filters: filters, now: now)
+    guard outcome == .recorded else {
+      return .filteredOut
+    }
     self.updateTime(with: fix)
     state = .recording
+    return .recorded
   }
   
   public func activeTotalDuration(
@@ -193,29 +202,33 @@ public struct TrackSessionTelemetry: Sendable {
     fix: NavigationFix,
     filters: TrackFilters?,
     now: ContinuousClock.Instant = ContinuousClock().now
-  ) throws {
+  ) throws(ProcessError) -> ProcessOutcome {
     lastReceivedNavigationFix = fix
     let distanceSinceLast: Measurement<UnitLength>
     if let lastLoc = lastRecordedNavigationFix {
-      distanceSinceLast = fix.distance(from: lastLoc)
       let timeSinceLast = fix.timestamp.timeIntervalSince(lastLoc.timestamp)
-      
-      let isFixValid: Bool
+      // Validate timestamp monotonicity before invoking Vincenty geodesic distance.
+      guard timeSinceLast > 0 else { throw .invalidTimestamp }
+
       if let filters = filters {
         let hasDistanceFilter = filters.minDistance.value > 0
         let hasTimeFilter = filters.minTimeIntervalSeconds > 0
         if !hasDistanceFilter && !hasTimeFilter {
-          isFixValid = true
+          distanceSinceLast = fix.distance(from: lastLoc)
         } else {
-          let hasMovedSignificantly = hasDistanceFilter && distanceSinceLast > filters.minDistance
           let hasSufficientTimePassed = hasTimeFilter && timeSinceLast > filters.minTimeIntervalSeconds
-          isFixValid = hasMovedSignificantly || hasSufficientTimePassed
+          if hasSufficientTimePassed {
+            distanceSinceLast = fix.distance(from: lastLoc)
+          } else {
+            guard hasDistanceFilter else { return .filteredOut }
+            let computedDistance = fix.distance(from: lastLoc)
+            guard computedDistance > filters.minDistance else { return .filteredOut }
+            distanceSinceLast = computedDistance
+          }
         }
       } else {
-        isFixValid = true
+        distanceSinceLast = fix.distance(from: lastLoc)
       }
-      guard timeSinceLast > 0 else { throw ProcessError.invalidTimestamp }
-      guard isFixValid else { throw ProcessError.filteredOut }
     } else {
       distanceSinceLast = Measurement(value: 0, unit: .meters)
     }
@@ -245,5 +258,6 @@ public struct TrackSessionTelemetry: Sendable {
     lastRecordedNavigationFix = fix
     lastRecordedTimestamp = fix.timestamp
     lastRecordedNavigationFixMonotonicTime = now
+    return .recorded
   }
 }
