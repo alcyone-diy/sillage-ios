@@ -9,6 +9,7 @@
 //
 
 import XCTest
+import Testing
 import CoreLocation
 import GRDB
 import os
@@ -139,5 +140,241 @@ final class MBTilesDownloadWorkerTests: XCTestCase {
     // Crucial Resumability Check: 0 fetches must be performed since all tiles exist in SQLite!
     let secondRunFetchCount = await secondPipeline.fetchCount
     XCTAssertEqual(secondRunFetchCount, 0)
+  }
+}
+
+@Suite("MBTilesDownloadWorker Optimizations")
+struct MBTilesDownloadWorkerOptimizationTests {
+
+  private func makeTempDirectory() throws -> URL {
+    let dir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("MBTilesWorkerOptTests_\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return dir
+  }
+
+  @Test("tiles table defines only tile_index without a redundant composite PRIMARY KEY index")
+  func tilesTableHasSingleUniqueIndex() async throws {
+    let tempDir = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let destinationURL = tempDir.appendingPathComponent("single_index.mbtiles")
+    let worker = MBTilesDownloadWorker()
+    let pipeline = MockTileFetchPipeline()
+    let bounds = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: 46.14, longitude: -1.18),
+      northEast: CLLocationCoordinate2D(latitude: 46.16, longitude: -1.16)
+    )
+
+    try await worker.executeDownload(
+      bounds: bounds,
+      minZoom: 10,
+      maxZoom: 11,
+      destinationURL: destinationURL,
+      regionName: "Index Check",
+      pipeline: pipeline
+    )
+
+    let dbQueue = try DatabaseQueue(path: destinationURL.path)
+    defer { try? dbQueue.close() }
+    let indexNames = try await dbQueue.read { db in
+      try Row.fetchAll(db, sql: "PRAGMA index_list('tiles')").map { row -> String in
+        row["name"]
+      }
+    }
+    #expect(indexNames == ["tile_index"])
+
+    // Verify INSERT OR REPLACE still deduplicates via UNIQUE INDEX tile_index
+    let countBefore = try await dbQueue.read { db in
+      try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM tiles")
+    }
+    let existingTile = try #require(
+      try await dbQueue.read { db -> (Int, Int, Int)? in
+        guard let row = try Row.fetchOne(db, sql: "SELECT zoom_level, tile_column, tile_row FROM tiles LIMIT 1") else {
+          return nil
+        }
+        return (row[0], row[1], row[2])
+      }
+    )
+    let replacementPayload = Data([0xDE, 0xAD, 0xBE, 0xEF])
+    try await dbQueue.write { db in
+      try db.execute(
+        sql: "INSERT OR REPLACE INTO tiles (zoom_level, tile_column, tile_row, tile_data) VALUES (?, ?, ?, ?)",
+        arguments: [existingTile.0, existingTile.1, existingTile.2, replacementPayload]
+      )
+    }
+    let (countAfter, storedPayload) = try await dbQueue.read { db -> (Int?, Data?) in
+      let count = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM tiles")
+      let data = try Data.fetchOne(
+        db,
+        sql: "SELECT tile_data FROM tiles WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?",
+        arguments: [existingTile.0, existingTile.1, existingTile.2]
+      )
+      return (count, data)
+    }
+    #expect(countAfter == countBefore)
+    #expect(storedPayload == replacementPayload)
+  }
+
+  @Test("Database configuration enables WAL and NORMAL synchronous only for disposable .tmp files")
+  func databaseConfigurationAppliesTemporaryPragmasOnlyToTmpFiles() async throws {
+    let tempDir = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let tmpURL = tempDir.appendingPathComponent(".download.mbtiles.tmp")
+    let finalURL = tempDir.appendingPathComponent("final.mbtiles")
+
+    #expect(MBTilesDownloadWorker.isTemporaryDestination(tmpURL))
+    #expect(!MBTilesDownloadWorker.isTemporaryDestination(finalURL))
+
+    let tmpQueue = try DatabaseQueue(
+      path: tmpURL.path,
+      configuration: MBTilesDownloadWorker.makeDatabaseConfiguration(for: tmpURL)
+    )
+    defer { try? tmpQueue.close() }
+    let tmpPragmas = try await tmpQueue.read { db -> (String?, Int?) in
+      let journalMode = try String.fetchOne(db, sql: "PRAGMA journal_mode")
+      let synchronous = try Int.fetchOne(db, sql: "PRAGMA synchronous")
+      return (journalMode?.lowercased(), synchronous)
+    }
+    try tmpQueue.close()
+    #expect(tmpPragmas.0 == "wal")
+    #expect(tmpPragmas.1 == 1) // NORMAL
+
+    let finalQueue = try DatabaseQueue(
+      path: finalURL.path,
+      configuration: MBTilesDownloadWorker.makeDatabaseConfiguration(for: finalURL)
+    )
+    defer { try? finalQueue.close() }
+    let finalPragmas = try await finalQueue.read { db -> (String?, Int?) in
+      let journalMode = try String.fetchOne(db, sql: "PRAGMA journal_mode")
+      let synchronous = try Int.fetchOne(db, sql: "PRAGMA synchronous")
+      return (journalMode?.lowercased(), synchronous)
+    }
+    try finalQueue.close()
+    #expect(finalPragmas.0 == "delete")
+    #expect(finalPragmas.1 == 2) // FULL
+  }
+
+  @Test("Temporary .mbtiles.tmp download writes multiple batches and finalizes back to DELETE mode without sidecars")
+  func temporaryDownloadFinalizesToDeleteWithoutSidecars() async throws {
+    let tempDir = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let tmpURL = tempDir.appendingPathComponent(".\(UUID().uuidString).mbtiles.tmp")
+    let worker = MBTilesDownloadWorker()
+    let pipeline = MockTileFetchPipeline()
+
+    // Large enough to span > 50 tiles (batchSize = 50), exercising multiple cached-statement batches.
+    let bounds = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: 46.00, longitude: -1.35),
+      northEast: CLLocationCoordinate2D(latitude: 46.30, longitude: -1.00)
+    )
+    let expectedTiles = MBTilesCoordinateMath.allTileCoordinates(for: bounds, minZoom: 10, maxZoom: 13).count
+    #expect(expectedTiles > 50)
+
+    try await worker.executeDownload(
+      bounds: bounds,
+      minZoom: 10,
+      maxZoom: 13,
+      destinationURL: tmpURL,
+      regionName: "Multi-Batch Tmp",
+      pipeline: pipeline
+    )
+
+    let fm = FileManager.default
+    #expect(fm.fileExists(atPath: tmpURL.path))
+    #expect(!fm.fileExists(atPath: tmpURL.path + "-wal"))
+    #expect(!fm.fileExists(atPath: tmpURL.path + "-shm"))
+    #expect(!fm.fileExists(atPath: tmpURL.path + "-journal"))
+
+    let dbQueue = try DatabaseQueue(path: tmpURL.path)
+    defer { try? dbQueue.close() }
+    let (journalMode, tileCount) = try await dbQueue.read { db -> (String?, Int?) in
+      let mode = try String.fetchOne(db, sql: "PRAGMA journal_mode")
+      let count = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM tiles")
+      return (mode?.lowercased(), count)
+    }
+    try dbQueue.close()
+
+    #expect(journalMode == "delete")
+    #expect(tileCount == expectedTiles)
+
+    // Re-running on an already-complete .tmp (early-return path) must also finalize back to DELETE without sidecars.
+    let secondPipeline = MockTileFetchPipeline()
+    try await worker.executeDownload(
+      bounds: bounds,
+      minZoom: 10,
+      maxZoom: 13,
+      destinationURL: tmpURL,
+      regionName: "Multi-Batch Tmp",
+      pipeline: secondPipeline
+    )
+    #expect(await secondPipeline.fetchCount == 0)
+    #expect(!fm.fileExists(atPath: tmpURL.path + "-wal"))
+    #expect(!fm.fileExists(atPath: tmpURL.path + "-shm"))
+    #expect(!fm.fileExists(atPath: tmpURL.path + "-journal"))
+
+    let reopenedQueue = try DatabaseQueue(path: tmpURL.path)
+    defer { try? reopenedQueue.close() }
+    let resumedJournalMode = try await reopenedQueue.read { db in
+      try String.fetchOne(db, sql: "PRAGMA journal_mode")?.lowercased()
+    }
+    try reopenedQueue.close()
+    #expect(resumedJournalMode == "delete")
+  }
+
+  private actor FailingAfterBatchPipeline: TileFetchPipeline {
+    enum StubError: Error {
+      case simulatedFailure
+    }
+
+    nonisolated let format: String = "png"
+    private let failAfter: Int
+    private var count: Int = 0
+
+    init(failAfter: Int) {
+      self.failAfter = failAfter
+    }
+
+    func fetchTileData(zoom: Int, x: Int, y: Int) async throws -> Data? {
+      count += 1
+      if count > failAfter {
+        throw StubError.simulatedFailure
+      }
+      return Data([0x89, 0x50, 0x4E, 0x47, UInt8(zoom & 0xFF), UInt8(x & 0xFF), UInt8(y & 0xFF)])
+    }
+  }
+
+  @Test("Failed temporary .mbtiles.tmp download removes archive and all SQLite sidecar files")
+  func failedTemporaryDownloadCleansUpArchiveAndSidecars() async throws {
+    let tempDir = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let tmpURL = tempDir.appendingPathComponent(".\(UUID().uuidString).mbtiles.tmp")
+    let worker = MBTilesDownloadWorker()
+    // Allow one full batch (50 tiles) to commit into WAL before failing.
+    let pipeline = FailingAfterBatchPipeline(failAfter: 52)
+    let bounds = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: 46.00, longitude: -1.35),
+      northEast: CLLocationCoordinate2D(latitude: 46.30, longitude: -1.00)
+    )
+
+    await #expect(throws: FailingAfterBatchPipeline.StubError.simulatedFailure) {
+      try await worker.executeDownload(
+        bounds: bounds,
+        minZoom: 10,
+        maxZoom: 13,
+        destinationURL: tmpURL,
+        regionName: "Failing Tmp",
+        pipeline: pipeline
+      )
+    }
+
+    let fm = FileManager.default
+    #expect(!fm.fileExists(atPath: tmpURL.path))
+    #expect(!fm.fileExists(atPath: tmpURL.path + "-wal"))
+    #expect(!fm.fileExists(atPath: tmpURL.path + "-shm"))
+    #expect(!fm.fileExists(atPath: tmpURL.path + "-journal"))
   }
 }

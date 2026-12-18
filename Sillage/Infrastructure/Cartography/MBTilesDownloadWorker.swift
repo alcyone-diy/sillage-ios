@@ -123,12 +123,15 @@ public actor MBTilesDownloadWorker {
     let directory = destinationURL.deletingLastPathComponent()
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
-    var config = Configuration()
-    config.qos = .userInitiated
-    let dbQueue = try DatabaseQueue(path: destinationURL.path, configuration: config)
-    self.databaseQueue = dbQueue
+    let isTemporaryDestination = Self.isTemporaryDestination(destinationURL)
+    let existedBeforeOpen = FileManager.default.fileExists(atPath: destinationURL.path)
+    let config = Self.makeDatabaseConfiguration(for: destinationURL)
+    var openedQueue: DatabaseQueue?
 
     do {
+      let dbQueue = try DatabaseQueue(path: destinationURL.path, configuration: config)
+      openedQueue = dbQueue
+      self.databaseQueue = dbQueue
       // 2. Provision standard MBTiles 1.3 SQLite Schema
       try await initializeMBTilesSchema(
         dbQueue: dbQueue,
@@ -162,8 +165,11 @@ public actor MBTilesDownloadWorker {
       )
 
       if missingCoordinates.isEmpty {
+        if isTemporaryDestination {
+          try await finalizeTemporaryDatabase(dbQueue: dbQueue)
+        }
+        try dbQueue.close()
         self.databaseQueue = nil
-        try? dbQueue.close()
         Logger.offline.info("MBTiles '\(regionName, privacy: .public)': All tiles already downloaded and verified.")
         return
       }
@@ -244,6 +250,14 @@ public actor MBTilesDownloadWorker {
         buffer.removeAll()
       }
 
+      if isTemporaryDestination {
+        try await finalizeTemporaryDatabase(dbQueue: dbQueue)
+      }
+
+      // Close strictly before reporting 100% completion so a close failure aborts atomic promotion.
+      try dbQueue.close()
+      self.databaseQueue = nil
+
       // Force final progress report
       reportProgress(
         completedCount: completedTilesCount,
@@ -252,13 +266,14 @@ public actor MBTilesDownloadWorker {
         handler: progressHandler
       )
 
-      self.databaseQueue = nil
-      try? dbQueue.close()
       Logger.offline.info("MBTiles '\(regionName, privacy: .public)' successfully completed and saved at \(destinationURL.lastPathComponent, privacy: .public)")
     } catch {
       self.databaseQueue = nil
-      try? dbQueue.close()
-      Self.removeSQLiteFiles(at: destinationURL)
+      try? openedQueue?.close()
+      // Preserve a pre-existing non-temporary `.mbtiles` archive if opening itself failed before any write.
+      if openedQueue != nil || isTemporaryDestination || !existedBeforeOpen {
+        Self.removeSQLiteFiles(at: destinationURL)
+      }
       throw error
     }
   }
@@ -268,7 +283,8 @@ public actor MBTilesDownloadWorker {
     let paths = [
       url.path,
       url.path + "-wal",
-      url.path + "-shm"
+      url.path + "-shm",
+      url.path + "-journal"
     ]
     for path in paths where fileManager.fileExists(atPath: path) {
       do {
@@ -279,7 +295,44 @@ public actor MBTilesDownloadWorker {
     }
   }
 
+  // MARK: - SQLite & GRDB Configuration
+
+  nonisolated static func isTemporaryDestination(_ url: URL) -> Bool {
+    url.pathExtension.caseInsensitiveCompare("tmp") == .orderedSame
+  }
+
+  nonisolated static func makeDatabaseConfiguration(for destinationURL: URL) -> Configuration {
+    var config = Configuration()
+    config.qos = .userInitiated
+    if isTemporaryDestination(destinationURL) {
+      // Relax durability to WAL + NORMAL only on disposable `.tmp` archives during bulk tile writes
+      // to avoid per-batch fsyncs without risking corruption of promoted `.mbtiles` charts.
+      // `finalizeTemporaryDatabase` restores FULL + DELETE before closing and atomic promotion.
+      config.prepareDatabase { db in
+        try db.execute(sql: "PRAGMA journal_mode = WAL")
+        try db.execute(sql: "PRAGMA synchronous = NORMAL")
+      }
+    }
+    return config
+  }
+
   // MARK: - SQLite & GRDB Transactions
+
+  private func finalizeTemporaryDatabase(dbQueue: DatabaseQueue) async throws {
+    try await dbQueue.writeWithoutTransaction { db in
+      // Restore FULL durability before switching out of WAL so the checkpoint flush into the
+      // main `.mbtiles` file is durably synced and `-wal`/`-shm` sidecars are removed before moveItem.
+      try db.execute(sql: "PRAGMA synchronous = FULL")
+      // SQLite returns the effective journal mode without throwing if exiting WAL fails (e.g. busy handle);
+      // verify `"delete"` explicitly so callers never promote a `.tmp` file with uncheckpointed WAL pages.
+      let effectiveJournalMode = try String.fetchOne(db, sql: "PRAGMA journal_mode = DELETE")?.lowercased()
+      guard effectiveJournalMode == "delete" else {
+        throw MBTilesWorkerError.databaseFailure(
+          "Failed to exit WAL mode before promotion (effective mode: \(effectiveJournalMode ?? "unknown"))."
+        )
+      }
+    }
+  }
 
   private func initializeMBTilesSchema(
     dbQueue: DatabaseQueue,
@@ -290,6 +343,9 @@ public actor MBTilesDownloadWorker {
     format: String
   ) async throws {
     try await dbQueue.write { db in
+      // MBTiles 1.3 spec: omit a composite PRIMARY KEY on `tiles` because `UNIQUE INDEX tile_index`
+      // already enforces uniqueness on `(zoom_level, tile_column, tile_row)` for `INSERT OR REPLACE`;
+      // declaring both builds two identical B-tree indexes and doubles index writes/size.
       try db.execute(sql: """
         CREATE TABLE IF NOT EXISTS metadata (
           name TEXT PRIMARY KEY,
@@ -299,8 +355,7 @@ public actor MBTilesDownloadWorker {
           zoom_level INTEGER,
           tile_column INTEGER,
           tile_row INTEGER,
-          tile_data BLOB,
-          PRIMARY KEY (zoom_level, tile_column, tile_row)
+          tile_data BLOB
         );
         CREATE UNIQUE INDEX IF NOT EXISTS tile_index ON tiles (zoom_level, tile_column, tile_row);
       """)
@@ -346,11 +401,11 @@ public actor MBTilesDownloadWorker {
   private func writeBatch(_ batch: [BufferedTile], into dbQueue: DatabaseQueue) async throws {
     guard !batch.isEmpty else { return }
     try await dbQueue.write { db in
+      let statement = try db.cachedStatement(
+        sql: "INSERT OR REPLACE INTO tiles (zoom_level, tile_column, tile_row, tile_data) VALUES (?, ?, ?, ?)"
+      )
       for tile in batch {
-        try db.execute(
-          sql: "INSERT OR REPLACE INTO tiles (zoom_level, tile_column, tile_row, tile_data) VALUES (?, ?, ?, ?)",
-          arguments: [tile.zoom, tile.column, tile.row, tile.data]
-        )
+        try statement.execute(arguments: [tile.zoom, tile.column, tile.row, tile.data])
       }
     }
   }

@@ -56,17 +56,25 @@ nonisolated public final class OpenSeaMapRasterFetchPipeline: TileFetchPipeline,
       self.session = session
       self.ownsSession = false
     } else {
-      let config = URLSessionConfiguration.default
-      // OSM Policy: Restrict to 2 concurrent connections per host
-      config.httpMaximumConnectionsPerHost = 2
-      config.timeoutIntervalForRequest = 25
-      config.timeoutIntervalForResource = 45
-      config.httpAdditionalHeaders = [
-        "User-Agent": "Alcyone Sillage (iOS; marine navigation; +\(AppConstants.appURLString))"
-      ]
-      self.session = URLSession(configuration: config)
+      self.session = URLSession(configuration: Self.makeDefaultSessionConfiguration())
       self.ownsSession = true
     }
+  }
+
+  static func makeDefaultSessionConfiguration() -> URLSessionConfiguration {
+    let config = URLSessionConfiguration.default
+    // OSM Policy: Restrict to 2 concurrent connections per host
+    config.httpMaximumConnectionsPerHost = 2
+    config.timeoutIntervalForRequest = 25
+    config.timeoutIntervalForResource = 45
+    // Downloaded tiles are persisted straight into the MBTiles archive; disabling URLCache
+    // avoids mirroring every tile into URLSession's on-disk HTTP cache.
+    config.urlCache = nil
+    config.requestCachePolicy = .reloadIgnoringLocalCacheData
+    config.httpAdditionalHeaders = [
+      "User-Agent": "Alcyone Sillage (iOS; marine navigation; +\(AppConstants.appURLString))"
+    ]
+    return config
   }
 
   deinit {
@@ -202,23 +210,29 @@ nonisolated public final class OpenSeaMapRasterFetchPipeline: TileFetchPipeline,
 
   /// Merges base tile with transparent seamark layer using CoreGraphics at strict 1x scale (256x256 px).
   private func compositeRaster(baseData: Data, seamarkData: Data) throws -> Data {
-    guard let baseImage = UIImage(data: baseData),
-          let seamarkImage = UIImage(data: seamarkData) else {
-      return baseData
-    }
+    try autoreleasepool {
+      guard let baseImage = UIImage(data: baseData),
+            let seamarkImage = UIImage(data: seamarkData) else {
+        return baseData
+      }
 
-    let format = UIGraphicsImageRendererFormat()
-    format.scale = 1.0
-    let size = CGSize(width: 256, height: 256)
-    let renderer = UIGraphicsImageRenderer(size: size, format: format)
-    let composite = renderer.image { _ in
-      baseImage.draw(in: CGRect(origin: .zero, size: size))
-      seamarkImage.draw(in: CGRect(origin: .zero, size: size))
-    }
+      // OSM+OpenSeaMap composites always cover an opaque base tile: setting `opaque = true` and
+      // `.standard` (8-bit sRGB) avoids alpha/extended-range backing stores and yields smaller RGB PNGs.
+      let format = UIGraphicsImageRendererFormat()
+      format.scale = 1.0
+      format.opaque = true
+      format.preferredRange = .standard
+      let size = CGSize(width: 256, height: 256)
+      let renderer = UIGraphicsImageRenderer(size: size, format: format)
+      let composite = renderer.image { _ in
+        baseImage.draw(in: CGRect(origin: .zero, size: size))
+        seamarkImage.draw(in: CGRect(origin: .zero, size: size))
+      }
 
-    guard let pngData = composite.pngData() else {
-      throw OpenSeaMapFetchError.compositionFailed
+      guard let pngData = composite.pngData() else {
+        throw OpenSeaMapFetchError.compositionFailed
+      }
+      return pngData
     }
-    return pngData
   }
 }
