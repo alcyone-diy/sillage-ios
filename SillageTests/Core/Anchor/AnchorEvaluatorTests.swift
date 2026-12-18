@@ -280,4 +280,53 @@ final class AnchorEvaluatorTests: XCTestCase {
       )
     }
   }
+
+  func testEvaluate_invalidCoordinatesWithValidPrecomputedDistance_neverAutoResolvesDraggingAndTriggersGPSLostWhenArmed() {
+    let validInsideDistance = Measurement<UnitLength>(value: 10.0, unit: .meters)
+    let watch = AnchorWatch(
+      coordinate: centerCoord,
+      radius: Measurement(value: 40.0, unit: .meters)
+    )
+    let corruptFix = NavigationFix(
+      coordinate: kCLLocationCoordinate2DInvalid,
+      horizontalAccuracy: Measurement(value: 4.0, unit: .meters),
+      courseOverGround: nil,
+      courseOverGroundAccuracy: nil,
+      speedOverGround: nil,
+      speedOverGroundAccuracy: nil,
+      timestamp: Date()
+    )
+
+    XCTAssertEqual(
+      evaluator.evaluate(fix: corruptFix, watch: watch, currentStatus: .armed, precomputedDistance: validInsideDistance),
+      .triggerAlarm(reason: .gpsSignalLost)
+    )
+    XCTAssertEqual(
+      evaluator.evaluate(fix: corruptFix, watch: watch, currentStatus: .dragging, precomputedDistance: validInsideDistance),
+      .maintainState
+    )
+
+    let corruptWatch = AnchorWatch(
+      coordinate: kCLLocationCoordinate2DInvalid,
+      radius: Measurement(value: 40.0, unit: .meters)
+    )
+    let validFix = NavigationFix(
+      coordinate: centerCoord,
+      horizontalAccuracy: Measurement(value: 4.0, unit: .meters),
+      courseOverGround: nil,
+      courseOverGroundAccuracy: nil,
+      speedOverGround: nil,
+      speedOverGroundAccuracy: nil,
+      timestamp: Date()
+    )
+
+    XCTAssertEqual(
+      evaluator.evaluate(fix: validFix, watch: corruptWatch, currentStatus: .armed, precomputedDistance: validInsideDistance),
+      .triggerAlarm(reason: .gpsSignalLost)
+    )
+    XCTAssertEqual(
+      evaluator.evaluate(fix: validFix, watch: corruptWatch, currentStatus: .dragging, precomputedDistance: validInsideDistance),
+      .maintainState
+    )
+  }
 }

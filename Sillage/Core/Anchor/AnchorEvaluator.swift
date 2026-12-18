@@ -70,6 +70,16 @@ public struct AnchorEvaluator: Sendable {
       return .maintainState
     }
 
+    // Validate coordinates before trusting `precomputedDistance` so a stale caller-cached distance
+    // paired with a corrupted fix or anchor coordinate can never auto-resolve a dragging alarm.
+    guard CLLocationCoordinate2DIsValid(targetCoordinate),
+          CLLocationCoordinate2DIsValid(fix.coordinate) else {
+      if currentStatus == .armed {
+        return .triggerAlarm(reason: .gpsSignalLost)
+      }
+      return .maintainState
+    }
+
     // Reuse caller-computed geodesic distance when provided to avoid running Vincenty twice per fix.
     // Validate explicitly rather than falling back via `??` so corrupted values (NaN / Inf / negative)
     // can never bypass the radius check and auto-resolve an active dragging alarm.
@@ -84,7 +94,6 @@ public struct AnchorEvaluator: Sendable {
       currentDistance = precomputedDistance
     } else {
       guard let computedDistance = targetCoordinate.geodesicDistance(to: fix.coordinate) else {
-        // Never auto-resolve an active dragging alarm or silently ignore invalid coordinates (e.g. NaN / kCLLocationCoordinate2DInvalid).
         if currentStatus == .armed {
           return .triggerAlarm(reason: .gpsSignalLost)
         }
