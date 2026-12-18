@@ -1560,6 +1560,59 @@ final class AnchorServiceTests: XCTestCase {
     XCTAssertEqual(resumedService.status, .dropped)
     XCTAssertTrue(resumedGPS.isSubscribed)
   }
+
+  func testAnchorService_startSetupLocationUpdates_hydratesFreshDegradedFixWhenInactive() async throws {
+    let clock = TestClock()
+    let clockedService = try await makeClockedService(clock)
+
+    var emittedAccuracies: [Measurement<UnitLength>?] = []
+    let collector = Task { @MainActor in
+      for await state in clockedService.stateUpdates {
+        emittedAccuracies.append(state.gpsAccuracy)
+      }
+    }
+    defer { collector.cancel() }
+
+    try await waitFor { emittedAccuracies.count == 1 }
+    XCTAssertNil(emittedAccuracies[0])
+    emittedAccuracies.removeAll()
+
+    // 1. Stale lastKnownLocation (> 15 s) must not hydrate setup UI or emit a spurious update.
+    mockGPS.lastKnownLocation = makeFix(
+      coordinate: CLLocationCoordinate2D(latitude: 47.0, longitude: -2.0),
+      horizontalAccuracyMeters: 35.0,
+      timestamp: clock.date.addingTimeInterval(-30)
+    )
+    clockedService.startSetupLocationUpdates()
+    XCTAssertNil(clockedService.latestFix)
+    XCTAssertNil(clockedService.gpsAccuracy)
+    for _ in 0..<5 { await Task.yield() }
+    XCTAssertTrue(emittedAccuracies.isEmpty)
+
+    clockedService.stopSetupLocationUpdates()
+    try await waitFor { emittedAccuracies.count == 1 }
+    emittedAccuracies.removeAll()
+
+    // 2. Fresh degraded lastKnownLocation (<= 15 s) hydrates immediately so the warning banner shows while stationary.
+    let freshDegradedFix = makeFix(
+      coordinate: CLLocationCoordinate2D(latitude: 47.1, longitude: -2.1),
+      horizontalAccuracyMeters: 35.0,
+      timestamp: clock.date.addingTimeInterval(-4)
+    )
+    mockGPS.lastKnownLocation = freshDegradedFix
+
+    clockedService.startSetupLocationUpdates()
+    XCTAssertEqual(clockedService.latestFix?.coordinate.latitude, 47.1)
+    XCTAssertEqual(clockedService.gpsAccuracy, Measurement(value: 35.0, unit: .meters))
+
+    try await waitFor { emittedAccuracies.count == 1 }
+    XCTAssertEqual(emittedAccuracies[0], Measurement(value: 35.0, unit: .meters))
+
+    // Closing setup clears the hydrated fix again while inactive.
+    clockedService.stopSetupLocationUpdates()
+    XCTAssertNil(clockedService.latestFix)
+    XCTAssertNil(clockedService.gpsAccuracy)
+  }
 }
 
 

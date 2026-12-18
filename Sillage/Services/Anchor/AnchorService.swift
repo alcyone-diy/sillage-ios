@@ -287,6 +287,13 @@ final class AnchorService {
     Logger.anchor.info("⚓️ Starting setup location updates for Anchor UI")
     ensureListeningToGPS()
     setupLocationToken = positioningService.requestLocationUpdates()
+    // Hydrate from a fresh `lastKnownLocation` when opening setup while stationary under a free-nav
+    // distance filter, so degraded GPS accuracy warnings render immediately before dropping anchor.
+    if status == .inactive, latestFix == nil, let fix = bestAvailableFix {
+      latestFix = fix
+      gpsAccuracy = fix.horizontalAccuracy
+      notifyStateChange()
+    }
   }
 
   func stopSetupLocationUpdates() {
