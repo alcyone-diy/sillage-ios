@@ -172,7 +172,7 @@ final class ChartViewModel: ChartCameraControlling {
   // MARK: - Services
 
   private let chartCatalogService: ChartCatalogService
-  private let instrumentDampingService: InstrumentDampingService<ContinuousClock>
+  private let instrumentDampingService: any InstrumentStateProviding
   private let preferencesService: PreferencesServiceProtocol
   private let waypointService: WaypointService
   private let activeNavigationService: ActiveNavigationService
@@ -231,7 +231,7 @@ final class ChartViewModel: ChartCameraControlling {
   // MARK: - Initialization
 
   init(
-    instrumentDampingService: InstrumentDampingService<ContinuousClock>,
+    instrumentDampingService: any InstrumentStateProviding,
     preferencesService: PreferencesServiceProtocol,
     chartCatalogService: ChartCatalogService,
     anchorService: AnchorService,

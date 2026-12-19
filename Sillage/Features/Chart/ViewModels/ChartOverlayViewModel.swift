@@ -55,7 +55,7 @@ final class ChartOverlayViewModel {
 
   // MARK: - Dependencies
 
-  private let instrumentDampingService: InstrumentDampingService<ContinuousClock>
+  private let instrumentDampingService: any InstrumentStateProviding
   private let preferencesService: PreferencesServiceProtocol
   private let anchorService: AnchorService
   private let waypointService: WaypointService
@@ -81,7 +81,7 @@ final class ChartOverlayViewModel {
   /// Pure initializer: no `Task`, no observation, no stream subscription, no I/O.
   /// Call `start()` once from the app bootstrap to begin projecting domain updates.
   init(
-    instrumentDampingService: InstrumentDampingService<ContinuousClock>,
+    instrumentDampingService: any InstrumentStateProviding,
     preferencesService: PreferencesServiceProtocol,
     anchorService: AnchorService,
     waypointService: WaypointService,

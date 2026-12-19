@@ -21,7 +21,9 @@ struct ChartBackgroundPauseTests {
     let overlayVM: ChartOverlayViewModel
     let chartVM: ChartViewModel
     let positioningService: MockPositioningService
-    let instrumentDampingService: InstrumentDampingService<ContinuousClock>
+    let instrumentDampingService: InstrumentDampingService<MockClock>
+    /// Drives the damping service 1 s UI throttle and its stationary/stale watchdog: nothing moves unless a test advances it.
+    let clock: MockClock
     let preferencesService: MockPreferencesService
     let anchorService: AnchorService
     let waypointService: WaypointService
@@ -45,7 +47,8 @@ struct ChartBackgroundPauseTests {
       backgroundMonitoringService: backgroundMonitoringService,
       stateStore: MockAnchorStateStore()
     )
-    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
+    let clock = MockClock()
+    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService, clock: clock)
     let waypointService = WaypointService(databaseManager: db)
     let routeService = RouteService(databaseManager: db)
     let activeNavigationService = ActiveNavigationService(
@@ -78,6 +81,7 @@ struct ChartBackgroundPauseTests {
       chartVM: chartVM,
       positioningService: positioningService,
       instrumentDampingService: instrumentDampingService,
+      clock: clock,
       preferencesService: preferencesService,
       anchorService: anchorService,
       waypointService: waypointService,
@@ -143,7 +147,8 @@ struct ChartBackgroundPauseTests {
 
     // Simulate overnight anchor drag (active fix appends to swingHistory and triggers `.dragging`)
     // followed by a degraded accuracy fix (lifts throttle via GPS state change) + new waypoint while in background.
-    try await Task.sleep(for: .milliseconds(1_050))
+    // Exactly the 1 s UI throttle, on the mock clock: far below any stationary timeout, so no watchdog publication.
+    fixture.clock.advance(by: .seconds(1))
     let draggedCoord = CLLocationCoordinate2D(latitude: 46.1520, longitude: -1.1500)
     fixture.positioningService.yieldLocation(.active(makeFix(
       coordinate: draggedCoord,
@@ -283,12 +288,16 @@ struct ChartBackgroundPauseTests {
       cogDegrees: 90,
       sogKnots: 5
     )))
-    try await waitFor { collector.centers.count == 1 }
+    try await waitFor { collector.centers.count >= 1 }
+    #expect(collector.centers.count == 1)
 
     // Pause for background: incoming GPS fixes must keep updating instruments but emit 0 camera events.
     fixture.chartVM.pauseForBackground()
 
-    try await Task.sleep(for: .milliseconds(1_050))
+    // Exactly the 1 s UI throttle on the mock clock. Why not a real sleep: the watchdog runs on the same clock,
+    // and on a loaded machine a real-time stall past the stationary timeout (~4.9 s at 6 kn under the 10 m filter)
+    // published a `.stopped` state carrying the background position right after resume (a third center).
+    fixture.clock.advance(by: .seconds(1))
     let bgCoord = CLLocationCoordinate2D(latitude: 46.1600, longitude: -1.1600)
     fixture.positioningService.yieldLocation(.active(makeFix(
       coordinate: bgCoord,
@@ -298,13 +307,15 @@ struct ChartBackgroundPauseTests {
     try await waitFor {
       abs((fixture.instrumentDampingService.state?.coordinate?.latitude ?? 0) - bgCoord.latitude) < 1e-7
     }
+    // Intentional negative wait: lets a (forbidden) background camera event reach the collector.
     try await Task.sleep(for: .milliseconds(80))
 
     #expect(collector.centers.count == 1, "Auto-follow must not emit camera moves while paused in background")
 
     // Resume from background: emits exactly ONE camera center event with the latest position (no duplicate replay).
     fixture.chartVM.resumeFromBackground()
-    try await waitFor { collector.centers.count == 2 }
+    try await waitFor { collector.centers.count >= 2 }
+    // Intentional negative wait: a replayed snapshot from the re-subscription would arrive here.
     try await Task.sleep(for: .milliseconds(80))
 
     #expect(collector.centers.count == 2)
@@ -312,15 +323,64 @@ struct ChartBackgroundPauseTests {
     #expect(collector.centers[1].headingDegrees != nil)
 
     // Subsequent foreground fixes resume auto-follow normally.
-    try await Task.sleep(for: .milliseconds(1_050))
+    fixture.clock.advance(by: .seconds(1))
     let nextCoord = CLLocationCoordinate2D(latitude: 46.1700, longitude: -1.1700)
     fixture.positioningService.yieldLocation(.active(makeFix(
       coordinate: nextCoord,
       cogDegrees: 200,
       sogKnots: 6
     )))
-    try await waitFor { collector.centers.count == 3 }
+    try await waitFor { collector.centers.count >= 3 }
+    #expect(collector.centers.count == 3)
     #expect(abs(collector.centers[2].coordinate.latitude - nextCoord.latitude) < 1e-7)
+  }
+
+  @Test("ChartViewModel follows a stationary watchdog publication after resume at the same position, not a replay")
+  func testChartViewModelFollowsStationaryWatchdogStateAfterResume() async throws {
+    // Documents the source of the extra post-resume center seen with a real clock: it is a genuine new
+    // instrument state (vessel declared stopped), recentring on the unchanged position, not a second resume move.
+    let fixture = try makeFixture()
+    fixture.chartVM.trackingMode = .courseUp
+    fixture.instrumentDampingService.start()
+    defer {
+      fixture.instrumentDampingService.stop()
+      fixture.overlayVM.stop()
+      fixture.chartVM.stop()
+    }
+    try await waitFor { fixture.positioningService.locationUpdatesAccessCount >= 1 }
+
+    @MainActor final class EventCollector {
+      var centers: [CLLocationCoordinate2D] = []
+    }
+    let collector = EventCollector()
+    let stream = fixture.chartVM.cameraMoveStream
+    let streamTask = Task { @MainActor in
+      for await event in stream {
+        if case .center(let coordinate, _, _, let isAutoFollow) = event, isAutoFollow {
+          collector.centers.append(coordinate)
+        }
+      }
+    }
+    defer { streamTask.cancel() }
+
+    fixture.chartVM.pauseForBackground()
+    let bgCoord = CLLocationCoordinate2D(latitude: 46.1600, longitude: -1.1600)
+    fixture.positioningService.yieldLocation(.active(makeFix(coordinate: bgCoord, cogDegrees: 180, sogKnots: 6)))
+    try await waitFor { fixture.instrumentDampingService.state?.courseState == .active }
+
+    fixture.chartVM.resumeFromBackground()
+    try await waitFor { collector.centers.count >= 1 }
+    #expect(collector.centers.count == 1)
+
+    // Past the stationary timeout (10 m filter / 6 kn * 1.5 ≈ 4.9 s) once the watchdog is parked on the clock.
+    try await waitFor { fixture.clock.sleeperCount >= 1 }
+    fixture.clock.advance(by: .seconds(5))
+    try await waitFor { fixture.instrumentDampingService.state?.courseState == .stopped }
+    try await waitFor { collector.centers.count >= 2 }
+
+    #expect(collector.centers.count == 2)
+    #expect(abs(collector.centers[1].latitude - bgCoord.latitude) < 1e-7)
+    #expect(abs(collector.centers[1].longitude - bgCoord.longitude) < 1e-7)
   }
 
   @Test("ChartViewModel resumeFromBackground does not move camera when trackingMode is free")

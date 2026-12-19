@@ -15,8 +15,8 @@ extension ChartViewModel {
   /// Test-only convenience initializer creating in-memory navigation and catalog dependencies.
   /// Calls `start()` by default, like the app bootstrap does.
   @MainActor
-  convenience init(
-    instrumentDampingService: InstrumentDampingService<ContinuousClock>,
+  convenience init<C: Clock & Sendable>(
+    instrumentDampingService: InstrumentDampingService<C>,
     preferencesService: PreferencesServiceProtocol,
     anchorService: AnchorService,
     databaseManager: DatabaseManager? = nil,
@@ -27,7 +27,7 @@ extension ChartViewModel {
     configuration: AppConfiguration = AppConfiguration(geoGarageClientID: "test_client_id"),
     clock: any Clock<Duration> = ContinuousClock(),
     autoStart: Bool = true
-  ) {
+  ) where C.Duration == Duration {
     let db = databaseManager ?? (try? DatabaseManager.inMemory()) ?? {
       fatalError("Failed to initialize in-memory DatabaseManager for test")
     }()
@@ -62,8 +62,8 @@ extension ChartOverlayViewModel {
   /// Test-only convenience initializer creating in-memory navigation dependencies.
   /// Calls `start()` by default, like the app bootstrap does.
   @MainActor
-  convenience init(
-    instrumentDampingService: InstrumentDampingService<ContinuousClock>,
+  convenience init<C: Clock & Sendable>(
+    instrumentDampingService: InstrumentDampingService<C>,
     preferencesService: PreferencesServiceProtocol,
     anchorService: AnchorService,
     databaseManager: DatabaseManager? = nil,
@@ -72,7 +72,7 @@ extension ChartOverlayViewModel {
     routeBuilderViewModel: RouteBuilderViewModel? = nil,
     activeNavigationService: ActiveNavigationService? = nil,
     autoStart: Bool = true
-  ) {
+  ) where C.Duration == Duration {
     let db = databaseManager ?? (try? DatabaseManager.inMemory()) ?? {
       fatalError("Failed to initialize in-memory DatabaseManager for test")
     }()
