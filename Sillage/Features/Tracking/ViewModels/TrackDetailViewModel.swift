@@ -33,8 +33,12 @@ final class TrackDetailViewModel {
   var shareItem: TrackShareItem? = nil
   var exportError: String? = nil
 
+  /// Internal read access lets tests await a superseded export deterministically.
   @ObservationIgnored
-  private var exportTask: Task<Void, Error>? = nil
+  private(set) var exportTask: Task<Void, Error>? = nil
+  /// Identifies the current export so a superseded task waking up late never overwrites the new export's state.
+  @ObservationIgnored
+  private var exportGeneration = 0
 
   let sessionID: String
   private let trackService: TrackService
@@ -88,35 +92,53 @@ final class TrackDetailViewModel {
     let tempDir = FileManager.default.temporaryDirectory
     let uniqueURL = tempDir.appendingPathComponent("\(UUID().uuidString)_\(fileName)")
 
+    // Local bindings so the long export stream never retains the ViewModel: a multi-week passage can take
+    // a while, and a dismissed screen must release it (its `deinit` then cancels this task).
+    let trackService = self.trackService
+    let sessionID = self.sessionID
+    exportGeneration &+= 1
+    let generation = exportGeneration
     exportTask = Task { [weak self] in
-      guard let self else { return }
-
       do {
-        for try await progress in self.trackService.exportSession(id: self.sessionID, to: uniqueURL) {
+        for try await progress in trackService.exportSession(id: sessionID, to: uniqueURL) {
           try Task.checkCancellation()
+          guard let self, self.exportGeneration == generation else { throw CancellationError() }
           self.exportProgress = progress
         }
 
+        try Task.checkCancellation()
+        guard let self, self.exportGeneration == generation else { throw CancellationError() }
         self.isExporting = false
         self.shareItem = TrackShareItem(fileURL: uniqueURL)
+        self.exportTask = nil
       } catch is CancellationError {
-        Logger.tracking.info("GPX export cancelled for session \(self.sessionID, privacy: .public)")
-        self.isExporting = false
-        self.exportProgress = 0.0
+        Logger.tracking.info("GPX export cancelled for session \(sessionID, privacy: .public)")
         try? FileManager.default.removeItem(at: uniqueURL)
+        self?.endExport(generation: generation, error: nil)
       } catch {
-        Logger.tracking.error("GPX export failed for session \(self.sessionID, privacy: .public): \(error.localizedDescription, privacy: .public)")
-        self.isExporting = false
-        self.exportProgress = 0.0
-        self.exportError = String(localized: "Failed to export track: \(error.localizedDescription)")
+        Logger.tracking.error("GPX export failed for session \(sessionID, privacy: .public): \(error.localizedDescription, privacy: .public)")
         try? FileManager.default.removeItem(at: uniqueURL)
+        self?.endExport(generation: generation, error: error)
         throw error
       }
     }
   }
 
+  /// Resets the export state on cancellation or failure, only if `generation` is still the current export.
+  private func endExport(generation: Int, error: Error?) {
+    guard exportGeneration == generation else { return }
+    isExporting = false
+    exportProgress = 0.0
+    exportTask = nil
+    if let error {
+      exportError = String(localized: "Failed to export track: \(error.localizedDescription)")
+    }
+  }
+
   /// Cancels any in-progress GPX export task and resets the export state.
   func cancelExport() {
+    // Invalidate first: the cancelled task may wake up after a new `startExport()` and must not touch its state.
+    exportGeneration &+= 1
     exportTask?.cancel()
     exportTask = nil
     isExporting = false

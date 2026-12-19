@@ -350,17 +350,13 @@ struct TrackServiceTests {
     #expect(content.contains("</trkseg>\n          <trkseg>"))
   }
 
-  @Test("exportSession cancellation stops export and cleans up temporary file")
-  func testExportSessionCancellationCleansUpFileAndThrows() async throws {
-    let dbManager = try makeDatabaseManager()
-    let trackService = TrackService(databaseManager: dbManager)
-    let sessionID = "session-export-cancel-test"
+  /// Seeds a session with `pointCount` track points for export tests.
+  private func seedExportSession(_ dbManager: DatabaseManager, sessionID: String, pointCount: Int) async throws {
     var session = TrackSessionRecord(id: sessionID, startTime: Date())
-    session.name = "Cancel Export Test"
-
+    session.name = "Export \(sessionID)"
     try await dbManager.write { [session] db in
       try session.insert(db)
-      for i in 0..<3000 {
+      for i in 0..<pointCount {
         let point = TrackPointRecord(
           id: nil,
           sessionID: sessionID,
@@ -372,29 +368,70 @@ struct TrackServiceTests {
         try point.insert(db)
       }
     }
+  }
+
+  @Test("exportSession abandoned by its consumer never leaves a truncated GPX file")
+  func testExportSessionCancellationNeverLeavesTruncatedFile() async throws {
+    let dbManager = try makeDatabaseManager()
+    let trackService = TrackService(databaseManager: dbManager)
+    let sessionID = "session-export-cancel-test"
+    try await seedExportSession(dbManager, sessionID: sessionID, pointCount: 3_000)
 
     let tempURL = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("test_cancel_\(UUID().uuidString).gpx")
     defer { try? FileManager.default.removeItem(at: tempURL) }
 
-    let exportTask = Task {
-      for try await _ in trackService.exportSession(id: sessionID, to: tempURL) {
-        // Cancel as soon as we start receiving progress
+    let stream = trackService.exportSession(id: sessionID, to: tempURL)
+    let exportTask = Task.detached {
+      for try await _ in stream {
+        // Abandon the export as soon as progress starts.
         throw CancellationError()
       }
     }
+    await #expect(throws: CancellationError.self) { try await exportTask.value }
 
-    do {
-      try await exportTask.value
-      Issue.record("Expected cancellation error")
-    } catch is CancellationError {
-      // Expected
+    // Why not "the file is deleted": the export runs on its own database executor and may legitimately finish
+    // before the consumer's cancellation reaches it (it did under parallel test load). The safety property that
+    // holds in every interleaving is that no truncated GPX is left behind: deleted, or complete.
+    try await waitUntil { Self.isAbsentOrCompleteGPX(at: tempURL) }
+    #expect(Self.isAbsentOrCompleteGPX(at: tempURL))
+  }
+
+  @Test("GPX export cancelled mid-way deletes its partial file and throws CancellationError")
+  func testGPXExportCancelledMidWayDeletesPartialFile() async throws {
+    let dbManager = try makeDatabaseManager()
+    let sessionID = "session-export-midway-cancel"
+    try await seedExportSession(dbManager, sessionID: sessionID, pointCount: 3_000)
+    let tempURL = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("test_midway_\(UUID().uuidString).gpx")
+    defer { try? FileManager.default.removeItem(at: tempURL) }
+
+    // Run in a dedicated task: cancelling the test's own task would make Swift Testing skip the test.
+    let exportTask = Task {
+      try await dbManager.reader.read { db in
+        let cursor = try TrackPointRecord
+          .filter(TrackPointRecord.Columns.sessionID == sessionID)
+          .order(TrackPointRecord.Columns.timestamp_unix.asc)
+          .fetchCursor(db)
+        return try GPXExportService.export(
+          sessionID: sessionID,
+          sessionName: nil,
+          cursor: cursor,
+          totalCount: 3_000,
+          to: tempURL,
+          // Deterministic mid-way cancellation: the first progress report cancels the running task, so the
+          // next loop iteration must abort after part of the file has been written.
+          onProgress: { _ in withUnsafeCurrentTask { $0?.cancel() } }
+        )
+      }
     }
-
-    // Wait for background task cleanup to complete
-    try await waitUntil { !FileManager.default.fileExists(atPath: tempURL.path) }
-
-    // Verify temporary file was deleted
+    await #expect(throws: CancellationError.self) { _ = try await exportTask.value }
     #expect(!FileManager.default.fileExists(atPath: tempURL.path))
+  }
+
+  /// `true` when no file exists at `url`, or when it holds a complete GPX document.
+  private static func isAbsentOrCompleteGPX(at url: URL) -> Bool {
+    guard FileManager.default.fileExists(atPath: url.path) else { return true }
+    guard let content = try? String(contentsOf: url, encoding: .utf8) else { return false }
+    return content.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("</gpx>")
   }
 
   @Test("TrackDetailViewModel startExport completes and sets shareItem")
@@ -447,6 +484,91 @@ struct TrackServiceTests {
     if let fileURL = viewModel.shareItem?.fileURL {
       #expect(FileManager.default.fileExists(atPath: fileURL.path))
       try? FileManager.default.removeItem(at: fileURL)
+    }
+  }
+
+  /// Builds a `TrackDetailViewModel` over a session seeded with `pointCount` track points.
+  private func makeExportViewModel(sessionID: String, pointCount: Int) async throws -> TrackDetailViewModel {
+    let dbManager = try makeDatabaseManager()
+    let mockPreferences = MockPreferencesService()
+    mockPreferences.clearAll()
+    let recordingService = TrackRecordingService(
+      positioningService: MockPositioningService(),
+      databaseManager: dbManager,
+      preferencesService: mockPreferences,
+      messageService: MessageService()
+    )
+    var session = TrackSessionRecord(id: sessionID, startTime: Date())
+    session.name = "Export \(sessionID)"
+    try await dbManager.write { [session] db in
+      try session.insert(db)
+      for i in 0..<pointCount {
+        let point = TrackPointRecord(
+          id: nil,
+          sessionID: sessionID,
+          timestamp: Date().addingTimeInterval(Double(i)),
+          segmentIndex: 0,
+          coordinate: CLLocationCoordinate2D(latitude: 46.15, longitude: -1.15),
+          horizontalAccuracy: Measurement(value: 5.0, unit: .meters)
+        )
+        try point.insert(db)
+      }
+    }
+    return TrackDetailViewModel(
+      sessionID: sessionID,
+      trackService: TrackService(databaseManager: dbManager),
+      trackRecordingService: recordingService
+    )
+  }
+
+  @Test("A cancelled export waking up late never overwrites the state of the export started after it")
+  func testSupersededExportDoesNotOverwriteNewExport() async throws {
+    // Enough points that the second export is normally still streaming when the first task ends.
+    let viewModel = try await makeExportViewModel(sessionID: "session-vm-export-race", pointCount: 5_000)
+
+    viewModel.startExport()
+    let supersededTask = try #require(viewModel.exportTask)
+    viewModel.cancelExport()
+    viewModel.startExport()
+    let currentTask = try #require(viewModel.exportTask)
+
+    // Whatever the interleaving, the superseded task's cleanup must leave the new export untouched:
+    // - if it ends first, the new export is still running, or has fully completed. A cancelled export must
+    //   never publish its own (empty) file as a share item while the new export is mid-way.
+    _ = await supersededTask.result
+    #expect(viewModel.isExporting || (viewModel.shareItem != nil && viewModel.exportProgress == 1.0))
+    // - if it ends last, it must not reset the completed export's progress.
+    _ = await currentTask.result
+    #expect(!viewModel.isExporting)
+    #expect(viewModel.exportProgress == 1.0)
+    #expect(viewModel.exportError == nil)
+    let shareItem = try #require(viewModel.shareItem)
+    #expect(FileManager.default.fileExists(atPath: shareItem.fileURL.path))
+    try? FileManager.default.removeItem(at: shareItem.fileURL)
+  }
+
+  @Test("Releasing the ViewModel during an export frees it and cancels the export")
+  func testReleasingViewModelDuringExportCancelsIt() async throws {
+    // Enough points that the export is still streaming when the ViewModel is released. On a heavily loaded
+    // machine the export may finish first: the test then passes without exercising the retention path,
+    // but it can never fail on correct code.
+    var viewModel: TrackDetailViewModel? = try await makeExportViewModel(
+      sessionID: "session-vm-export-release",
+      pointCount: 5_000
+    )
+    weak let weakViewModel = viewModel
+    viewModel?.startExport()
+    let exportTask = try #require(viewModel?.exportTask)
+    try await waitUntil { (viewModel?.exportProgress ?? 0) > 0 }
+
+    // Captured before release so a finished export under load does not leak its file in tmp/.
+    let finishedFileURL = viewModel?.shareItem?.fileURL
+    viewModel = nil
+
+    #expect(weakViewModel == nil, "The export task must not retain the ViewModel while streaming")
+    _ = await exportTask.result
+    if let finishedFileURL {
+      try? FileManager.default.removeItem(at: finishedFileURL)
     }
   }
 
