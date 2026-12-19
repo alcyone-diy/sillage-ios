@@ -1982,16 +1982,6 @@
         }
       }
     },
-    "Deg" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deg"
-          }
-        }
-      }
-    },
     "Degrees and decimal minutes" : {
       "comment" : "Coordinate format full name",
       "localizations" : {
@@ -3119,16 +3109,6 @@
         }
       }
     },
-    "Format: N/S Degrees Minutes." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Format : N/S Degrés Minutes."
-          }
-        }
-      }
-    },
     "Gale Warning" : {
       "comment" : "Weather alarm",
       "localizations" : {
@@ -3502,16 +3482,6 @@
         }
       }
     },
-    "Hemisphere" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hémisphère"
-          }
-        }
-      }
-    },
     "Hide" : {
       "localizations" : {
         "fr" : {
@@ -3795,26 +3765,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "URL de téléchargement invalide renvoyée par le serveur : %@."
-          }
-        }
-      }
-    },
-    "Invalid Latitude" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Latitude invalide"
-          }
-        }
-      }
-    },
-    "Invalid Longitude" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Longitude invalide"
           }
         }
       }
@@ -4283,16 +4233,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Moyenne"
-          }
-        }
-      }
-    },
-    "Min" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Min"
           }
         }
       }

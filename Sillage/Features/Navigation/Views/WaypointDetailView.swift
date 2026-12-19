@@ -76,59 +76,12 @@ struct WaypointDetailView: View {
         readOnlyDescription: viewModel.trimmedDescription
       )
 
-      Section {
-        VStack(alignment: .leading, spacing: MarineTheme.Spacing.tiny) {
-          CoordinateInputView(
-            title: "Latitude",
-            type: .latitude,
-            hemisphere: $viewModel.latHemisphere,
-            degrees: $viewModel.latDegrees,
-            minutes: $viewModel.latMinutes
-          )
-          
-          if viewModel.latDegrees != nil && viewModel.parsedLatitude == nil {
-            Text("Invalid Latitude")
-              .foregroundStyle(.red)
-              .marineFont(.caption)
-          }
-        }
-        .marineListCell()
-        
-        VStack(alignment: .leading, spacing: MarineTheme.Spacing.tiny) {
-          CoordinateInputView(
-            title: "Longitude",
-            type: .longitude,
-            hemisphere: $viewModel.lonHemisphere,
-            degrees: $viewModel.lonDegrees,
-            minutes: $viewModel.lonMinutes
-          )
-          
-          if viewModel.lonDegrees != nil && viewModel.parsedLongitude == nil {
-            Text("Invalid Longitude")
-              .foregroundStyle(.red)
-              .marineFont(.caption)
-          }
-        }
-        .marineListCell()
-        
-        if viewModel.isEditable {
-          Button(action: {
-            onModifyPositionRequested?()
-          }) {
-            HStack {
-              Image(marineIcon: .crosshair)
-              Text("Modify Position")
-            }
-          }
-          .buttonStyle(MarineButtonStyle(.secondary))
-          .marineListCell()
-        }
-      } header: {
-        Text("Location").marineSectionHeader()
-      } footer: {
-        Text("Format: N/S Degrees Minutes.")
-      }
-      .disabled(!viewModel.isEditable)
+      MarineCoordinateSection(
+        isEditing: viewModel.isEditable,
+        displayCoordinate: viewModel.currentCoordinate,
+        editorState: viewModel.coordinateEditor,
+        onAdjustOnChartRequested: onModifyPositionRequested
+      )
 
       Section {
         ColorPicker("Color", selection: $viewModel.color, supportsOpacity: false)

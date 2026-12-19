@@ -127,8 +127,8 @@ final class WaypointTests: XCTestCase {
     XCTAssertEqual(service.draftWaypoint?.name, "Renamed Draft")
     
     // Updating coordinates should update draft
-    vm.latDegrees = 47
-    vm.latMinutes = 0
+    vm.coordinateEditor.latDegreesText = "47"
+    vm.coordinateEditor.latMinutesText = "0"
     XCTAssertEqual(service.draftWaypoint?.coordinate.latitude, 47.0)
     
     // Canceling draft should clear it from service
@@ -292,7 +292,7 @@ final class WaypointTests: XCTestCase {
     
     // Modifying only latitude degrees should invalidate exact latitude (using parsed latitude),
     // but strictly preserve exact longitude without rounding
-    vm.latDegrees = 47
+    vm.coordinateEditor.latDegreesText = "47"
     XCTAssertNotEqual(service.draftWaypoint?.coordinate.latitude, rawCoordinate.latitude)
     XCTAssertEqual(service.draftWaypoint?.coordinate.longitude, rawCoordinate.longitude)
     
@@ -301,7 +301,8 @@ final class WaypointTests: XCTestCase {
     XCTAssertTrue(saved)
     let waypoints = try await service.fetchWaypoints()
     let savedWaypoint = try XCTUnwrap(waypoints.first)
-    let expectedLat = 47.0 + (vm.latMinutes ?? 0.0) / 60.0
+    let latMinutes = try XCTUnwrap(Double(vm.coordinateEditor.latMinutesText))
+    let expectedLat = 47.0 + latMinutes / 60.0
     XCTAssertEqual(savedWaypoint.coordinate.latitude, expectedLat, accuracy: 0.0001)
     XCTAssertEqual(savedWaypoint.coordinate.longitude, rawCoordinate.longitude)
   }
@@ -349,13 +350,14 @@ final class WaypointTests: XCTestCase {
       return await iterator.next()
     }
     
-    // Modify latDegrees on ViewModel
-    vm.latDegrees = 47
+    // Modify latitude degrees on ViewModel
+    vm.coordinateEditor.latDegreesText = "47"
     await Task.yield()
     
     let receivedEvent = await task.value
     if case .positionAtScreenFraction(let coordinate, let yFraction, let xFraction) = receivedEvent {
-      let expectedLat = 47.0 + (vm.latMinutes ?? 0.0) / 60.0
+      let latMinutes = try XCTUnwrap(Double(vm.coordinateEditor.latMinutesText))
+      let expectedLat = 47.0 + latMinutes / 60.0
       XCTAssertEqual(coordinate.latitude, expectedLat, accuracy: 0.0001)
       XCTAssertEqual(yFraction, AppConstants.Map.aimingCrosshairYFraction, accuracy: 0.001)
       XCTAssertEqual(xFraction, 0.5, accuracy: 0.001)
@@ -388,10 +390,10 @@ final class WaypointTests: XCTestCase {
     let updatedDraftCoord = try XCTUnwrap(service.draftWaypoint?.coordinate)
     XCTAssertEqual(updatedCurrentCoord.latitude, 47.25, accuracy: 0.0001)
     XCTAssertEqual(updatedCurrentCoord.longitude, -2.30, accuracy: 0.0001)
-    XCTAssertEqual(vm.latHemisphere, .north)
-    XCTAssertEqual(vm.latDegrees, 47)
-    XCTAssertEqual(vm.lonHemisphere, .west)
-    XCTAssertEqual(vm.lonDegrees, 2)
+    XCTAssertEqual(vm.coordinateEditor.latHemisphere, .north)
+    XCTAssertEqual(vm.coordinateEditor.latDegreesText, "47")
+    XCTAssertEqual(vm.coordinateEditor.lonHemisphere, .west)
+    XCTAssertEqual(vm.coordinateEditor.lonDegreesText, "2")
     XCTAssertEqual(updatedDraftCoord.latitude, 47.25, accuracy: 0.0001)
     XCTAssertEqual(updatedDraftCoord.longitude, -2.30, accuracy: 0.0001)
   }
@@ -907,7 +909,7 @@ final class WaypointTests: XCTestCase {
     }
 
     // Invalid coordinate resets pointInfoDate, sunEphemeris, and magneticDeclination
-    vm.latDegrees = 95
+    vm.coordinateEditor.latDegreesText = "95"
     await vm.loadPointInformation(for: fixedDate)
     XCTAssertNil(vm.pointInfoDate)
     XCTAssertNil(vm.sunEphemeris)
@@ -971,76 +973,76 @@ final class WaypointTests: XCTestCase {
     )
 
     // Valid latitude bounds: 90° 00' N and S
-    vm.latHemisphere = .north
-    vm.latDegrees = 90
-    vm.latMinutes = 0
-    XCTAssertEqual(vm.parsedLatitude, 90.0)
+    vm.coordinateEditor.latHemisphere = .north
+    vm.coordinateEditor.latDegreesText = "90"
+    vm.coordinateEditor.latMinutesText = "0"
+    XCTAssertEqual(vm.coordinateEditor.parsedLatitude, 90.0)
     XCTAssertNotNil(vm.currentCoordinate)
     XCTAssertNotNil(service.draftWaypoint)
 
-    vm.latHemisphere = .south
-    XCTAssertEqual(vm.parsedLatitude, -90.0)
+    vm.coordinateEditor.latHemisphere = .south
+    XCTAssertEqual(vm.coordinateEditor.parsedLatitude, -90.0)
 
     // Out-of-bounds latitude: 90° 0.1' and 95° 00'
-    vm.latHemisphere = .north
-    vm.latDegrees = 90
-    vm.latMinutes = 0.1
-    XCTAssertNil(vm.parsedLatitude)
+    vm.coordinateEditor.latHemisphere = .north
+    vm.coordinateEditor.latDegreesText = "90"
+    vm.coordinateEditor.latMinutesText = "0.1"
+    XCTAssertNil(vm.coordinateEditor.parsedLatitude)
     XCTAssertNil(vm.currentCoordinate)
     XCTAssertNil(service.draftWaypoint)
     XCTAssertFalse(vm.isValid)
 
-    vm.latDegrees = 95
-    vm.latMinutes = 0
-    XCTAssertNil(vm.parsedLatitude)
+    vm.coordinateEditor.latDegreesText = "95"
+    vm.coordinateEditor.latMinutesText = "0"
+    XCTAssertNil(vm.coordinateEditor.parsedLatitude)
     XCTAssertNil(vm.currentCoordinate)
     XCTAssertFalse(vm.isValid)
 
     // Restore valid latitude
-    vm.latDegrees = 46
-    vm.latMinutes = 0
+    vm.coordinateEditor.latDegreesText = "46"
+    vm.coordinateEditor.latMinutesText = "0"
 
     // Valid longitude bounds: 180° 00' E and W
-    vm.lonHemisphere = .east
-    vm.lonDegrees = 180
-    vm.lonMinutes = 0
-    XCTAssertEqual(vm.parsedLongitude, 180.0)
+    vm.coordinateEditor.lonHemisphere = .east
+    vm.coordinateEditor.lonDegreesText = "180"
+    vm.coordinateEditor.lonMinutesText = "0"
+    XCTAssertEqual(vm.coordinateEditor.parsedLongitude, 180.0)
     XCTAssertNotNil(vm.currentCoordinate)
 
-    vm.lonHemisphere = .west
-    XCTAssertEqual(vm.parsedLongitude, -180.0)
+    vm.coordinateEditor.lonHemisphere = .west
+    XCTAssertEqual(vm.coordinateEditor.parsedLongitude, -180.0)
 
     // Out-of-bounds longitude: 180° 0.1' and 185° 00'
-    vm.lonHemisphere = .east
-    vm.lonDegrees = 180
-    vm.lonMinutes = 0.1
-    XCTAssertNil(vm.parsedLongitude)
+    vm.coordinateEditor.lonHemisphere = .east
+    vm.coordinateEditor.lonDegreesText = "180"
+    vm.coordinateEditor.lonMinutesText = "0.1"
+    XCTAssertNil(vm.coordinateEditor.parsedLongitude)
     XCTAssertNil(vm.currentCoordinate)
     XCTAssertNil(service.draftWaypoint)
     XCTAssertFalse(vm.isValid)
 
-    vm.lonDegrees = 185
-    vm.lonMinutes = 0
-    XCTAssertNil(vm.parsedLongitude)
+    vm.coordinateEditor.lonDegreesText = "185"
+    vm.coordinateEditor.lonMinutesText = "0"
+    XCTAssertNil(vm.coordinateEditor.parsedLongitude)
     XCTAssertFalse(vm.isValid)
 
-    // Invalid minutes & negative values & non-finite values
-    vm.lonDegrees = 10
-    vm.lonMinutes = 60
-    XCTAssertNil(vm.parsedLongitude)
+    // Invalid minutes, negative values, and non-numeric strings
+    vm.coordinateEditor.lonDegreesText = "10"
+    vm.coordinateEditor.lonMinutesText = "60"
+    XCTAssertNil(vm.coordinateEditor.parsedLongitude)
 
-    vm.lonMinutes = -1
-    XCTAssertNil(vm.parsedLongitude)
+    vm.coordinateEditor.lonMinutesText = "-1"
+    XCTAssertNil(vm.coordinateEditor.parsedLongitude)
 
-    vm.lonMinutes = .nan
-    XCTAssertNil(vm.parsedLongitude)
+    vm.coordinateEditor.lonMinutesText = "NaN"
+    XCTAssertNil(vm.coordinateEditor.parsedLongitude)
 
-    vm.lonMinutes = .infinity
-    XCTAssertNil(vm.parsedLongitude)
+    vm.coordinateEditor.lonMinutesText = "inf"
+    XCTAssertNil(vm.coordinateEditor.parsedLongitude)
 
-    vm.lonDegrees = -10
-    vm.lonMinutes = 0
-    XCTAssertNil(vm.parsedLongitude)
+    vm.coordinateEditor.lonDegreesText = "-10"
+    vm.coordinateEditor.lonMinutesText = "0"
+    XCTAssertNil(vm.coordinateEditor.parsedLongitude)
 
     // Defense in depth: invalid exact coordinate via updateCoordinate
     vm.updateCoordinate(CLLocationCoordinate2D(latitude: 95.0, longitude: 0.0))

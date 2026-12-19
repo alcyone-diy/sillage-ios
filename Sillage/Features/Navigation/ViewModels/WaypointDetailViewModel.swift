@@ -29,49 +29,7 @@ public final class WaypointDetailViewModel {
     return trimmed.isEmpty ? nil : trimmed
   }
   
-  public var latHemisphere: Hemisphere = .north {
-    didSet {
-      guard !isSuppressingDraftUpdates else { return }
-      exactLatitude = nil
-      updateDraftWaypoint()
-    }
-  }
-  public var latDegrees: Int? = nil {
-    didSet {
-      guard !isSuppressingDraftUpdates else { return }
-      exactLatitude = nil
-      updateDraftWaypoint()
-    }
-  }
-  public var latMinutes: Double? = nil {
-    didSet {
-      guard !isSuppressingDraftUpdates else { return }
-      exactLatitude = nil
-      updateDraftWaypoint()
-    }
-  }
-  
-  public var lonHemisphere: Hemisphere = .west {
-    didSet {
-      guard !isSuppressingDraftUpdates else { return }
-      exactLongitude = nil
-      updateDraftWaypoint()
-    }
-  }
-  public var lonDegrees: Int? = nil {
-    didSet {
-      guard !isSuppressingDraftUpdates else { return }
-      exactLongitude = nil
-      updateDraftWaypoint()
-    }
-  }
-  public var lonMinutes: Double? = nil {
-    didSet {
-      guard !isSuppressingDraftUpdates else { return }
-      exactLongitude = nil
-      updateDraftWaypoint()
-    }
-  }
+  public let coordinateEditor: MarineCoordinateEditorState
   
   public var activeError: Error?
   public var isSaving: Bool = false
@@ -128,9 +86,8 @@ public final class WaypointDetailViewModel {
   private var originalWaypoint: Waypoint?
   private let draftID: String?
   private var isSaved: Bool = false
+  @ObservationIgnored
   private var isSuppressingDraftUpdates: Bool = false
-  private var exactLatitude: CLLocationDegrees?
-  private var exactLongitude: CLLocationDegrees?
   
   @ObservationIgnored
   internal var persistWaypointHandler: (@MainActor (Waypoint) async throws -> Void)?
@@ -150,6 +107,7 @@ public final class WaypointDetailViewModel {
     self.originalWaypoint = nil
     self.draftID = UUID().uuidString
     self.isEditable = true
+    self.coordinateEditor = MarineCoordinateEditorState(initialCoordinate: initialCoordinate)
     self.isSuppressingDraftUpdates = true
     
     if let defaultName {
@@ -159,10 +117,9 @@ public final class WaypointDetailViewModel {
       self.name = "\(String(localized: "Waypoint")) \(timeString)"
     }
     
-    if let coord = initialCoordinate {
-      setCoordinate(coord, roundMinutes: true)
+    self.coordinateEditor.onCoordinateChanged = { [weak self] _ in
+      self?.updateDraftWaypoint()
     }
-    
     self.isSuppressingDraftUpdates = false
     updateDraftWaypoint()
   }
@@ -183,11 +140,17 @@ public final class WaypointDetailViewModel {
     self.originalWaypoint = editingWaypoint
     self.draftID = nil
     self.isEditable = startEditable
+    self.coordinateEditor = MarineCoordinateEditorState(initialCoordinate: editingWaypoint.coordinate)
+    self.isSuppressingDraftUpdates = true
     self.name = editingWaypoint.name
     self.description = editingWaypoint.description ?? ""
     self.color = editingWaypoint.displayColor
     self.isVisible = editingWaypoint.isVisible
-    setCoordinate(editingWaypoint.coordinate)
+    self.coordinateEditor.onCoordinateChanged = { [weak self] _ in
+      self?.updateDraftWaypoint()
+    }
+    self.isSuppressingDraftUpdates = false
+    updateDraftWaypoint()
   }
   
   public func revert() {
@@ -207,7 +170,7 @@ public final class WaypointDetailViewModel {
     self.description = original.description ?? ""
     self.color = original.displayColor
     self.isVisible = original.isVisible
-    setCoordinate(original.coordinate)
+    coordinateEditor.setCoordinate(original.coordinate, notify: false)
     self.isEditable = false
   }
 
@@ -258,85 +221,18 @@ public final class WaypointDetailViewModel {
     await visibilitySaveTask?.value
   }
   
-  private func extractDegreesAndMinutes(from value: Double, roundMinutes: Bool) -> (degrees: Int, minutes: Double) {
-    let absValue = abs(value)
-    var d = floor(absValue)
-    let m = (absValue - d) * 60.0
-    var mins = roundMinutes ? (m * 1000).rounded() / 1000.0 : m
-    
-    if mins >= 60.0 {
-      mins -= 60.0
-      d += 1.0
-    }
-    
-    return (Int(d), mins)
-  }
-
   public var currentCoordinate: CLLocationCoordinate2D? {
-    guard let lat = exactLatitude ?? parsedLatitude,
-          let lon = exactLongitude ?? parsedLongitude else { return nil }
-    let coordinate = CLLocationCoordinate2D(latitude: lat, longitude: lon)
-    guard CLLocationCoordinate2DIsValid(coordinate) else { return nil }
-    return coordinate
+    coordinateEditor.coordinate
   }
 
   public func updateCoordinate(_ coordinate: CLLocationCoordinate2D) {
-    setCoordinate(coordinate, roundMinutes: false)
+    coordinateEditor.setCoordinate(coordinate, notify: false)
+    updateDraftWaypoint()
   }
 
-  private func setCoordinate(_ coordinate: CLLocationCoordinate2D, roundMinutes: Bool = false) {
-    let wasSuppressing = isSuppressingDraftUpdates
-    isSuppressingDraftUpdates = true
-    defer {
-      isSuppressingDraftUpdates = wasSuppressing
-      if !wasSuppressing {
-        updateDraftWaypoint()
-      }
-    }
-    exactLatitude = coordinate.latitude
-    exactLongitude = coordinate.longitude
-    
-    latHemisphere = coordinate.latitude >= 0 ? .north : .south
-    let latComponents = extractDegreesAndMinutes(from: coordinate.latitude, roundMinutes: roundMinutes)
-    latDegrees = latComponents.degrees
-    latMinutes = latComponents.minutes
-    
-    lonHemisphere = coordinate.longitude >= 0 ? .east : .west
-    let lonComponents = extractDegreesAndMinutes(from: coordinate.longitude, roundMinutes: roundMinutes)
-    lonDegrees = lonComponents.degrees
-    lonMinutes = lonComponents.minutes
-  }
-  
   public var isValid: Bool {
-    guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
-    guard let lat = parsedLatitude,
-          let lon = parsedLongitude else { return false }
-    return CLLocationCoordinate2DIsValid(CLLocationCoordinate2D(latitude: lat, longitude: lon))
-  }
-  
-  public var parsedLatitude: Double? {
-    parseCoordinate(degrees: latDegrees, minutes: latMinutes, hemisphere: latHemisphere, maxDegrees: 90)
-  }
-  
-  public var parsedLongitude: Double? {
-    parseCoordinate(degrees: lonDegrees, minutes: lonMinutes, hemisphere: lonHemisphere, maxDegrees: 180)
-  }
-  
-  private func parseCoordinate(
-    degrees: Int?,
-    minutes: Double?,
-    hemisphere: Hemisphere,
-    maxDegrees: Double
-  ) -> Double? {
-    guard let d = degrees, let m = minutes else { return nil }
-    guard d >= 0, m.isFinite, m >= 0, m < 60 else { return nil }
-    
-    var decimal = Double(d) + (m / 60.0)
-    guard decimal.isFinite, decimal <= maxDegrees else { return nil }
-    if hemisphere == .south || hemisphere == .west {
-      decimal *= -1
-    }
-    return decimal
+    guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+    return coordinateEditor.isValid
   }
   
   private func updateDraftWaypoint() {
@@ -365,7 +261,7 @@ public final class WaypointDetailViewModel {
   }
 
   /// Publishes the unsaved state of an existing waypoint so the chart previews it live.
-  /// Invalid coordinates (mid-typing DMS) keep the last valid preview instead of jumping.
+  /// Invalid coordinates (mid-typing DDM/DMS/DD) keep the last valid preview instead of jumping.
   private func publishEditPreview() {
     guard let waypointID = editingWaypointID, let coordinate = currentCoordinate else { return }
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -426,6 +322,7 @@ public final class WaypointDetailViewModel {
       try await waypointService.saveWaypoint(waypoint, detachingRoutePoints: detachingRoutePoints)
       isSaved = true
       self.originalWaypoint = waypoint
+      coordinateEditor.setCoordinate(waypoint.coordinate, notify: false)
       if editingWaypointID == nil {
         waypointService.setDraftWaypoint(nil)
       }
