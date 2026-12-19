@@ -461,18 +461,38 @@ class CoreLocationPositioningService: NSObject, PositioningService, CLLocationMa
     // Snapshot and map status synchronously before hopping actors so we observe the callback's exact state.
     let status = Self.authorizationStatus(for: manager.authorizationStatus)
     Task { @MainActor [weak self] in
-      guard let self = self else { return }
-      for continuation in self.authContinuations.values {
-        continuation.yield(status)
+      self?.handleAuthorizationChange(status)
+    }
+  }
+
+  /// Applies an authorization change on the `@MainActor`. Internal for deterministic unit testing.
+  func handleAuthorizationChange(_ status: PositioningAuthorizationStatus) {
+    for continuation in authContinuations.values {
+      continuation.yield(status)
+    }
+
+    if status.isAuthorized {
+      if !activeUpdateTokens.isEmpty {
+        startUpdatingLocation()
       }
-      
-      if status.isAuthorized {
-        if !self.activeUpdateTokens.isEmpty {
-          self.startUpdatingLocation()
-        }
-      } else {
-        self.stopUpdatingLocation()
-      }
+      return
+    }
+
+    stopUpdatingLocation()
+    // `.notDetermined` / `.unknown` are not revocations (launch, pending prompt).
+    let isRevoked = status == .denied || status == .restricted
+    guard isRevoked else { return }
+
+    // Why: `AnchorService.bestAvailableFix` falls back on `lastKnownLocation`; a pre-revocation fix must not
+    // place an anchor during its freshness window, even if nobody held an update token at revocation time.
+    lastKnownLocation = nil
+
+    // Why: a revoked permission silences the stream without a guaranteed `didFailWithError`. Emitting `.lost`
+    // now lets an armed anchor alarm immediately instead of after the 60 s silence watchdog. Without an update
+    // token nobody needs a warning.
+    if !activeUpdateTokens.isEmpty {
+      Logger.telemetry.error("Location authorization revoked (\(String(describing: status), privacy: .public)) while updates were requested.")
+      yieldLocationState(.lost(CLError(.denied)))
     }
   }
 
@@ -513,6 +533,8 @@ class CoreLocationPositioningService: NSObject, PositioningService, CLLocationMa
       Logger.telemetry.error("CoreLocationPositioningService failed with terminal error: \(error.localizedDescription, privacy: .public)")
       Task { @MainActor [weak self] in
         guard let self = self else { return }
+        // Cleared first so no consumer reacting to `.lost` can still read the pre-failure fix.
+        self.lastKnownLocation = nil
         self.yieldLocationState(.lost(error))
       }
     }
