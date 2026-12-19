@@ -91,15 +91,15 @@ struct ScreenshotModeTests {
     #expect(container.permissionService.motionStatus == .authorized)
     #expect(container.permissionService.notificationStatus == .authorized)
 
-    // 2. Wait for the initial leg origin fix + vessel fix to settle
-    for _ in 0..<40 {
-      if let coord = container.instrumentDampingService.state?.coordinate,
-         abs(coord.latitude - scenario.vesselCoordinate.latitude) < 0.0001,
-         container.activeNavigationService.crossTrackError != nil,
-         container.barometerViewModel.formattedTrend != nil {
-        break
-      }
-      try? await Task.sleep(for: .milliseconds(50))
+    // 2. Wait for the initial leg origin fix + vessel fix to settle. XTE stays 0 until the leg origin settles,
+    //    so wait for a non-zero XTE rather than a merely non-nil one.
+    try await waitUntil {
+      guard let coord = container.instrumentDampingService.state?.coordinate,
+            let xte = container.activeNavigationService.crossTrackError?.converted(to: .marineNauticalMiles).value
+      else { return false }
+      return abs(coord.latitude - scenario.vesselCoordinate.latitude) < 0.0001
+        && abs(xte) > 0.001
+        && container.barometerViewModel.formattedTrend != nil
     }
 
     // 3. Verify GPS, SOG, COG on InstrumentDampingService and BTW, RNG, XTE on ActiveNavigationService

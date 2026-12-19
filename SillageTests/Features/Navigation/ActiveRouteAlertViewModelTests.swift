@@ -26,7 +26,7 @@ struct ActiveRouteAlertViewModelTests {
 
   // Generous: the suites run in parallel and the main actor can be busy for seconds under full-suite load.
   // A passing wait returns immediately, so the long bound costs nothing.
-  private func waitUntil(timeout: Duration = .seconds(10), _ condition: @MainActor () -> Bool) async throws {
+  private func waitUntil(timeout: Duration = TestWait.safetyTimeout, _ condition: @MainActor () -> Bool) async throws {
     let deadline = ContinuousClock.now + timeout
     while !condition() {
       guard ContinuousClock.now < deadline else {

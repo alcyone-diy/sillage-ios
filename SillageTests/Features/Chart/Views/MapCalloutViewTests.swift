@@ -179,7 +179,7 @@ struct MapCalloutViewTests {
     from rootVC: UIViewController,
     context: String,
     stabilityDuration: Duration = settleStabilityDuration,
-    timeout: Duration = .seconds(4)
+    timeout: Duration = TestWait.safetyTimeout
   ) async throws -> SheetSnapshot {
     let clock = ContinuousClock()
     let deadline = clock.now + timeout
@@ -217,7 +217,7 @@ struct MapCalloutViewTests {
 
   private func waitForDismissal(
     from rootVC: UIViewController,
-    timeout: Duration = .seconds(3)
+    timeout: Duration = TestWait.safetyTimeout
   ) async throws {
     let clock = ContinuousClock()
     let deadline = clock.now + timeout

@@ -127,7 +127,7 @@ final class AnchorViewModelTests: XCTestCase {
 
     viewModel.confirmDropAnchor()
 
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       viewModel.state == .dropped && viewModel.anchorCoordinate != nil
     }
 
@@ -210,7 +210,7 @@ final class AnchorViewModelTests: XCTestCase {
 
     viewModel.dropAnchor()
 
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       viewModel.state == .dropped && viewModel.initialAccuracy != nil
     }
 
@@ -231,20 +231,20 @@ final class AnchorViewModelTests: XCTestCase {
     let droppedRadius = Measurement<UnitLength>(value: 85.0, unit: .meters)
     anchorService.drop(coordinate: coord, radius: droppedRadius)
 
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       viewModel.status == .dropped && viewModel.configuredRadius == droppedRadius
     }
 
     let updatedRadius = Measurement<UnitLength>(value: 120.0, unit: .meters)
     anchorService.update(radius: updatedRadius)
 
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       viewModel.configuredRadius == updatedRadius
     }
 
     anchorService.clear()
 
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       viewModel.status == .inactive && viewModel.configuredRadius == anchorService.defaultRadius
     }
   }
@@ -271,7 +271,7 @@ final class AnchorViewModelTests: XCTestCase {
 
     // 2. External AnchorService.clear() invalidates pending action via applyState()
     anchorService.drop(coordinate: coord, radius: Measurement(value: 50.0, unit: .meters))
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       viewModel.status == .dropped && viewModel.anchorCoordinate != nil
     }
     let pendingPermService2 = PermissionService(positioningService: positioningService, notificationService: notificationService)
@@ -279,7 +279,7 @@ final class AnchorViewModelTests: XCTestCase {
     XCTAssertEqual(viewModel.permissionGateType, .notification(trigger: .anchorAlarm))
 
     anchorService.clear()
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       viewModel.status == .inactive && viewModel.permissionGateType == nil
     }
     viewModel.finalizePendingAction()
@@ -287,7 +287,7 @@ final class AnchorViewModelTests: XCTestCase {
 
     // 3. Sheet dismissal without authorization clears pending action without cancelling the drop
     anchorService.drop(coordinate: coord, radius: Measurement(value: 50.0, unit: .meters))
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       viewModel.status == .dropped && viewModel.anchorCoordinate != nil
     }
     let pendingPermService3 = PermissionService(positioningService: positioningService, notificationService: notificationService)
@@ -320,7 +320,7 @@ final class AnchorViewModelTests: XCTestCase {
     XCTAssertEqual(anchorService.status, .droppedPendingPosition)
 
     let viewModel = AnchorViewModel(anchorService: anchorService)
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       positioningService.isSubscribed && viewModel.status == .droppedPendingPosition
     }
 
@@ -342,7 +342,7 @@ final class AnchorViewModelTests: XCTestCase {
     )
     positioningService.simulateFix(fix)
 
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       viewModel.status == .dropped && viewModel.anchorCoordinate != nil
     }
 
@@ -382,7 +382,7 @@ final class AnchorViewModelTests: XCTestCase {
     anchorService.drop(coordinate: coord, radius: Measurement(value: 50.0, unit: .meters))
     viewModel.isSetupModeActive = true
     let setupToken = positioningService.lastUpdateToken
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       positioningService.isSubscribed && viewModel.status == .dropped
     }
     XCTAssertEqual(positioningService.requestLocationUpdatesCallCount, 2) // 1 monitoring + 1 setup
@@ -390,7 +390,7 @@ final class AnchorViewModelTests: XCTestCase {
 
     // Cancelling the drop from the open setup screen must keep setup GPS updates active
     viewModel.cancelDrop()
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       viewModel.status == .inactive
     }
     XCTAssertEqual(setupToken?.invalidateCallCount, 0)
@@ -407,13 +407,13 @@ final class AnchorViewModelTests: XCTestCase {
       timestamp: Date()
     )
     positioningService.simulateFix(freshFix)
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       viewModel.gpsAccuracy == Measurement(value: 4.0, unit: UnitLength.meters)
     }
 
     // Dismissing AnchorAlarmView releases setup token and stops GPS subscription
     viewModel.isSetupModeActive = false
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       !positioningService.isSubscribed
     }
     XCTAssertEqual(setupToken?.invalidateCallCount, 1)
@@ -434,7 +434,7 @@ final class AnchorViewModelTests: XCTestCase {
     XCTAssertNotNil(viewModel.permissionGateType)
 
     viewModel.weighAnchor()
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       viewModel.status == .inactive && viewModel.anchorCoordinate == nil
     }
     XCTAssertNil(viewModel.permissionGateType)
@@ -452,12 +452,12 @@ final class AnchorViewModelTests: XCTestCase {
     XCTAssertEqual(anchorService.status, .inactive)
 
     viewModel.dropAnchor()
-    try await waitFor(timeout: .seconds(1)) { viewModel.state == .droppedPendingPosition }
+    try await waitFor { viewModel.state == .droppedPendingPosition }
     XCTAssertEqual(anchorService.status, .droppedPendingPosition)
     XCTAssertNil(anchorService.activeWatch?.coordinate)
 
     viewModel.cancelDrop()
-    try await waitFor(timeout: .seconds(1)) { viewModel.state == .setup && viewModel.anchorCoordinate == nil }
+    try await waitFor { viewModel.state == .setup && viewModel.anchorCoordinate == nil }
     XCTAssertEqual(anchorService.status, .inactive)
     XCTAssertNil(anchorService.activeWatch)
   }
@@ -472,11 +472,11 @@ final class AnchorViewModelTests: XCTestCase {
     let coord = CLLocationCoordinate2D(latitude: 47.2, longitude: -1.5)
 
     anchorService.arm(coordinate: coord, radius: Measurement(value: 50.0, unit: .meters))
-    try await waitFor(timeout: .seconds(1)) { viewModel.state == .armed(isDragging: false) }
+    try await waitFor { viewModel.state == .armed(isDragging: false) }
     XCTAssertEqual(anchorService.status, .armed)
 
     viewModel.disarmAlarm()
-    try await waitFor(timeout: .seconds(1)) { viewModel.state == .dropped }
+    try await waitFor { viewModel.state == .dropped }
     XCTAssertEqual(anchorService.status, .dropped)
     if let droppedCoord = anchorService.activeWatch?.coordinate {
       XCTAssertEqual(droppedCoord.latitude, coord.latitude, accuracy: 0.0001)
@@ -486,7 +486,7 @@ final class AnchorViewModelTests: XCTestCase {
     }
 
     viewModel.weighAnchor()
-    try await waitFor(timeout: .seconds(1)) { viewModel.state == .setup && viewModel.anchorCoordinate == nil }
+    try await waitFor { viewModel.state == .setup && viewModel.anchorCoordinate == nil }
     XCTAssertEqual(anchorService.status, .inactive)
     XCTAssertNil(anchorService.activeWatch)
   }
@@ -512,7 +512,7 @@ final class AnchorViewModelTests: XCTestCase {
     }
     defer { collector.cancel() }
 
-    try await waitFor(timeout: .seconds(1)) { receivedPreviews.count == 1 }
+    try await waitFor { receivedPreviews.count == 1 }
     XCTAssertNil(receivedPreviews.last ?? nil)
 
     // 1. Entering setup mode publishes preview with configured radius
@@ -523,7 +523,7 @@ final class AnchorViewModelTests: XCTestCase {
       isPreparingDropAnchor: false
     )
     XCTAssertEqual(anchorService.currentState.setupPreview, expectedSetupPreview)
-    try await waitFor(timeout: .seconds(1)) { receivedPreviews.last == expectedSetupPreview }
+    try await waitFor { receivedPreviews.last == expectedSetupPreview }
 
     // 2. Incrementing radius while setup mode is active updates the published preview
     viewModel.incrementRadius(locale: metricLocale)
@@ -533,7 +533,7 @@ final class AnchorViewModelTests: XCTestCase {
       isPreparingDropAnchor: false
     )
     XCTAssertEqual(anchorService.currentState.setupPreview, expectedRadiusPreview)
-    try await waitFor(timeout: .seconds(1)) { receivedPreviews.last == expectedRadiusPreview }
+    try await waitFor { receivedPreviews.last == expectedRadiusPreview }
 
     // 3. Entering drop preparation mode sets isPreparingDropAnchor
     viewModel.startPreparingDropAnchor()
@@ -557,11 +557,11 @@ final class AnchorViewModelTests: XCTestCase {
       isPreparingDropAnchor: false
     )
     XCTAssertEqual(anchorService.currentState.setupPreview, expectedAdjustPreview)
-    try await waitFor(timeout: .seconds(1)) { receivedPreviews.last == expectedAdjustPreview }
+    try await waitFor { receivedPreviews.last == expectedAdjustPreview }
 
     viewModel.cancelAdjustAnchor()
     XCTAssertNil(anchorService.currentState.setupPreview)
-    try await waitFor(timeout: .seconds(1)) { receivedPreviews.last == .some(nil) }
+    try await waitFor { receivedPreviews.last == .some(nil) }
   }
 
   func testIncrementRadius_whileDroppedAndSetupModeActive_doesNotOscillate() async throws {
@@ -581,7 +581,7 @@ final class AnchorViewModelTests: XCTestCase {
 
     let viewModel = AnchorViewModel(anchorService: anchorService)
     viewModel.isSetupModeActive = true
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       viewModel.status == .dropped && viewModel.configuredRadius == initialRadius
     }
 
@@ -606,13 +606,13 @@ final class AnchorViewModelTests: XCTestCase {
     defer { collector.cancel() }
 
     // Wait deterministically for the initial snapshot emitted on subscription before starting to record
-    try await waitFor(timeout: .seconds(1)) { recorder.didReceiveInitialSnapshot }
+    try await waitFor { recorder.didReceiveInitialSnapshot }
     recorder.isRecording = true
 
     viewModel.incrementRadius(locale: metricLocale)
     XCTAssertEqual(viewModel.configuredRadius, expectedRadius)
 
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       recorder.emittedStates.last?.setupPreview?.radius == expectedRadius
     }
     // Give any stray feedback loop ample time to surface if oscillation were present
@@ -646,7 +646,7 @@ final class AnchorViewModelTests: XCTestCase {
 
     anchorService.arm(coordinate: anchorCoord, radius: radius)
     let viewModel = AnchorViewModel(anchorService: anchorService)
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       positioningService.isSubscribed && viewModel.status == .armed
     }
 
@@ -661,7 +661,7 @@ final class AnchorViewModelTests: XCTestCase {
     )
     positioningService.simulateFix(firstFix)
 
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       viewModel.status == .armed && viewModel.currentDistance != nil
     }
     let initialDistance = viewModel.currentDistance
@@ -700,7 +700,7 @@ final class AnchorViewModelTests: XCTestCase {
     )
     positioningService.simulateFix(secondFix)
 
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       viewModel.currentDistance != initialDistance && distanceTriggered.withLock { $0 }
     }
 

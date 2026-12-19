@@ -12,11 +12,11 @@ import XCTest
 
 /// Deterministically waits for an asynchronous condition to evaluate to `true` with a specified safety timeout.
 /// - Parameters:
-///   - timeout: Maximum duration to wait before throwing a `TimeoutError`. Default is 2 seconds.
+///   - timeout: Maximum duration to wait before throwing a `TimeoutError`. Defaults to `TestWait.safetyTimeout`.
 ///   - condition: An asynchronous or synchronous predicate evaluating the target condition.
 @MainActor
 func waitFor(
-  timeout: Duration = .seconds(2),
+  timeout: Duration = TestWait.safetyTimeout,
   condition: @MainActor () -> Bool
 ) async throws {
   let start = ContinuousClock.now
@@ -35,7 +35,7 @@ extension XCTestCase {
   /// Deterministically waits for an asynchronous condition to evaluate to `true` with a specified safety timeout.
   @MainActor
   func waitFor(
-    timeout: Duration = .seconds(2),
+    timeout: Duration = TestWait.safetyTimeout,
     condition: @MainActor () -> Bool
   ) async throws {
     try await SillageTests.waitFor(timeout: timeout, condition: condition)

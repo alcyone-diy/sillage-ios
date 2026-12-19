@@ -99,7 +99,7 @@ final class ChartViewModelTests: XCTestCase {
     // Act
     let newLayer = GeoGarageLayer(layer: "layer1", brandName: "Brand", versionDate: "2026-01-01", validUntil: "2030-01-01")
     mockAuthService.availableLayers = [newLayer]
-    try await waitFor(timeout: .seconds(1)) { sessionService.availableLayers.count == 1 }
+    try await waitFor { sessionService.availableLayers.count == 1 }
     sessionService.clearGeoGarageMessages()
 
     // Assert
@@ -120,7 +120,7 @@ final class ChartViewModelTests: XCTestCase {
     let layerA = GeoGarageLayer(layer: "a", brandName: "Alpha Charts", versionDate: "2026-01-01", validUntil: "2030-01-01")
     let layerM = GeoGarageLayer(layer: "m", brandName: "Mike Charts", versionDate: "2026-01-01", validUntil: "2030-01-01")
     mockAuthService.availableLayers = [layerZ, layerA, layerM]
-    try await waitFor(timeout: .seconds(1)) { sessionService.availableLayers.count == 3 }
+    try await waitFor { sessionService.availableLayers.count == 3 }
 
     // Act
     let sortedLayers = sessionService.availableLayers
@@ -298,7 +298,7 @@ final class ChartViewModelTests: XCTestCase {
     sessionService.clearGeoGarageMessages()
     let layer = GeoGarageLayer(layer: "layer1", brandName: "Brand", versionDate: "2026-01-01", validUntil: "2030-01-01")
     mockAuthService.availableLayers = [layer]
-    try await waitFor(timeout: .seconds(1)) { sessionService.availableLayers.count == 1 }
+    try await waitFor { sessionService.availableLayers.count == 1 }
     sessionService.clearGeoGarageMessages()
     XCTAssertEqual(sessionService.availableLayers.count, 1)
     _ = viewModel
@@ -1473,11 +1473,11 @@ final class ChartViewModelTests: XCTestCase {
     anchorService.setSetupPreview(
       AnchorSetupPreview(radius: radius, isAdjustingAnchor: true, isPreparingDropAnchor: false)
     )
-    try await waitFor(timeout: .seconds(1)) { !viewModel.calloutViewModel.isCalloutVisible }
+    try await waitFor { !viewModel.calloutViewModel.isCalloutVisible }
     XCTAssertEqual(viewModel.interactionState, .adjustingAnchor)
 
     anchorService.setSetupPreview(nil)
-    try await waitFor(timeout: .seconds(1)) { viewModel.interactionState == .browsing }
+    try await waitFor { viewModel.interactionState == .browsing }
     XCTAssertFalse(viewModel.calloutViewModel.isCalloutVisible)
 
     // 2. Entering drop-anchor preparation preempts an active measure tool and it stays stopped after exit.
@@ -1487,11 +1487,11 @@ final class ChartViewModelTests: XCTestCase {
     anchorService.setSetupPreview(
       AnchorSetupPreview(radius: radius, isAdjustingAnchor: false, isPreparingDropAnchor: true)
     )
-    try await waitFor(timeout: .seconds(1)) { !viewModel.measureToolViewModel.isActive }
+    try await waitFor { !viewModel.measureToolViewModel.isActive }
     XCTAssertEqual(viewModel.interactionState, .preparingDropAnchor)
 
     anchorService.setSetupPreview(nil)
-    try await waitFor(timeout: .seconds(1)) { viewModel.interactionState == .browsing }
+    try await waitFor { viewModel.interactionState == .browsing }
     XCTAssertFalse(viewModel.measureToolViewModel.isActive)
 
     // 3. Re-entering the SAME anchor phase back-to-back (`.adjusting -> nil -> .adjusting`) without yielding
@@ -1501,7 +1501,7 @@ final class ChartViewModelTests: XCTestCase {
       AnchorSetupPreview(radius: radius, isAdjustingAnchor: true, isPreparingDropAnchor: false)
     )
     // Waiting for dismissal deterministically confirms `anchorObservationTask` has settled on `.adjusting`.
-    try await waitFor(timeout: .seconds(1)) { !viewModel.calloutViewModel.isCalloutVisible }
+    try await waitFor { !viewModel.calloutViewModel.isCalloutVisible }
 
     anchorService.setSetupPreview(nil)
     viewModel.calloutViewModel.beginAiming(at: coord, needsCentering: false)
@@ -1510,7 +1510,7 @@ final class ChartViewModelTests: XCTestCase {
       AnchorSetupPreview(radius: radius, isAdjustingAnchor: true, isPreparingDropAnchor: false)
     )
 
-    try await waitFor(timeout: .seconds(1)) { !viewModel.calloutViewModel.isCalloutVisible }
+    try await waitFor { !viewModel.calloutViewModel.isCalloutVisible }
     XCTAssertEqual(viewModel.interactionState, .adjustingAnchor)
   }
 

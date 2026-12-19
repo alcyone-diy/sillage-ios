@@ -288,7 +288,7 @@ final class AppDelegateTests: XCTestCase {
     let intentTask = Task {
       _ = try await SilenceAnchorAlarmIntent().perform()
     }
-    try await waitFor(timeout: .seconds(2)) { coldEnv.readyWaiterCount == 1 }
+    try await waitFor { coldEnv.readyWaiterCount == 1 }
 
     await delegate.bootstrapEnvironmentAndDrainNotifications()
     try await intentTask.value
@@ -352,7 +352,7 @@ final class AppDelegateTests: XCTestCase {
     let intentTask = Task {
       _ = try await SilenceAnchorAlarmIntent().perform()
     }
-    try await waitFor(timeout: .seconds(2)) { coldEnv.readyWaiterCount == 1 }
+    try await waitFor { coldEnv.readyWaiterCount == 1 }
     intentTask.cancel()
     _ = try? await intentTask.value
 
@@ -533,7 +533,7 @@ final class AppDelegateTests: XCTestCase {
     let waiter = Task { @MainActor in
       await failingEnv.waitUntilReady()
     }
-    try await waitFor(timeout: .seconds(2)) { failingEnv.readyWaiterCount == 1 }
+    try await waitFor { failingEnv.readyWaiterCount == 1 }
 
     await failingEnv.bootstrap()
     let resolvedContainer = await waiter.value
@@ -545,7 +545,7 @@ final class AppDelegateTests: XCTestCase {
     let waiter = Task { @MainActor in
       await environment.waitUntilReady()
     }
-    try await waitFor(timeout: .seconds(2)) { self.environment.readyWaiterCount == 1 }
+    try await waitFor { self.environment.readyWaiterCount == 1 }
     waiter.cancel()
 
     let resolvedContainer = await waiter.value

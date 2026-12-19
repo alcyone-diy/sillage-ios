@@ -170,7 +170,7 @@ struct GeoGarageOfflineCoordinatorTests {
   }
 
   private func waitUntil(
-    timeout: Duration = .seconds(1),
+    timeout: Duration = TestWait.safetyTimeout,
     condition: @MainActor () -> Bool
   ) async -> Bool {
     let deadline = ContinuousClock.now + timeout

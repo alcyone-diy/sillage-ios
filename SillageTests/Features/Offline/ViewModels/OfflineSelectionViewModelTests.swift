@@ -1432,7 +1432,7 @@ final class OfflineSelectionViewModelTests: XCTestCase {
     sut.isSelectionModeActive = true
 
     // Wait for detached mask computation Task to complete
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       sut.offlineMaskVisualState != nil
     }
 
@@ -1475,7 +1475,7 @@ final class OfflineSelectionViewModelTests: XCTestCase {
     sut.selectedLayerID = "ukho"
 
     // Wait for detached mask computation Task to complete
-    try await waitFor(timeout: .seconds(2)) {
+    try await waitFor {
       sut.offlineMaskVisualState?.savedOfflinePolygons.count == 1
     }
 
@@ -1500,7 +1500,7 @@ final class OfflineSelectionViewModelTests: XCTestCase {
     sut.updateBoundingBox(selectionBounds)
 
     // Wait for detached mask computation Task to complete
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       sut.offlineMaskVisualState?.maskHoles.isEmpty == false
     }
 
@@ -1534,7 +1534,7 @@ final class OfflineSelectionViewModelTests: XCTestCase {
     sut.selectedLayerID = "ukho"
     sut.isSelectionModeActive = true
 
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       sut.offlineMaskVisualState != nil
     }
 
@@ -1543,7 +1543,7 @@ final class OfflineSelectionViewModelTests: XCTestCase {
     // 2. When SHOM is selected by layer ID, SHOM downloads MUST be included in offline mask
     sut.selectedLayerID = "shom"
 
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       sut.offlineMaskVisualState?.savedOfflinePolygons.count == 1
     }
 
@@ -1557,7 +1557,7 @@ final class OfflineSelectionViewModelTests: XCTestCase {
     sut.selectedLayerID = "SHOM France"
     sut.isSelectionModeActive = true
 
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       sut.offlineMaskVisualState?.savedOfflinePolygons.count == 1
     }
 
@@ -1608,7 +1608,7 @@ final class OfflineSelectionViewModelTests: XCTestCase {
     sut.selectedLayerID = "shom"
     sut.isSelectionModeActive = true
 
-    try await waitFor(timeout: .seconds(1)) {
+    try await waitFor {
       sut.offlineMaskVisualState?.regionLabels.count == 2
     }
 

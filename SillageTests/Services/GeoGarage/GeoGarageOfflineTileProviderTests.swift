@@ -935,7 +935,7 @@ final class GeoGarageOfflineTileProviderTests: XCTestCase {
   }
 
   private func waitUntil(
-    timeout: Duration = .seconds(2),
+    timeout: Duration = TestWait.safetyTimeout,
     condition: @Sendable () -> Bool
   ) async -> Bool {
     let deadline = ContinuousClock.now + timeout
