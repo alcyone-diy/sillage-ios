@@ -184,12 +184,12 @@ struct MapStyleStateSynchronizerTests {
 
   @Test("MapLibreView.resolvedTraitCollection overrides style and scale while preserving other system traits")
   func resolvedTraitCollectionPreservesUnrelatedTraits() {
-    let base = UITraitCollection(traitsFrom: [
-      UITraitCollection(userInterfaceStyle: .unspecified),
-      UITraitCollection(displayScale: 2.0),
-      UITraitCollection(accessibilityContrast: .high),
-      UITraitCollection(legibilityWeight: .bold)
-    ])
+    let base = UITraitCollection { mutableTraits in
+      mutableTraits.userInterfaceStyle = .unspecified
+      mutableTraits.displayScale = 2.0
+      mutableTraits.accessibilityContrast = .high
+      mutableTraits.legibilityWeight = .bold
+    }
 
     let resolved = MapLibreView.resolvedTraitCollection(
       from: base,

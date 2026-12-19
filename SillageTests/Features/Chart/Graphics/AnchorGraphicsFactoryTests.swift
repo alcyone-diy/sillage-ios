@@ -39,18 +39,18 @@ final class AnchorGraphicsFactoryTests: XCTestCase {
   }
 
   func testCreateAnchorImageForTheme_usesDeterministicCacheAcrossInterfaceStyleAndScale() throws {
-    let light2x = UITraitCollection(traitsFrom: [
-      UITraitCollection(userInterfaceStyle: .light),
-      UITraitCollection(displayScale: 2.0)
-    ])
-    let dark2x = UITraitCollection(traitsFrom: [
-      UITraitCollection(userInterfaceStyle: .dark),
-      UITraitCollection(displayScale: 2.0)
-    ])
-    let light3x = UITraitCollection(traitsFrom: [
-      UITraitCollection(userInterfaceStyle: .light),
-      UITraitCollection(displayScale: 3.0)
-    ])
+    let light2x = UITraitCollection { mutableTraits in
+      mutableTraits.userInterfaceStyle = .light
+      mutableTraits.displayScale = 2.0
+    }
+    let dark2x = UITraitCollection { mutableTraits in
+      mutableTraits.userInterfaceStyle = .dark
+      mutableTraits.displayScale = 2.0
+    }
+    let light3x = UITraitCollection { mutableTraits in
+      mutableTraits.userInterfaceStyle = .light
+      mutableTraits.displayScale = 3.0
+    }
 
     let key = AnchorGraphicsFactory.anchorCacheKey(
       for: .armed,

@@ -18,18 +18,18 @@ import UIKit
 @Suite("Sprite Graphics Cache Tests")
 struct SpriteGraphicsCacheTests {
 
-  private static let light2x = UITraitCollection(traitsFrom: [
-    UITraitCollection(userInterfaceStyle: .light),
-    UITraitCollection(displayScale: 2.0)
-  ])
-  private static let dark2x = UITraitCollection(traitsFrom: [
-    UITraitCollection(userInterfaceStyle: .dark),
-    UITraitCollection(displayScale: 2.0)
-  ])
-  private static let light3x = UITraitCollection(traitsFrom: [
-    UITraitCollection(userInterfaceStyle: .light),
-    UITraitCollection(displayScale: 3.0)
-  ])
+  private static let light2x = UITraitCollection { mutableTraits in
+    mutableTraits.userInterfaceStyle = .light
+    mutableTraits.displayScale = 2.0
+  }
+  private static let dark2x = UITraitCollection { mutableTraits in
+    mutableTraits.userInterfaceStyle = .dark
+    mutableTraits.displayScale = 2.0
+  }
+  private static let light3x = UITraitCollection { mutableTraits in
+    mutableTraits.userInterfaceStyle = .light
+    mutableTraits.displayScale = 3.0
+  }
 
   @Test("VesselGraphicsFactory caches images across identical calls and isolates traits")
   func testVesselGraphicsFactoryCaching() throws {

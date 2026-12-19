@@ -16,6 +16,19 @@ import XCTest
 @MainActor
 final class MarinePinGraphicsFactoryTests: XCTestCase {
 
+  private static let light2x = UITraitCollection { mutableTraits in
+    mutableTraits.userInterfaceStyle = .light
+    mutableTraits.displayScale = 2.0
+  }
+  private static let dark2x = UITraitCollection { mutableTraits in
+    mutableTraits.userInterfaceStyle = .dark
+    mutableTraits.displayScale = 2.0
+  }
+  private static let light3x = UITraitCollection { mutableTraits in
+    mutableTraits.userInterfaceStyle = .light
+    mutableTraits.displayScale = 3.0
+  }
+
   func testCanvasDimensionsAre52x84() {
     XCTAssertEqual(MarinePinGraphicsFactory.canvasSize.width, 52.0)
     XCTAssertEqual(MarinePinGraphicsFactory.canvasSize.height, 84.0)
@@ -69,10 +82,7 @@ final class MarinePinGraphicsFactoryTests: XCTestCase {
   }
 
   func testColorSignatureIncludesCenterDotColorAndScaleAndIsDeterministic() {
-    let traits = UITraitCollection(traitsFrom: [
-      UITraitCollection(userInterfaceStyle: .light),
-      UITraitCollection(displayScale: 3.0)
-    ])
+    let traits = Self.light3x
     let styleYellow = MarinePinGraphicsFactory.Style(
       fillColor: UIColor(MarineTheme.standard.colors.surfaceBackground),
       strokeColor: .blue,
@@ -106,33 +116,20 @@ final class MarinePinGraphicsFactoryTests: XCTestCase {
   }
 
   func testMeasurePinCacheDifferentiatesInterfaceStyleScaleAndGloveMode() throws {
-    let light2x = UITraitCollection(traitsFrom: [
-      UITraitCollection(userInterfaceStyle: .light),
-      UITraitCollection(displayScale: 2.0)
-    ])
-    let dark2x = UITraitCollection(traitsFrom: [
-      UITraitCollection(userInterfaceStyle: .dark),
-      UITraitCollection(displayScale: 2.0)
-    ])
-    let light3x = UITraitCollection(traitsFrom: [
-      UITraitCollection(userInterfaceStyle: .light),
-      UITraitCollection(displayScale: 3.0)
-    ])
-
-    let keyLight = MarinePinGraphicsFactory.measurePinCacheKey(for: .start, isSelected: false, theme: .standard, traitCollection: light2x)
-    let keyDark = MarinePinGraphicsFactory.measurePinCacheKey(for: .start, isSelected: false, theme: .standard, traitCollection: dark2x)
-    let key3x = MarinePinGraphicsFactory.measurePinCacheKey(for: .start, isSelected: false, theme: .standard, traitCollection: light3x)
-    let keyGlove = MarinePinGraphicsFactory.measurePinCacheKey(for: .start, isSelected: false, theme: .gloveMode, traitCollection: light2x)
+    let keyLight = MarinePinGraphicsFactory.measurePinCacheKey(for: .start, isSelected: false, theme: .standard, traitCollection: Self.light2x)
+    let keyDark = MarinePinGraphicsFactory.measurePinCacheKey(for: .start, isSelected: false, theme: .standard, traitCollection: Self.dark2x)
+    let key3x = MarinePinGraphicsFactory.measurePinCacheKey(for: .start, isSelected: false, theme: .standard, traitCollection: Self.light3x)
+    let keyGlove = MarinePinGraphicsFactory.measurePinCacheKey(for: .start, isSelected: false, theme: .gloveMode, traitCollection: Self.light2x)
 
     XCTAssertNotEqual(keyLight, keyDark)
     XCTAssertNotEqual(keyLight, key3x)
     XCTAssertNotEqual(keyLight, keyGlove)
     XCTAssertFalse(keyLight.contains("0x"))
 
-    let imgLight1 = try XCTUnwrap(MarinePinGraphicsFactory.createMeasurePinImage(for: .start, isSelected: false, theme: .standard, traitCollection: light2x))
-    let imgLight2 = try XCTUnwrap(MarinePinGraphicsFactory.createMeasurePinImage(for: .start, isSelected: false, theme: .standard, traitCollection: light2x))
-    let imgDark = try XCTUnwrap(MarinePinGraphicsFactory.createMeasurePinImage(for: .start, isSelected: false, theme: .standard, traitCollection: dark2x))
-    let img3x = try XCTUnwrap(MarinePinGraphicsFactory.createMeasurePinImage(for: .start, isSelected: false, theme: .standard, traitCollection: light3x))
+    let imgLight1 = try XCTUnwrap(MarinePinGraphicsFactory.createMeasurePinImage(for: .start, isSelected: false, theme: .standard, traitCollection: Self.light2x))
+    let imgLight2 = try XCTUnwrap(MarinePinGraphicsFactory.createMeasurePinImage(for: .start, isSelected: false, theme: .standard, traitCollection: Self.light2x))
+    let imgDark = try XCTUnwrap(MarinePinGraphicsFactory.createMeasurePinImage(for: .start, isSelected: false, theme: .standard, traitCollection: Self.dark2x))
+    let img3x = try XCTUnwrap(MarinePinGraphicsFactory.createMeasurePinImage(for: .start, isSelected: false, theme: .standard, traitCollection: Self.light3x))
 
     XCTAssertTrue(imgLight1 === imgLight2, "Identical measure pin requests must hit NSCache")
     XCTAssertFalse(imgLight1 === imgDark, "Light and Dark mode sprites must not collide in NSCache")
@@ -141,18 +138,6 @@ final class MarinePinGraphicsFactoryTests: XCTestCase {
   }
 
   func testCreatePinImage_qualifiesCustomCacheKeyWithTraits() throws {
-    let light2x = UITraitCollection(traitsFrom: [
-      UITraitCollection(userInterfaceStyle: .light),
-      UITraitCollection(displayScale: 2.0)
-    ])
-    let dark2x = UITraitCollection(traitsFrom: [
-      UITraitCollection(userInterfaceStyle: .dark),
-      UITraitCollection(displayScale: 2.0)
-    ])
-    let light3x = UITraitCollection(traitsFrom: [
-      UITraitCollection(userInterfaceStyle: .light),
-      UITraitCollection(displayScale: 3.0)
-    ])
     let style = MarinePinGraphicsFactory.Style(
       fillColor: UIColor(MarineTheme.standard.colors.surfaceBackground),
       strokeColor: .blue,
@@ -161,10 +146,10 @@ final class MarinePinGraphicsFactoryTests: XCTestCase {
       centerDotColor: .blue
     )
 
-    let imgLight1 = try XCTUnwrap(MarinePinGraphicsFactory.createPinImage(badge: .text("X"), style: style, cacheKey: "custom-key", traitCollection: light2x))
-    let imgLight2 = try XCTUnwrap(MarinePinGraphicsFactory.createPinImage(badge: .text("X"), style: style, cacheKey: "custom-key", traitCollection: light2x))
-    let imgDark = try XCTUnwrap(MarinePinGraphicsFactory.createPinImage(badge: .text("X"), style: style, cacheKey: "custom-key", traitCollection: dark2x))
-    let img3x = try XCTUnwrap(MarinePinGraphicsFactory.createPinImage(badge: .text("X"), style: style, cacheKey: "custom-key", traitCollection: light3x))
+    let imgLight1 = try XCTUnwrap(MarinePinGraphicsFactory.createPinImage(badge: .text("X"), style: style, cacheKey: "custom-key", traitCollection: Self.light2x))
+    let imgLight2 = try XCTUnwrap(MarinePinGraphicsFactory.createPinImage(badge: .text("X"), style: style, cacheKey: "custom-key", traitCollection: Self.light2x))
+    let imgDark = try XCTUnwrap(MarinePinGraphicsFactory.createPinImage(badge: .text("X"), style: style, cacheKey: "custom-key", traitCollection: Self.dark2x))
+    let img3x = try XCTUnwrap(MarinePinGraphicsFactory.createPinImage(badge: .text("X"), style: style, cacheKey: "custom-key", traitCollection: Self.light3x))
 
     XCTAssertTrue(imgLight1 === imgLight2)
     XCTAssertFalse(imgLight1 === imgDark, "Custom cacheKey must still isolate Light and Dark modes")
