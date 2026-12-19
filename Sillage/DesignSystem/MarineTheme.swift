@@ -37,6 +37,7 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     let textPrimary: Color
     let textSecondary: Color
     let panelBackground: Color
+    let sheetBackground: Color
     let secondarySurface: Color
     let destructive: Color
     let destructiveBackground: Color
@@ -88,6 +89,8 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     textPrimary: .primary,
     textSecondary: .secondary,
     panelBackground: Color(uiColor: .systemGroupedBackground),
+    // Elevated modal sheet background: white in Light Mode, #1C1C1E in Dark Mode (unlike surfaceBackground which resolves to grouped-cell #2C2C2E).
+    sheetBackground: Color(uiColor: .systemBackground),
     secondarySurface: Color(uiColor: .secondarySystemGroupedBackground),
     destructive: Color(uiColor: .systemRed),
     destructiveBackground: Color(uiColor: .systemRed).opacity(0.15),
@@ -123,6 +126,9 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     static let systemBarButtonWidth: CGFloat = 44.0
     static let borderWidth: CGFloat = 1.0
     static let heroIconSize: CGFloat = 56.0
+    static let largeHeroIconSize: CGFloat = 80.0
+    /// Comfortable reading and primary-CTA width for centered modal prompt sheets on iPad / wide displays.
+    static let modalContentMaxWidth: CGFloat = 440.0
     static let paginationDotSize: CGFloat = 6.0
 
     /// Drawer detents, as a share of the screen: landscape trailing drawer width, iPad portrait drawer height.

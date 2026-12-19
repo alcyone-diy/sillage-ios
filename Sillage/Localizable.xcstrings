@@ -2643,6 +2643,16 @@
         }
       }
     },
+    "Enable access in Settings, then return to %@." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activez l'accès dans Réglages, puis revenez dans %@."
+          }
+        }
+      }
+    },
     "Enable COG Vector" : {
       "localizations" : {
         "fr" : {
