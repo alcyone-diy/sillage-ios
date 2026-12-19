@@ -15,42 +15,73 @@ public struct CoordinateFormatStyle: FormatStyle {
   public typealias FormatInput = CLLocationCoordinate2D
   public typealias FormatOutput = String
 
-  public init() {}
+  public let format: CoordinateFormat
+
+  public init(format: CoordinateFormat = .ddm) {
+    self.format = format
+  }
 
   public func format(_ value: CLLocationCoordinate2D) -> String {
     guard CLLocationCoordinate2DIsValid(value) else {
-      return "--° --.---' / ---° --.---'"
+      return "\(placeholder(for: .latitude)) / \(placeholder(for: .longitude))"
     }
-    let lat = formatComponent(value.latitude, isLatitude: true)
-    let lon = formatComponent(value.longitude, isLatitude: false)
-    return "\(lat) / \(lon)"
+    return "\(formatLatitude(value.latitude)) / \(formatLongitude(value.longitude))"
   }
 
-  private func formatComponent(_ degrees: CLLocationDegrees, isLatitude: Bool) -> String {
-    let maxDegrees = isLatitude ? 90.0 : 180.0
-    guard degrees.isFinite, abs(degrees) <= maxDegrees else {
-      return isLatitude ? "--° --.---'" : "---° --.---'"
+  /// Formats a single latitude value in the active `format` (or returns a placeholder if invalid).
+  public func formatLatitude(_ latitude: CLLocationDegrees) -> String {
+    formatAxis(latitude, axis: .latitude)
+  }
+
+  /// Formats a single longitude value in the active `format` (or returns a placeholder if invalid).
+  public func formatLongitude(_ longitude: CLLocationDegrees) -> String {
+    formatAxis(longitude, axis: .longitude)
+  }
+
+  private func formatAxis(_ degrees: CLLocationDegrees, axis: CoordinateAxis) -> String {
+    let degreePattern = "%0\(axis.degreeDigitWidth)d"
+    switch format {
+    case .ddm:
+      guard let components = DDMAxisComponents(decimalDegrees: degrees, axis: axis) else {
+        return placeholder(for: axis)
+      }
+      let formattedDegrees = String(format: degreePattern, components.degrees)
+      return "\(formattedDegrees)° \(components.formattedMinutes)' \(components.hemisphere.localizedSymbol)"
+
+    case .dms:
+      guard let components = DMSAxisComponents(decimalDegrees: degrees, axis: axis) else {
+        return placeholder(for: axis)
+      }
+      let formattedDegrees = String(format: degreePattern, components.degrees)
+      return "\(formattedDegrees)° \(components.formattedMinutes)' \(components.formattedSeconds)\" \(components.hemisphere.localizedSymbol)"
+
+    case .dd:
+      guard let components = DDAxisComponents(decimalDegrees: degrees, axis: axis) else {
+        return placeholder(for: axis)
+      }
+      return "\(components.formattedDegrees)° \(components.hemisphere.localizedSymbol)"
     }
+  }
 
-    let direction = isLatitude ?
-      (degrees >= 0 ? String(localized: "N", comment: "North cardinal point") : String(localized: "S", comment: "South cardinal point")) :
-      (degrees >= 0 ? String(localized: "E", comment: "East cardinal point") : String(localized: "W", comment: "West cardinal point"))
-
-    let absDegrees = abs(degrees)
-    // Round to thousandths of an arcminute before splitting so 59.9996' carries into +1° 00.000'.
-    let totalThousandthsOfMinute = Int((absDegrees * 60_000.0).rounded())
-    let intDegrees = totalThousandthsOfMinute / 60_000
-    let thousandthsOfMinute = totalThousandthsOfMinute % 60_000
-    let intMinutes = thousandthsOfMinute / 1_000
-    let fracMinutes = thousandthsOfMinute % 1_000
-
-    let formatString = isLatitude ? "%02d° %02d.%03d' %@" : "%03d° %02d.%03d' %@"
-    return String(format: formatString, intDegrees, intMinutes, fracMinutes, direction)
+  private func placeholder(for axis: CoordinateAxis) -> String {
+    let degreeDashes = String(repeating: "-", count: axis.degreeDigitWidth)
+    switch format {
+    case .ddm:
+      return "\(degreeDashes)° --.---'"
+    case .dms:
+      return "\(degreeDashes)° --' --.-\""
+    case .dd:
+      return "\(degreeDashes).-----°"
+    }
   }
 }
 
 public extension FormatStyle where Self == CoordinateFormatStyle {
   static var marineCoordinate: CoordinateFormatStyle { .init() }
+
+  static func marineCoordinate(_ format: CoordinateFormat) -> CoordinateFormatStyle {
+    .init(format: format)
+  }
 }
 
 public extension CLLocationCoordinate2D {

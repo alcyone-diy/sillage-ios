@@ -81,4 +81,74 @@ final class CoordinateFormatStyleTests: XCTestCase {
     XCTAssertEqual(CLLocationCoordinate2D(latitude: .nan, longitude: -1.15).formatted(), placeholder)
     XCTAssertEqual(CLLocationCoordinate2D(latitude: 46.15, longitude: .infinity).formatted(), placeholder)
   }
+
+  func testDMSFormattingAndRoundingCarryOver() {
+    // 46° 08' 16.1" N / 001° 10' 45.1" W
+    let coord = CLLocationCoordinate2D(
+      latitude: 46.0 + (8.0 / 60.0) + (16.1 / 3_600.0),
+      longitude: -(1.0 + (10.0 / 60.0) + (45.1 / 3_600.0))
+    )
+    let style = CoordinateFormatStyle(format: .dms)
+
+    XCTAssertEqual(
+      style.format(coord),
+      "46° 08' 16.1\" \(northSymbol) / 001° 10' 45.1\" \(westSymbol)"
+    )
+    XCTAssertEqual(
+      coord.formatted(.marineCoordinate(.dms)),
+      "46° 08' 16.1\" \(northSymbol) / 001° 10' 45.1\" \(westSymbol)"
+    )
+
+    // Carry-over: 45° 59' 59.96" -> 46° 00' 00.0", -9° 08' 59.96" -> 009° 09' 00.0"
+    let carry = CLLocationCoordinate2D(
+      latitude: 45.0 + (59.0 / 60.0) + (59.96 / 3_600.0),
+      longitude: -(9.0 + (8.0 / 60.0) + (59.96 / 3_600.0))
+    )
+    XCTAssertEqual(
+      style.format(carry),
+      "46° 00' 00.0\" \(northSymbol) / 009° 09' 00.0\" \(westSymbol)"
+    )
+    XCTAssertEqual(
+      style.format(kCLLocationCoordinate2DInvalid),
+      "--° --' --.-\" / ---° --' --.-\""
+    )
+  }
+
+  func testDDFormattingAndPlaceholders() {
+    let coord = CLLocationCoordinate2D(latitude: 46.1378, longitude: -1.1792)
+    let style = CoordinateFormatStyle(format: .dd)
+
+    XCTAssertEqual(
+      style.format(coord),
+      "46.13780° \(northSymbol) / 1.17920° \(westSymbol)"
+    )
+    XCTAssertEqual(
+      coord.formatted(.marineCoordinate(.dd)),
+      "46.13780° \(northSymbol) / 1.17920° \(westSymbol)"
+    )
+    XCTAssertEqual(
+      style.format(kCLLocationCoordinate2DInvalid),
+      "--.-----° / ---.-----°"
+    )
+  }
+
+  func testSingleAxisFormattingForAllFormats() {
+    let ddm = CoordinateFormatStyle(format: .ddm)
+    XCTAssertEqual(ddm.formatLatitude(46.1378), "46° 08.268' \(northSymbol)")
+    XCTAssertEqual(ddm.formatLongitude(-1.1792), "001° 10.752' \(westSymbol)")
+    XCTAssertEqual(ddm.formatLatitude(95.0), "--° --.---'")
+    XCTAssertEqual(ddm.formatLongitude(.nan), "---° --.---'")
+
+    let dms = CoordinateFormatStyle(format: .dms)
+    XCTAssertEqual(dms.formatLatitude(46.0 + 8.0 / 60.0 + 16.1 / 3_600.0), "46° 08' 16.1\" \(northSymbol)")
+    XCTAssertEqual(dms.formatLongitude(-(1.0 + 10.0 / 60.0 + 45.1 / 3_600.0)), "001° 10' 45.1\" \(westSymbol)")
+    XCTAssertEqual(dms.formatLatitude(-91.0), "--° --' --.-\"")
+    XCTAssertEqual(dms.formatLongitude(181.0), "---° --' --.-\"")
+
+    let dd = CoordinateFormatStyle(format: .dd)
+    XCTAssertEqual(dd.formatLatitude(46.1378), "46.13780° \(northSymbol)")
+    XCTAssertEqual(dd.formatLongitude(-1.1792), "1.17920° \(westSymbol)")
+    XCTAssertEqual(dd.formatLatitude(.infinity), "--.-----°")
+    XCTAssertEqual(dd.formatLongitude(-181.0), "---.-----°")
+  }
 }

@@ -1939,6 +1939,17 @@
         }
       }
     },
+    "Decimal degrees" : {
+      "comment" : "Coordinate format full name",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Degrés décimaux"
+          }
+        }
+      }
+    },
     "Decryption failed: %@." : {
       "localizations" : {
         "fr" : {
@@ -1955,6 +1966,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Deg"
+          }
+        }
+      }
+    },
+    "Degrees and decimal minutes" : {
+      "comment" : "Coordinate format full name",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Degrés et minutes décimales"
+          }
+        }
+      }
+    },
+    "Degrees must be between 0 and %lld." : {
+      "comment" : "Validation error when degrees exceed the allowed latitude or longitude range",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les degrés doivent être compris entre 0 et %lld."
+          }
+        }
+      }
+    },
+    "Degrees, minutes, and seconds" : {
+      "comment" : "Coordinate format full name",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Degrés, minutes et secondes"
           }
         }
       }
@@ -2573,6 +2617,17 @@
         }
       }
     },
+    "East" : {
+      "comment" : "East hemisphere name",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Est"
+          }
+        }
+      }
+    },
     "Edit" : {
       "localizations" : {
         "fr" : {
@@ -2703,6 +2758,28 @@
         }
       }
     },
+    "Enter a valid number." : {
+      "comment" : "Validation error when a coordinate input field is not a valid number",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saisissez un nombre valide."
+          }
+        }
+      }
+    },
+    "Enter all coordinate fields." : {
+      "comment" : "Validation error when one or more coordinate input fields are empty",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remplissez tous les champs de coordonnées."
+          }
+        }
+      }
+    },
     "Error" : {
       "localizations" : {
         "fr" : {
@@ -2749,6 +2826,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vérifications essentielles du navire et de l'équipage avant de quitter le quai ou le mouillage."
+          }
+        }
+      }
+    },
+    "Example: %@" : {
+      "comment" : "Footer example showing a formatted coordinate for the selected input format",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exemple : %@"
           }
         }
       }
@@ -4101,6 +4189,17 @@
         }
       }
     },
+    "Minutes must be less than 60." : {
+      "comment" : "Validation error when arcminutes are negative or 60 or greater",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les minutes doivent être inférieures à 60."
+          }
+        }
+      }
+    },
     "Model" : {
       "localizations" : {
         "fr" : {
@@ -4559,6 +4658,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aucune zone de carte visible trouvée. Déplacez ou zoomez d'abord sur la carte."
+          }
+        }
+      }
+    },
+    "North" : {
+      "comment" : "North hemisphere name",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nord"
           }
         }
       }
@@ -5586,6 +5696,17 @@
         }
       }
     },
+    "Seconds must be less than 60." : {
+      "comment" : "Validation error when arcseconds are negative or 60 or greater",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les secondes doivent être inférieures à 60."
+          }
+        }
+      }
+    },
     "Secure Deck & Below" : {
       "localizations" : {
         "fr" : {
@@ -5898,6 +6019,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ÉPHÉMÉRIDES SOLAIRES - %@"
+          }
+        }
+      }
+    },
+    "South" : {
+      "comment" : "South hemisphere name",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sud"
           }
         }
       }
@@ -6988,6 +7120,17 @@
         }
       }
     },
+    "Value cannot exceed %lld°." : {
+      "comment" : "Validation error when combined degrees, minutes, and seconds exceed 90° or 180°",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La valeur ne peut pas dépasser %lld°."
+          }
+        }
+      }
+    },
     "Variation" : {
       "localizations" : {
         "fr" : {
@@ -7258,6 +7401,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Site web"
+          }
+        }
+      }
+    },
+    "West" : {
+      "comment" : "West hemisphere name",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouest"
           }
         }
       }
