@@ -63,6 +63,8 @@ public struct GeographicBoundingBox: Sendable, Equatable, Hashable {
   // MARK: - Public
   
   public nonisolated mutating func expand(toInclude coordinate: CLLocationCoordinate2D) {
+    // An invalid coordinate (out-of-range, NaN or infinite) would corrupt the box and stall the longitude math.
+    guard CLLocationCoordinate2DIsValid(coordinate) else { return }
     if coordinate.latitude < southWest.latitude { southWest.latitude = coordinate.latitude }
     if coordinate.latitude > northEast.latitude { northEast.latitude = coordinate.latitude }
     
@@ -74,8 +76,8 @@ public struct GeographicBoundingBox: Sendable, Equatable, Hashable {
     }
     
     if !isInside {
-      let expandEast = degreesDistance(from: northEast.longitude, to: coordinate.longitude)
-      let expandWest = degreesDistance(from: coordinate.longitude, to: southWest.longitude)
+      let expandEast = Self.degreesDistance(from: northEast.longitude, to: coordinate.longitude)
+      let expandWest = Self.degreesDistance(from: coordinate.longitude, to: southWest.longitude)
       
       if expandEast < expandWest {
         northEast.longitude = coordinate.longitude
@@ -437,16 +439,13 @@ public struct GeographicBoundingBox: Sendable, Equatable, Hashable {
     return delta > 180.0 ? 360.0 - delta : delta
   }
   
-  private nonisolated func degreesDistance(from start: CLLocationDegrees, to end: CLLocationDegrees) -> CLLocationDegrees {
-    var diff = end - start
-    
-    while diff < 0.0 {
-      diff += 360.0
-    }
-    while diff >= 360.0 {
-      diff -= 360.0
-    }
-    return diff
+  /// Eastward angular distance from `start` to `end`, normalized to `[0, 360)`. Internal for unit testing.
+  nonisolated static func degreesDistance(from start: CLLocationDegrees, to end: CLLocationDegrees) -> CLLocationDegrees {
+    // Bounded normalization to [0, 360): no `while` loop, so an extreme value can never stall the caller.
+    var diff = (end - start).truncatingRemainder(dividingBy: 360.0)
+    if diff < 0.0 { diff += 360.0 }
+    // Float rounding of a tiny negative remainder can land exactly on 360.
+    return diff >= 360.0 ? 0.0 : diff
   }
 }
 

@@ -83,6 +83,78 @@ struct GeographicBoundingBoxTests {
     #expect(box.northEast.longitude == newCoordinate.longitude)
   }
   
+  @Test(
+    "Expand ignores invalid coordinates and terminates on out-of-range longitudes",
+    .timeLimit(.minutes(1)),
+    arguments: [1e12, -1e12, Double.infinity, -Double.infinity, Double.nan]
+  )
+  func testExpandIgnoresInvalidLongitude(longitude: Double) {
+    let initialCoordinate = CLLocationCoordinate2D(latitude: 40.0, longitude: -10.0)
+    var box = GeographicBoundingBox(coordinate: initialCoordinate)
+
+    box.expand(toInclude: CLLocationCoordinate2D(latitude: 41.0, longitude: longitude))
+
+    #expect(box.southWest.latitude == initialCoordinate.latitude)
+    #expect(box.northEast.latitude == initialCoordinate.latitude)
+    #expect(box.southWest.longitude == initialCoordinate.longitude)
+    #expect(box.northEast.longitude == initialCoordinate.longitude)
+  }
+
+  @Test("degreesDistance normalizes to [0, 360) across wraps", arguments: [
+    (start: 10.0, end: 20.0, expected: 10.0),
+    (start: 20.0, end: 10.0, expected: 350.0),
+    (start: 170.0, end: -170.0, expected: 20.0),
+    (start: -170.0, end: 170.0, expected: 340.0),
+    (start: 0.0, end: 720.0, expected: 0.0),
+    (start: 0.0, end: -370.0, expected: 350.0)
+  ])
+  func testDegreesDistanceNormalization(start: Double, end: Double, expected: Double) {
+    let distance = GeographicBoundingBox.degreesDistance(from: start, to: end)
+    #expect(abs(distance - expected) < 1e-9)
+  }
+
+  @Test("degreesDistance never returns 360 for a tiny negative difference")
+  func testDegreesDistanceTinyNegativeMapsToZero() {
+    // 360 - 1e-14 rounds to exactly 360.0 in Double precision, which must map to 0.
+    let distance = GeographicBoundingBox.degreesDistance(from: 10.0, to: 10.0 - 1e-14)
+    #expect(distance == 0.0)
+  }
+
+  @Test("degreesDistance stays bounded and terminates on extreme values", .timeLimit(.minutes(1)), arguments: [
+    1e15, -1e15, 1e300, -1e300
+  ])
+  func testDegreesDistanceExtremeValues(end: Double) {
+    // The former `while` loops needed ~1e12+ iterations here (hang); the bounded form returns at once.
+    let distance = GeographicBoundingBox.degreesDistance(from: 0.0, to: end)
+    #expect(distance >= 0.0 && distance < 360.0)
+  }
+
+  @Test("Expanding a box with a corrupted bound by a valid point terminates", .timeLimit(.minutes(1)))
+  func testExpandBoxWithCorruptedBoundTerminates() {
+    // The bound initializer does not validate, so a corrupted bound can reach the longitude math. The point lies
+    // outside [1e15, 2e15], so `expand` must call `degreesDistance` (the former loop needed ~5e12 iterations).
+    var box = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: 40.0, longitude: 1e15),
+      northEast: CLLocationCoordinate2D(latitude: 50.0, longitude: 2e15)
+    )
+
+    box.expand(toInclude: CLLocationCoordinate2D(latitude: 45.0, longitude: 10.0))
+
+    #expect(box.southWest.longitude == 10.0 || box.northEast.longitude == 10.0)
+  }
+
+  @Test("Expand ignores out-of-range latitudes", arguments: [91.0, -91.0, Double.nan])
+  func testExpandIgnoresInvalidLatitude(latitude: Double) {
+    let initialCoordinate = CLLocationCoordinate2D(latitude: 40.0, longitude: -10.0)
+    var box = GeographicBoundingBox(coordinate: initialCoordinate)
+
+    box.expand(toInclude: CLLocationCoordinate2D(latitude: latitude, longitude: 0.0))
+
+    #expect(box.southWest.latitude == initialCoordinate.latitude)
+    #expect(box.northEast.latitude == initialCoordinate.latitude)
+    #expect(box.northEast.longitude == initialCoordinate.longitude)
+  }
+
   @Test("Expand West")
   func testExpandWest() {
     let initialCoordinate = CLLocationCoordinate2D(latitude: 40.0, longitude: 10.0)
