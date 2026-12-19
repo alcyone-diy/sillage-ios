@@ -22,6 +22,9 @@ struct MapCalloutView: View {
   @Environment(ActiveNavigationService.self) private var activeNavigationService
   @Environment(PanelManagerViewModel.self) private var panelManager
   @Environment(AppViewModel.self) private var appViewModel
+  // Hold the reference only (never read `.state` here) so 1 Hz fixes stay isolated in `CalloutLiveTelemetryBar`,
+  // while the sheet closure can re-inject it across the modal presentation boundary.
+  @Environment(InstrumentDampingService<ContinuousClock>.self) private var instrumentDampingService
 
   @Bindable var calloutViewModel: MapCalloutViewModel
   var chartViewModel: ChartViewModel
@@ -187,6 +190,8 @@ struct MapCalloutView: View {
     }
     .sheet(isPresented: isSheetPresented, onDismiss: resetSheetGeometry) {
       calloutSheetContent
+        .environment(instrumentDampingService)
+        .environment(\.marineTheme, marineTheme)
         .presentationDetents(activeDetents, selection: $selectedDetent)
         .presentationDragIndicator(.visible)
         .presentationBackground(marineTheme.colors.panelBackground)

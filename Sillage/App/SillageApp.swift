@@ -8,6 +8,7 @@
 //  See LICENSE file in the project root for full license information.
 //
 
+import OSLog
 import SwiftUI
 import MapLibre
 
@@ -88,29 +89,7 @@ struct SillageApp: App {
               container.chartViewModel.resumeFromBackground()
             }
           }
-          .environment(container.appViewModel)
-          .environment(container.chartViewModel)
-          .environment(container.chartOverlayViewModel)
-          .environment(container.savedTrackDisplayViewModel)
-          .environment(container.activeTrackViewModel)
-          .environment(container.barometerViewModel)
-          .environment(container.anchorViewModel)
-          .environment(container.activeRouteAlertViewModel)
-          .environment(container.trackRecordingService)
-          .environment(container.waypointService)
-          .environment(container.routeService)
-          .environment(container.activeNavigationService)
-          .environment(container.instrumentDampingService)
-          .environment(container.chartCatalogService)
-          .environment(container.geoGarageSessionService)
-          .environment(container.preferencesService)
-          .environment(container.permissionService)
-          .environment(container.offlineSelectionViewModel)
-          .environment(container.messageService)
-          .environment(container.geoGarageAuthService)
-          .environment(container.secondaryTelemetryViewModel)
-          .environment(container.networkMonitorService)
-          .defaultAppStorage(container.userDefaults)
+          .appContainerEnvironment(container)
       }
     }
     .environment(environment)
@@ -150,5 +129,57 @@ struct MainAppView: View {
       }
     }
     .environment(\.marineTheme, appViewModel.marineTheme)
+  }
+}
+
+extension View {
+  /// Injects every `@Observable` service and ViewModel from `AppContainer` into the SwiftUI environment.
+  @MainActor
+  func appContainerEnvironment(_ container: AppEnvironment.AppContainer) -> some View {
+    self
+      .environment(container.appViewModel)
+      .environment(container.chartViewModel)
+      .environment(container.chartOverlayViewModel)
+      .environment(container.savedTrackDisplayViewModel)
+      .environment(container.activeTrackViewModel)
+      .environment(container.barometerViewModel)
+      .environment(container.anchorViewModel)
+      .environment(container.activeRouteAlertViewModel)
+      .environment(container.trackRecordingService)
+      .environment(container.waypointService)
+      .environment(container.routeService)
+      .environment(container.activeNavigationService)
+      .environment(container.instrumentDampingService)
+      .environment(container.chartCatalogService)
+      .environment(container.geoGarageSessionService)
+      .environment(container.preferencesService)
+      .environment(container.permissionService)
+      .environment(container.offlineSelectionViewModel)
+      .environment(container.messageService)
+      .environment(container.geoGarageAuthService)
+      .environment(container.secondaryTelemetryViewModel)
+      .environment(container.networkMonitorService)
+      .defaultAppStorage(container.userDefaults)
+  }
+
+  /// Re-injects the full app environment inside modal `.sheet` closures.
+  /// Why: `PresentationHostingController.bridgedPresentation` evaluates the sheet graph before ancestor
+  /// `@Observable` environment values bridge across presentation boundaries on some OS runtimes.
+  @ViewBuilder
+  @MainActor
+  func appEnvironmentServices(_ appEnvironment: AppEnvironment) -> some View {
+    if case .ready(let container) = appEnvironment.state {
+      self
+        .appContainerEnvironment(container)
+        .environment(appEnvironment)
+        .environment(\.marineTheme, container.appViewModel.marineTheme)
+    } else {
+      self
+        .environment(appEnvironment)
+        .onAppear {
+          Logger.system.fault("appEnvironmentServices invoked before AppEnvironment reached .ready")
+          assertionFailure("appEnvironmentServices invoked before AppEnvironment reached .ready")
+        }
+    }
   }
 }

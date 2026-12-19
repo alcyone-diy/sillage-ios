@@ -72,11 +72,8 @@ public struct AnchorAlarmView: View {
     .onDisappear {
       viewModel.isSetupModeActive = false
     }
-    .sheet(item: $viewModel.permissionGateType, onDismiss: {
+    .permissionGateSheet(item: $viewModel.permissionGateType) {
       viewModel.handlePermissionSheetDismissed(in: permissionService)
-    }) { gateType in
-      PermissionGateView(type: gateType)
-        .presentationDetents([.medium, .large])
     }
     .onChange(of: permissionService.notificationStatus) { _, status in
       if status == .authorized {

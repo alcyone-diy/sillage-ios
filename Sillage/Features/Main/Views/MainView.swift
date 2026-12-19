@@ -459,6 +459,8 @@ struct ContentView: View {
       ) {
         if useNativeSheet {
           panelView
+            .appEnvironmentServices(appEnvironment)
+            .environment(panelManagerViewModel)
             .presentationDetents([.medium, .large])
             .presentationBackgroundInteraction(.enabled(upThrough: .medium))
             .presentationDragIndicator(.visible)
@@ -515,18 +517,17 @@ struct ContentView: View {
         Text(error.localizedDescription)
       }
     }
-    .background {
-      Color.clear.sheet(item: Bindable(appViewModel).waypointDraft) { item in
-        waypointDraftSheet(for: item)
-      }
+    // Attach sheets directly rather than inside `.background { Color.clear.sheet(...) }` and re-inject
+    // required environment objects: `PresentationHostingController.bridgedPresentation` can evaluate sheet
+    // content before ancestor `@Observable` values propagate through a background `SecondaryChild`.
+    .sheet(item: Bindable(appViewModel).waypointDraft) { item in
+      waypointDraftSheet(for: item)
+        .appEnvironmentServices(appEnvironment)
+        .environment(panelManagerViewModel)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
-    .background {
-      Color.clear.sheet(item: $permissionGateType) { gateType in
-        PermissionGateView(type: gateType)
-          .presentationDetents([.medium, .large])
-      }
-    }
-    .environment(panelManagerViewModel)
+    .permissionGateSheet(item: $permissionGateType)
     .sheet(isPresented: $checklistOverlayViewModel.isSheetPresented) {
       NavigationStack(path: $checklistOverlayViewModel.navigationPath) {
         ActiveChecklistListView(
@@ -573,9 +574,11 @@ struct ContentView: View {
           }
         }
       }
+      .environment(\.marineTheme, appViewModel.marineTheme)
       .presentationDetents([.medium, .large])
       .presentationDragIndicator(.visible)
     }
+    .environment(panelManagerViewModel)
     .onChange(of: appViewModel.pendingNotificationIntent, initial: true) { _, intent in
       guard let intent else { return }
       panelManagerViewModel.dispatchNotificationIntent(intent)
@@ -620,8 +623,6 @@ struct ContentView: View {
         }
       }
     }
-    .presentationDetents([.medium, .large])
-    .presentationDragIndicator(.visible)
   }
 
   private func startDraftPositionAdjustment(
@@ -715,14 +716,8 @@ struct ContentView: View {
     // to present the new `.alert`.
     // By attaching these modals directly to the content of the `.sheet` (`panelView`), the alert is presented
     // BY the sheet's UIViewController, safely layering over it without dismissing the panel.
-    .sheet(
-      item: Bindable(activeTrackViewModel).pendingPermissionGate,
-      onDismiss: {
-        activeTrackViewModel.cancelPendingLocationAction()
-      }
-    ) { gateType in
-      PermissionGateView(type: gateType)
-        .presentationDetents([.medium, .large])
+    .permissionGateSheet(item: Bindable(activeTrackViewModel).pendingPermissionGate) {
+      activeTrackViewModel.cancelPendingLocationAction()
     }
     .alert(
       "Stop Track Recording",

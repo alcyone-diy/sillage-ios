@@ -77,10 +77,7 @@ struct CommandPanelView: View {
         Text(error.errorDescription ?? "")
       }
       .marineScreenActions(screenActions)
-      .sheet(item: $permissionGateType) { gateType in
-        PermissionGateView(type: gateType)
-          .presentationDetents([.medium, .large])
-      }
+      .permissionGateSheet(item: $permissionGateType)
       .onChange(of: permissionService.locationStatus) { _, status in
         if status == .authorized {
           viewModel.finalizePendingLocationAction()

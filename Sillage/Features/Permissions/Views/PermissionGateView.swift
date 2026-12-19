@@ -232,3 +232,33 @@ struct PrePermissionView: View {
         .background(Color(uiColor: .systemBackground).ignoresSafeArea())
     }
 }
+
+@MainActor
+private struct PermissionGateSheetModifier: ViewModifier {
+  @Environment(PermissionService.self) private var permissionService
+  @Environment(\.marineTheme) private var marineTheme
+
+  @Binding var item: PermissionGateType?
+  let onDismiss: (() -> Void)?
+
+  func body(content: Content) -> some View {
+    content.sheet(item: $item, onDismiss: onDismiss) { gateType in
+      PermissionGateView(type: gateType)
+        .environment(permissionService)
+        .environment(\.marineTheme, marineTheme)
+        .presentationDetents([.medium, .large])
+    }
+  }
+}
+
+extension View {
+  /// Presents `PermissionGateView` in a sheet while explicitly re-injecting `PermissionService`
+  /// and `marineTheme` across the modal presentation boundary.
+  @MainActor
+  func permissionGateSheet(
+    item: Binding<PermissionGateType?>,
+    onDismiss: (() -> Void)? = nil
+  ) -> some View {
+    modifier(PermissionGateSheetModifier(item: item, onDismiss: onDismiss))
+  }
+}

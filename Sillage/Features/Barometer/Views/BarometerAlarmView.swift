@@ -126,10 +126,7 @@ public struct BarometerAlarmView: View {
     .onAppear {
       viewModel.startUpdates()
     }
-    .sheet(item: $viewModel.permissionGateType) { gateType in
-      PermissionGateView(type: gateType)
-        .presentationDetents([.medium, .large])
-    }
+    .permissionGateSheet(item: $viewModel.permissionGateType)
     .onChange(of: permissionService.notificationStatus) { _, status in
       if status == .authorized {
         viewModel.finalizePendingAction()
