@@ -233,6 +233,21 @@ struct PrePermissionView: View {
     }
 }
 
+extension PermissionGateView {
+  /// Applies the standard modal environment and sheet detents when presenting `PermissionGateView`
+  /// inside an existing `.sheet(item:)` closure.
+  @MainActor
+  func modalSheetPresentation(
+    permissionService: PermissionService,
+    marineTheme: MarineTheme
+  ) -> some View {
+    self
+      .environment(permissionService)
+      .environment(\.marineTheme, marineTheme)
+      .presentationDetents([.medium, .large])
+  }
+}
+
 @MainActor
 private struct PermissionGateSheetModifier: ViewModifier {
   @Environment(PermissionService.self) private var permissionService
@@ -244,9 +259,7 @@ private struct PermissionGateSheetModifier: ViewModifier {
   func body(content: Content) -> some View {
     content.sheet(item: $item, onDismiss: onDismiss) { gateType in
       PermissionGateView(type: gateType)
-        .environment(permissionService)
-        .environment(\.marineTheme, marineTheme)
-        .presentationDetents([.medium, .large])
+        .modalSheetPresentation(permissionService: permissionService, marineTheme: marineTheme)
     }
   }
 }

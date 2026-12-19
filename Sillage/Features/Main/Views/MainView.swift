@@ -52,6 +52,26 @@ struct ContentView: View {
   @State private var closingPortraitDrawer: DrawerGeometry?
   @State private var closingLandscapeDrawer: DrawerGeometry?
 
+  /// Root-level overlay modal sheets presented by `ContentView` (excluding the iPhone portrait
+  /// Command Panel sheet, which lives on the inner `ZStack` with background interaction).
+  /// Unified behind a single `.sheet(item:)` so these mutually exclusive modals never stack or conflict.
+  enum MainSheet: Identifiable, Equatable {
+    case permissionGate(PermissionGateType)
+    case waypointDraft(CoordinateWrapper)
+    case activeChecklists
+
+    var id: String {
+      switch self {
+      case .permissionGate(let type):
+        "permissionGate-\(type.id)"
+      case .waypointDraft(let item):
+        "waypointDraft-\(item.id.uuidString)"
+      case .activeChecklists:
+        "activeChecklists"
+      }
+    }
+  }
+
   /// Size along the drawer's axis (height / width) and how far the whole drawer is pushed towards closing.
   private struct DrawerGeometry {
     var length: CGFloat
@@ -444,9 +464,13 @@ struct ContentView: View {
         }
       }
       .onChange(of: localSheetPresented) { _, isPresented in
-        // Only bubble up the dismissal to global state if we are STILL in Native Sheet mode.
-        // This confirms it was an explicit user swipe down, not a device rotation layout shift.
-        if !isPresented && useNativeSheet && panelManagerViewModel.activePanel != .none {
+        if isPresented {
+          // Dismiss any root overlay sheet before presenting the iPhone portrait Command Panel sheet
+          // so the two UIKit modal presentations do not collide on the same hosting controller.
+          dismissAllRootSheets()
+        } else if useNativeSheet && panelManagerViewModel.activePanel != .none {
+          // Only bubble up the dismissal to global state if we are STILL in Native Sheet mode.
+          // This confirms it was an explicit user swipe down, not a device rotation layout shift.
           panelManagerViewModel.closePanel()
         }
       }
@@ -498,6 +522,9 @@ struct ContentView: View {
     .onChange(of: anchorViewModel.status) { _, status in
       if status == .dragging {
         panelManagerViewModel.closePanel()
+        // Dismiss any active root sheet so it cannot block the critical dragging-anchor fullScreenCover
+        // or unexpectedly reappear once the sailor silences the alert to inspect the chart.
+        dismissAllRootSheets()
         // Clear any active position picker after closing the panel so it does not remain as a zombie HUD
         // once the sailor silences the dragging alert to inspect the chart.
         if chartViewModel.waypointAdjustmentSession != nil {
@@ -507,76 +534,59 @@ struct ContentView: View {
     }
 
 
-    .background {
-      Color.clear.alert(
-        isPresented: Bindable(appViewModel).showImportError,
-        error: appViewModel.importError
-      ) { _ in
-        Button("OK", role: .cancel) { }
-      } message: { error in
-        Text(error.localizedDescription)
+    .alert(
+      isPresented: Bindable(appViewModel).showImportError,
+      error: appViewModel.importError
+    ) { _ in
+      Button("OK", role: .cancel) { }
+    } message: { error in
+      Text(error.localizedDescription)
+    }
+    .onChange(of: appViewModel.waypointDraft) { _, draft in
+      guard draft != nil else { return }
+      if localSheetPresented {
+        localSheetPresented = false
+        panelManagerViewModel.closePanel()
+      }
+      if permissionGateType != nil {
+        permissionGateType = nil
+      }
+      if checklistOverlayViewModel.isSheetPresented {
+        checklistOverlayViewModel.isSheetPresented = false
       }
     }
-    // Attach sheets directly rather than inside `.background { Color.clear.sheet(...) }` and re-inject
-    // required environment objects: `PresentationHostingController.bridgedPresentation` can evaluate sheet
-    // content before ancestor `@Observable` values propagate through a background `SecondaryChild`.
-    .sheet(item: Bindable(appViewModel).waypointDraft) { item in
-      waypointDraftSheet(for: item)
-        .appEnvironmentServices(appEnvironment)
-        .environment(panelManagerViewModel)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-    }
-    .permissionGateSheet(item: $permissionGateType)
-    .sheet(isPresented: $checklistOverlayViewModel.isSheetPresented) {
-      NavigationStack(path: $checklistOverlayViewModel.navigationPath) {
-        ActiveChecklistListView(
-          viewModel: checklistOverlayViewModel,
-          sessionService: appEnvironment.checklistSessionService
-        )
-        .navigationDestination(for: ChecklistOverlayDestination.self) { destination in
-          switch destination {
-          case .session(let route):
-            let environment = self.appEnvironment
-            let overlayViewModel = self.checklistOverlayViewModel
-            ChecklistSessionView(
-              payload: route,
-              catalogService: appEnvironment.checklistCatalogService,
-              sessionService: appEnvironment.checklistSessionService,
-              locationProvider: { [weak environment] in
-                environment?.lastKnownLocation
-              },
-              onEditTemplate: { [weak overlayViewModel] templateId in
-                let editor = ChecklistOverlayDestination.templateDetail(templateId: templateId, startEditable: true)
-                // A double tap (wet fingers, rough sea) must not stack two editors.
-                guard overlayViewModel?.navigationPath.last != editor else { return }
-                overlayViewModel?.navigationPath.append(editor)
-              }
-            )
-          case .templateDetail(let templateId, let startEditable):
-            let overlayViewModel = self.checklistOverlayViewModel
-            ChecklistTemplateDetailView(
-              templateId: templateId,
-              catalogService: appEnvironment.checklistCatalogService,
-              sessionService: appEnvironment.checklistSessionService,
-              startEditable: startEditable,
-              onOpenSession: { [weak overlayViewModel] session in
-                guard let overlayViewModel else { return }
-                let destination = ChecklistOverlayDestination.session(session)
-                // Session -> Edit -> Continue goes back to the session already in the stack instead of piling up screens.
-                if let index = overlayViewModel.navigationPath.lastIndex(of: destination) {
-                  overlayViewModel.navigationPath.removeSubrange((index + 1)...)
-                } else {
-                  overlayViewModel.navigationPath.append(destination)
-                }
-              }
-            )
-          }
+    // Single root sheet for mutually exclusive overlay modals, with explicit environment re-injection so
+    // `PresentationHostingController.bridgedPresentation` always resolves `@Observable` dependencies.
+    .sheet(
+      item: activeSheetBinding,
+      onDismiss: {
+        // Clear checklist navigation stack only after the dismiss animation completes (no pop flash),
+        // and only when checklists are not currently presented (switching directly from another sheet
+        // into `presentActiveChecklists()` pre-populates `navigationPath` while `isSheetPresented` is true).
+        if !checklistOverlayViewModel.isSheetPresented && !checklistOverlayViewModel.navigationPath.isEmpty {
+          checklistOverlayViewModel.navigationPath.removeAll()
         }
       }
-      .environment(\.marineTheme, appViewModel.marineTheme)
-      .presentationDetents([.medium, .large])
-      .presentationDragIndicator(.visible)
+    ) { sheet in
+      switch sheet {
+      case .permissionGate(let gateType):
+        PermissionGateView(type: gateType)
+          .modalSheetPresentation(
+            permissionService: permissionService,
+            marineTheme: marineTheme
+          )
+      case .waypointDraft(let item):
+        waypointDraftSheet(for: item)
+          .appEnvironmentServices(appEnvironment)
+          .environment(panelManagerViewModel)
+          .presentationDetents([.medium, .large])
+          .presentationDragIndicator(.visible)
+      case .activeChecklists:
+        activeChecklistsSheet
+          .appEnvironmentServices(appEnvironment)
+          .presentationDetents([.medium, .large])
+          .presentationDragIndicator(.visible)
+      }
     }
     .environment(panelManagerViewModel)
     .onChange(of: appViewModel.pendingNotificationIntent, initial: true) { _, intent in
@@ -605,6 +615,165 @@ struct ContentView: View {
       )
     }
     #endif
+  }
+
+  private var activeSheetBinding: Binding<MainSheet?> {
+    let isAnchorAlertActive = Self.isAnchorAlertPresented(
+      status: anchorViewModel.status,
+      isAlertSilenced: anchorViewModel.isAlertSilenced
+    )
+    let currentSheet = Self.resolveActiveSheet(
+      permissionGate: permissionGateType,
+      waypointDraft: appViewModel.waypointDraft,
+      isChecklistsPresented: checklistOverlayViewModel.isSheetPresented,
+      isAnchorAlertPresented: isAnchorAlertActive
+    )
+    return Binding(
+      get: { currentSheet },
+      set: { newSheet in
+        guard newSheet == nil, let currentSheet else { return }
+        Self.dismissSheet(
+          currentSheet,
+          permissionGate: &permissionGateType,
+          waypointDraft: &appViewModel.waypointDraft,
+          onDismissChecklists: { checklistOverlayViewModel.isSheetPresented = false }
+        )
+      }
+    )
+  }
+
+  static func resolveActiveSheet(
+    permissionGate: PermissionGateType?,
+    waypointDraft: CoordinateWrapper?,
+    isChecklistsPresented: Bool,
+    isAnchorAlertPresented: Bool = false
+  ) -> MainSheet? {
+    // Yield immediately on the same render pass as the critical dragging-anchor fullScreenCover.
+    guard !isAnchorAlertPresented else { return nil }
+    if let gate = permissionGate {
+      return .permissionGate(gate)
+    }
+    if let draft = waypointDraft {
+      return .waypointDraft(draft)
+    }
+    if isChecklistsPresented {
+      return .activeChecklists
+    }
+    return nil
+  }
+
+  static func dismissSheet(
+    _ sheet: MainSheet,
+    permissionGate: inout PermissionGateType?,
+    waypointDraft: inout CoordinateWrapper?,
+    onDismissChecklists: () -> Void
+  ) {
+    switch sheet {
+    case .permissionGate(let gate):
+      if permissionGate == gate {
+        permissionGate = nil
+      }
+    case .waypointDraft(let item):
+      if waypointDraft?.id == item.id {
+        waypointDraft = nil
+      }
+    case .activeChecklists:
+      onDismissChecklists()
+    }
+  }
+
+  private func dismissAllRootSheets() {
+    if permissionGateType != nil {
+      permissionGateType = nil
+    }
+    if appViewModel.waypointDraft != nil {
+      appViewModel.waypointDraft = nil
+      // Only clear `activeWaypointDetailViewModel` when a root draft sheet was actually active;
+      // the Command Panel shares `activeWaypointDetailViewModel` for its own pushed `.waypointDraft`.
+      if let draftVM = appViewModel.activeWaypointDetailViewModel, draftVM.editingWaypointID == nil {
+        Self.clearOrphanedDraftSheet(draftViewModel: draftVM, appVM: appViewModel)
+      }
+    }
+    if checklistOverlayViewModel.isSheetPresented {
+      checklistOverlayViewModel.isSheetPresented = false
+    }
+  }
+
+  private func presentPermissionGate(_ gate: PermissionGateType) {
+    if localSheetPresented {
+      localSheetPresented = false
+      panelManagerViewModel.closePanel()
+    }
+    if checklistOverlayViewModel.isSheetPresented {
+      checklistOverlayViewModel.isSheetPresented = false
+    }
+    if appViewModel.waypointDraft != nil {
+      appViewModel.waypointDraft = nil
+    }
+    permissionGateType = gate
+  }
+
+  private func presentActiveChecklists() {
+    if localSheetPresented {
+      localSheetPresented = false
+      panelManagerViewModel.closePanel()
+    }
+    if permissionGateType != nil {
+      permissionGateType = nil
+    }
+    if appViewModel.waypointDraft != nil {
+      appViewModel.waypointDraft = nil
+    }
+    checklistOverlayViewModel.openActiveChecklists()
+  }
+
+  @ViewBuilder
+  private var activeChecklistsSheet: some View {
+    NavigationStack(path: $checklistOverlayViewModel.navigationPath) {
+      ActiveChecklistListView(
+        viewModel: checklistOverlayViewModel,
+        sessionService: appEnvironment.checklistSessionService
+      )
+      .navigationDestination(for: ChecklistOverlayDestination.self) { destination in
+        switch destination {
+        case .session(let route):
+          let environment = self.appEnvironment
+          let overlayViewModel = self.checklistOverlayViewModel
+          ChecklistSessionView(
+            payload: route,
+            catalogService: appEnvironment.checklistCatalogService,
+            sessionService: appEnvironment.checklistSessionService,
+            locationProvider: { [weak environment] in
+              environment?.lastKnownLocation
+            },
+            onEditTemplate: { [weak overlayViewModel] templateId in
+              let editor = ChecklistOverlayDestination.templateDetail(templateId: templateId, startEditable: true)
+              // A double tap (wet fingers, rough sea) must not stack two editors.
+              guard overlayViewModel?.navigationPath.last != editor else { return }
+              overlayViewModel?.navigationPath.append(editor)
+            }
+          )
+        case .templateDetail(let templateId, let startEditable):
+          let overlayViewModel = self.checklistOverlayViewModel
+          ChecklistTemplateDetailView(
+            templateId: templateId,
+            catalogService: appEnvironment.checklistCatalogService,
+            sessionService: appEnvironment.checklistSessionService,
+            startEditable: startEditable,
+            onOpenSession: { [weak overlayViewModel] session in
+              guard let overlayViewModel else { return }
+              let destination = ChecklistOverlayDestination.session(session)
+              // Session -> Edit -> Continue goes back to the session already in the stack instead of piling up screens.
+              if let index = overlayViewModel.navigationPath.lastIndex(of: destination) {
+                overlayViewModel.navigationPath.removeSubrange((index + 1)...)
+              } else {
+                overlayViewModel.navigationPath.append(destination)
+              }
+            }
+          )
+        }
+      }
+    }
   }
 
   @ViewBuilder
@@ -794,7 +963,7 @@ struct ContentView: View {
               chartViewModel?.toggleTrackingMode()
           }
       ) {
-          permissionGateType = gate
+          presentPermissionGate(gate)
       }
     }) {
       Image(marineIcon: trackingIconName(for: chartViewModel.trackingMode))
@@ -806,7 +975,7 @@ struct ContentView: View {
 
   private var checklistButton: some View {
     ActiveChecklistButtonView(progress: checklistOverlayViewModel.progressRatio) {
-      checklistOverlayViewModel.openActiveChecklists()
+      presentActiveChecklists()
     }
   }
 
