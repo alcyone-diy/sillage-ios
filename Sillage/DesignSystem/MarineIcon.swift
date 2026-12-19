@@ -36,6 +36,7 @@ enum MarineIcon: String {
     case record = "record.circle"
     case ruler = "ruler"
     case copy = "doc.on.doc"
+    case paste = "doc.on.clipboard"
     case start = "play.fill"
     case stop = "stop.fill"
     case nextWaypoint = "forward.end.fill"

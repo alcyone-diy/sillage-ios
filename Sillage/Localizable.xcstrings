@@ -1769,12 +1769,34 @@
         }
       }
     },
+    "Coordinate format" : {
+      "comment" : "Accessibility label for the coordinate notation format picker",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Format des coordonnées"
+          }
+        }
+      }
+    },
     "Coordinates copied" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Coordonnées copiées"
+          }
+        }
+      }
+    },
+    "Coordinates pasted" : {
+      "comment" : "Feedback shown when valid coordinates are pasted from the clipboard",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coordonnées collées"
           }
         }
       }
@@ -3857,6 +3879,49 @@
         }
       }
     },
+    "Latitude" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Latitude"
+          }
+        }
+      }
+    },
+    "Latitude degrees" : {
+      "comment" : "Accessibility label for the latitude degrees input field",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Degrés de latitude"
+          }
+        }
+      }
+    },
+    "Latitude minutes" : {
+      "comment" : "Accessibility label for the latitude minutes input field",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minutes de latitude"
+          }
+        }
+      }
+    },
+    "Latitude seconds" : {
+      "comment" : "Accessibility label for the latitude seconds input field",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Secondes de latitude"
+          }
+        }
+      }
+    },
     "Legal" : {
       "localizations" : {
         "fr" : {
@@ -3973,6 +4038,49 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Appui long pour personnaliser"
+          }
+        }
+      }
+    },
+    "Longitude" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Longitude"
+          }
+        }
+      }
+    },
+    "Longitude degrees" : {
+      "comment" : "Accessibility label for the longitude degrees input field",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Degrés de longitude"
+          }
+        }
+      }
+    },
+    "Longitude minutes" : {
+      "comment" : "Accessibility label for the longitude minutes input field",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minutes de longitude"
+          }
+        }
+      }
+    },
+    "Longitude seconds" : {
+      "comment" : "Accessibility label for the longitude seconds input field",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Secondes de longitude"
           }
         }
       }
@@ -4452,6 +4560,17 @@
         }
       }
     },
+    "Next field" : {
+      "comment" : "Keyboard toolbar accessibility label to focus the next coordinate input field",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Champ suivant"
+          }
+        }
+      }
+    },
     "Next point snaps to %@" : {
       "localizations" : {
         "fr" : {
@@ -4648,6 +4767,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aucune étape dans cette checklist."
+          }
+        }
+      }
+    },
+    "No valid coordinates in clipboard" : {
+      "comment" : "Feedback shown when clipboard text cannot be parsed as coordinates",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune coordonnée valide dans le presse-papiers"
           }
         }
       }
@@ -4929,6 +5059,17 @@
         }
       }
     },
+    "Paste Coordinates" : {
+      "comment" : "Action button to parse and paste coordinates from the clipboard",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coller les coordonnées"
+          }
+        }
+      }
+    },
     "Pay out minimum 4:1 chain scope (5:1 in windy conditions)." : {
       "localizations" : {
         "fr" : {
@@ -5135,6 +5276,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pression"
+          }
+        }
+      }
+    },
+    "Previous field" : {
+      "comment" : "Keyboard toolbar accessibility label to focus the previous coordinate input field",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Champ précédent"
           }
         }
       }
@@ -6361,6 +6513,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Assistance"
+          }
+        }
+      }
+    },
+    "Supports pasting DDM, DMS, or DD." : {
+      "comment" : "Short footer hint explaining that Smart Paste accepts DDM, DMS, or DD coordinates",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prend en charge le collage en DDM, DMS ou DD."
           }
         }
       }
