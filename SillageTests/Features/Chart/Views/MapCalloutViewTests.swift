@@ -65,6 +65,7 @@ struct MapCalloutViewTests {
     }
   }
 
+  @MainActor
   private struct TestHarness {
     let appViewModel: AppViewModel
     let chartViewModel: ChartViewModel

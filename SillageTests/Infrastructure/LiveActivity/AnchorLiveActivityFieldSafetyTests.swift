@@ -782,7 +782,9 @@ struct AnchorLiveActivityFieldSafetyTests {
           await Task.yield()
         }
         if harness.liveActivityClient.updates.count <= previousUpdateCount {
-          try await waitUntil { harness.liveActivityClient.updates.count > previousUpdateCount }
+          try await waitUntil { [previousUpdateCount] in
+            harness.liveActivityClient.updates.count > previousUpdateCount
+          }
         }
       }
 

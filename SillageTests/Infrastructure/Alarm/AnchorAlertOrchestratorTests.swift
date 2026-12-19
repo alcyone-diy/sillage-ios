@@ -450,12 +450,16 @@ struct AnchorAlertOrchestratorTests {
     let client = MockAnchorSystemAlarmClient()
     client.isSupportedAndAuthorized = true
 
-    var isAppActive = false
+    @MainActor
+    final class AppState {
+      var isActive = false
+    }
+    let appState = AppState()
     let orchestrator = AnchorAlertOrchestrator(
       alarmAudioService: audio,
       notificationService: notifications,
       systemAlarmClient: client,
-      isAppActive: { isAppActive },
+      isAppActive: { appState.isActive },
       acquireBackgroundTask: { _ in nil }
     )
 
@@ -568,7 +572,7 @@ struct AnchorAlertOrchestratorTests {
     #expect(resumedAudio.startSirenCallCount == 0)
 
     // Foreground trigger keeps in-app siren and skips AlarmKit.
-    isAppActive = true
+    appState.isActive = true
     service.arm(coordinate: anchorCoord, radius: radius)
     gps.simulateFix(outsideFix)
     #expect(await waitUntil { service.status == .dragging && audio.startSirenCallCount == 1 })
