@@ -351,23 +351,19 @@ final class MapCalloutViewModel {
   }
 
   private func startPointInfoCalculationTask(date: Date, delay: Duration?) {
+    // Services are bound locally and `self` is only reached through synchronous `self?.` calls, so this catch-up
+    // loop, which runs for as long as the user keeps dragging, never retains the ViewModel across an `await`.
+    let astroService = self.astronomicalService
+    let magService = self.magneticDeclinationService
     pointInfoFetchTask = TaskCancellable(Task { [weak self] in
-      guard let self else { return }
-
       if let delay {
         try? await Task.sleep(for: delay)
         guard !Task.isCancelled else { return }
       }
 
       // Loop to guarantee catching up with any coordinate updates that arrived while calculating
-      while !Task.isCancelled && self.isPointInfoPresented {
-        guard let coordinate = self.targetCoordinate,
-              CLLocationCoordinate2DIsValid(coordinate) else {
-          break
-        }
-
-        let astroService = self.astronomicalService
-        let magService = self.magneticDeclinationService
+      while !Task.isCancelled {
+        guard let coordinate = self?.pointInfoTargetCoordinate else { break }
 
         async let ephemeris = astroService.calculateEphemeris(
           for: coordinate,
@@ -378,28 +374,39 @@ final class MapCalloutViewModel {
 
         let (ephemResult, declResult) = await (ephemeris, declination)
 
-        guard !Task.isCancelled else { break }
-
-        self.sunEphemeris = ephemResult
-        self.magneticDeclination = declResult
-        self.isPointInfoLoading = false
-
-        // Check if targetCoordinate changed during calculation (trailing edge catch-up)
-        guard let latestCoordinate = self.targetCoordinate else { break }
-        if latestCoordinate.latitude == coordinate.latitude &&
-           latestCoordinate.longitude == coordinate.longitude {
-          break
-        }
+        guard !Task.isCancelled,
+              self?.applyPointInfo(ephemeris: ephemResult, declination: declResult, computedFor: coordinate) == true
+        else { break }
 
         // Throttle subsequent calculations during continuous dragging to 150ms
         try? await Task.sleep(for: .milliseconds(150))
-        guard !Task.isCancelled else { break }
       }
 
-      guard !Task.isCancelled else { return }
+      guard !Task.isCancelled, let self else { return }
       self.isPointInfoLoading = false
       self.pointInfoFetchTask = nil
     })
+  }
+
+  /// Publishes a computed result and returns `true` when the target moved meanwhile (trailing-edge catch-up).
+  /// A synchronous helper so the strong `self` it needs never spans the loop's throttling sleep.
+  private func applyPointInfo(
+    ephemeris: SunEphemeris?,
+    declination: Measurement<UnitAngle>?,
+    computedFor coordinate: CLLocationCoordinate2D
+  ) -> Bool {
+    sunEphemeris = ephemeris
+    magneticDeclination = declination
+    isPointInfoLoading = false
+    guard let latestCoordinate = targetCoordinate else { return false }
+    return latestCoordinate.latitude != coordinate.latitude || latestCoordinate.longitude != coordinate.longitude
+  }
+
+  /// Valid target coordinate while point information is presented, `nil` otherwise (ends the catch-up loop).
+  private var pointInfoTargetCoordinate: CLLocationCoordinate2D? {
+    guard isPointInfoPresented, let coordinate = targetCoordinate,
+          CLLocationCoordinate2DIsValid(coordinate) else { return nil }
+    return coordinate
   }
   
   /// Calculates the Great Circle initial bearing from the vessel to the target coordinate.

@@ -373,10 +373,7 @@ final class MapCalloutViewModelTests: XCTestCase {
     viewModel.presentPointInfo(for: fixedDate)
     XCTAssertTrue(viewModel.isPointInfoPresented)
 
-    let deadline = Date().addingTimeInterval(2.0)
-    while viewModel.isPointInfoLoading && Date() < deadline {
-      try? await Task.sleep(for: .milliseconds(20))
-    }
+    try? await waitFor { !viewModel.isPointInfoLoading }
 
     XCTAssertFalse(viewModel.isPointInfoLoading)
     XCTAssertNotNil(viewModel.sunEphemeris)
@@ -399,23 +396,35 @@ final class MapCalloutViewModelTests: XCTestCase {
     viewModel.beginAiming(at: initialCoord, needsCentering: false)
     viewModel.presentPointInfo()
 
-    var deadline = Date().addingTimeInterval(2.0)
-    while viewModel.isPointInfoLoading && Date() < deadline {
-      try? await Task.sleep(for: .milliseconds(20))
-    }
+    try? await waitFor { !viewModel.isPointInfoLoading }
     XCTAssertNotNil(viewModel.sunEphemeris)
 
     let initialDaylight = viewModel.sunEphemeris?.daylight
     let newCoord = CLLocationCoordinate2D(latitude: 12.0, longitude: 45.0)
     viewModel.updateTarget(coordinate: newCoord)
 
-    deadline = Date().addingTimeInterval(2.0)
-    while viewModel.sunEphemeris?.daylight == initialDaylight && Date() < deadline {
-      try? await Task.sleep(for: .milliseconds(20))
-    }
+    try? await waitFor { viewModel.sunEphemeris?.daylight != initialDaylight }
     XCTAssertNotNil(viewModel.sunEphemeris)
     XCTAssertNotNil(viewModel.magneticDeclination)
     XCTAssertNotEqual(viewModel.sunEphemeris?.daylight, initialDaylight)
+  }
+
+  func testPendingPointInfoRefreshDoesNotRetainViewModel() async throws {
+    var viewModel: MapCalloutViewModel? = MapCalloutViewModel()
+    weak let weakViewModel = viewModel
+    viewModel?.beginAiming(at: CLLocationCoordinate2D(latitude: 47.0, longitude: -3.0), needsCentering: false)
+    viewModel?.presentPointInfo()
+    try await waitFor { viewModel?.isPointInfoLoading == false }
+
+    // A non-immediate target update schedules a throttled refresh that first sleeps 150 ms.
+    viewModel?.updateTarget(coordinate: CLLocationCoordinate2D(latitude: 12.0, longitude: 45.0))
+    // Let the refresh task start its throttling sleep. If the machine is too loaded for it to start, the test
+    // passes without exercising the retention path, but it can never fail on correct code.
+    try await Task.sleep(for: .milliseconds(30))
+
+    viewModel = nil
+
+    XCTAssertNil(weakViewModel, "The pending refresh task must not retain the ViewModel across its sleep")
   }
 
   func testDismissPointInfoClearsEphemerisAndDeclination() async {
@@ -424,10 +433,7 @@ final class MapCalloutViewModelTests: XCTestCase {
     viewModel.beginAiming(at: coord, needsCentering: false)
     viewModel.presentPointInfo()
 
-    let deadline = Date().addingTimeInterval(2.0)
-    while viewModel.isPointInfoLoading && Date() < deadline {
-      try? await Task.sleep(for: .milliseconds(20))
-    }
+    try? await waitFor { !viewModel.isPointInfoLoading }
     XCTAssertNotNil(viewModel.sunEphemeris)
     XCTAssertNotNil(viewModel.magneticDeclination)
 
@@ -444,10 +450,7 @@ final class MapCalloutViewModelTests: XCTestCase {
     viewModel.beginAiming(at: coord, needsCentering: false)
     viewModel.presentPointInfo()
 
-    let deadline = Date().addingTimeInterval(2.0)
-    while viewModel.isPointInfoLoading && Date() < deadline {
-      try? await Task.sleep(for: .milliseconds(20))
-    }
+    try? await waitFor { !viewModel.isPointInfoLoading }
     XCTAssertNotNil(viewModel.sunEphemeris)
 
     viewModel.dismiss()
@@ -468,10 +471,7 @@ final class MapCalloutViewModelTests: XCTestCase {
     XCTAssertTrue(viewModel.isPointInfoPresented)
 
     // Wait for initial point information to load
-    var deadline = Date().addingTimeInterval(2.0)
-    while viewModel.isPointInfoLoading && Date() < deadline {
-      try? await Task.sleep(for: .milliseconds(20))
-    }
+    try? await waitFor { !viewModel.isPointInfoLoading }
     XCTAssertNotNil(viewModel.sunEphemeris)
     XCTAssertNotNil(viewModel.magneticDeclination)
     let initialDaylight = viewModel.sunEphemeris?.daylight
@@ -507,10 +507,7 @@ final class MapCalloutViewModelTests: XCTestCase {
     XCTAssertEqual(viewModel.targetCoordinate?.latitude, dragCoord.latitude)
 
     // Point information for the new coordinate must be recalculated and populated
-    deadline = Date().addingTimeInterval(2.0)
-    while viewModel.sunEphemeris?.daylight == initialDaylight && Date() < deadline {
-      try? await Task.sleep(for: .milliseconds(20))
-    }
+    try? await waitFor { viewModel.sunEphemeris?.daylight != initialDaylight }
     XCTAssertFalse(viewModel.isPointInfoLoading)
     XCTAssertNotNil(viewModel.sunEphemeris, "Ephemeris must be populated for new coordinate")
     XCTAssertNotNil(viewModel.magneticDeclination, "Magnetic declination must be populated for new coordinate")
@@ -528,10 +525,7 @@ final class MapCalloutViewModelTests: XCTestCase {
     XCTAssertTrue(viewModel.isPointInfoPresented)
 
     // Wait for initial point information to load
-    var deadline = Date().addingTimeInterval(2.0)
-    while viewModel.isPointInfoLoading && Date() < deadline {
-      try? await Task.sleep(for: .milliseconds(20))
-    }
+    try? await waitFor { !viewModel.isPointInfoLoading }
     XCTAssertNotNil(viewModel.sunEphemeris)
     XCTAssertNotNil(viewModel.magneticDeclination)
     let initialDaylight = viewModel.sunEphemeris?.daylight
@@ -545,10 +539,7 @@ final class MapCalloutViewModelTests: XCTestCase {
     XCTAssertEqual(viewModel.targetCoordinate?.latitude, waypointCoord.latitude)
 
     // Point information for the waypoint must be recalculated and populated
-    deadline = Date().addingTimeInterval(2.0)
-    while viewModel.sunEphemeris?.daylight == initialDaylight && Date() < deadline {
-      try? await Task.sleep(for: .milliseconds(20))
-    }
+    try? await waitFor { viewModel.sunEphemeris?.daylight != initialDaylight }
     XCTAssertFalse(viewModel.isPointInfoLoading)
     XCTAssertNotNil(viewModel.sunEphemeris, "Ephemeris must be populated for waypoint")
     XCTAssertNotNil(viewModel.magneticDeclination, "Declination must be populated for waypoint")
