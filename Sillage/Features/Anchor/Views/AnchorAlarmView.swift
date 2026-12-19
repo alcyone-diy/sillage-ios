@@ -85,6 +85,11 @@ public struct AnchorAlarmView: View {
   
   // MARK: - 1. HEADER (Alerts)
   enum NotificationCapabilityWarning: Equatable {
+    enum SettingsDestination: Equatable {
+      case appSettings
+      case notificationSettings
+    }
+
     case notificationsDenied
     case timeSensitiveDisabled
     case criticalAlertsDisabled
@@ -105,6 +110,16 @@ public struct AnchorAlarmView: View {
 
     var isDestructive: Bool {
       self == .notificationsDenied
+    }
+
+    var settingsDestination: SettingsDestination {
+      switch self {
+      case .notificationsDenied, .timeSensitiveDisabled, .criticalAlertsDisabled:
+        return .notificationSettings
+      case .systemAlarmsDisabled:
+        // On iOS 26+, the AlarmKit "Alarms" toggle lives on the app's main Settings page, not inside Notifications.
+        return .appSettings
+      }
     }
   }
 
@@ -267,7 +282,12 @@ public struct AnchorAlarmView: View {
       .foregroundColor(tintColor)
 
       Button(action: {
-        permissionService.openSystemSettings()
+        switch warning.settingsDestination {
+        case .appSettings:
+          permissionService.openSystemSettings()
+        case .notificationSettings:
+          permissionService.openNotificationSettings()
+        }
       }) {
         Text("Open Settings")
           .font(.caption.bold())

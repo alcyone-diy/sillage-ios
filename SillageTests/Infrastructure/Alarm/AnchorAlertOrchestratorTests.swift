@@ -803,4 +803,12 @@ struct AnchorAlertOrchestratorTests {
       ) == nil
     )
   }
+
+  @Test("NotificationCapabilityWarning routes AlarmKit to app settings and notification warnings to notification settings")
+  func notificationCapabilityWarningSettingsDestinations() {
+    #expect(AnchorAlarmView.NotificationCapabilityWarning.notificationsDenied.settingsDestination == .notificationSettings)
+    #expect(AnchorAlarmView.NotificationCapabilityWarning.timeSensitiveDisabled.settingsDestination == .notificationSettings)
+    #expect(AnchorAlarmView.NotificationCapabilityWarning.criticalAlertsDisabled.settingsDestination == .notificationSettings)
+    #expect(AnchorAlarmView.NotificationCapabilityWarning.systemAlarmsDisabled.settingsDestination == .appSettings)
+  }
 }

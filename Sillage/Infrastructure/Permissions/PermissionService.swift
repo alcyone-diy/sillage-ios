@@ -32,10 +32,13 @@ final class PermissionService: PermissionServiceProtocol {
     public private(set) var alarmStatus: AlarmAuthorizationStatus = .unsupported
     public private(set) var motionStatus: PermissionStatus = .unknown
     
+    typealias SettingsURLOpener = @MainActor (URL) async -> Bool
+
     private let positioningService: PositioningService
     private let notificationService: NotificationService
     private let authorizationProvider: any NotificationAuthorizationProviding
     private let alarmAuthorizationProvider: any AlarmAuthorizationProviding
+    private let urlOpener: SettingsURLOpener
     
     private var isRequestingLocation = false
     private var isRequestingNotification = false
@@ -56,12 +59,16 @@ final class PermissionService: PermissionServiceProtocol {
       positioningService: PositioningService,
       notificationService: NotificationService,
       authorizationProvider: any NotificationAuthorizationProviding = SystemNotificationAuthorizationProvider(),
-      alarmAuthorizationProvider: any AlarmAuthorizationProviding = SystemAlarmAuthorizationProvider()
+      alarmAuthorizationProvider: any AlarmAuthorizationProviding = SystemAlarmAuthorizationProvider(),
+      urlOpener: @escaping SettingsURLOpener = { url in
+        await UIApplication.shared.open(url)
+      }
     ) {
         self.positioningService = positioningService
         self.notificationService = notificationService
         self.authorizationProvider = authorizationProvider
         self.alarmAuthorizationProvider = alarmAuthorizationProvider
+        self.urlOpener = urlOpener
         
         // Sync initialization for statuses that don't require async
         refreshMotionStatus()
@@ -230,7 +237,7 @@ final class PermissionService: PermissionServiceProtocol {
         }
 
         if notificationStatus == .denied {
-            openSystemSettings()
+            openNotificationSettings()
             return false
         }
 
@@ -260,7 +267,7 @@ final class PermissionService: PermissionServiceProtocol {
         applyNotificationSettings(currentSettings)
 
         if currentSettings.authorizationStatus == .denied {
-            openSystemSettings()
+            openNotificationSettings()
             return false
         }
 
@@ -377,9 +384,33 @@ final class PermissionService: PermissionServiceProtocol {
     }
     
     public func openSystemSettings() {
-        if let url = URL(string: UIApplication.openSettingsURLString), UIApplication.shared.canOpenURL(url) {
-            UIApplication.shared.open(url)
+      let opener = urlOpener
+      Task { @MainActor in
+        await Self.openSettingsURL(UIApplication.openSettingsURLString, using: opener)
+      }
+    }
+
+    public func openNotificationSettings() {
+      let opener = urlOpener
+      Task { @MainActor in
+        let opened = await Self.openSettingsURL(UIApplication.openNotificationSettingsURLString, using: opener)
+        if !opened {
+          await Self.openSettingsURL(UIApplication.openSettingsURLString, using: opener)
         }
+      }
+    }
+
+    @discardableResult
+    private static func openSettingsURL(_ urlString: String, using opener: SettingsURLOpener) async -> Bool {
+      guard let url = URL(string: urlString) else {
+        Logger.system.warning("Invalid system settings URL string: \(urlString, privacy: .public)")
+        return false
+      }
+      let opened = await opener(url)
+      if !opened {
+        Logger.system.warning("Failed to open system settings URL: \(urlString, privacy: .public)")
+      }
+      return opened
     }
 
     #if DEBUG

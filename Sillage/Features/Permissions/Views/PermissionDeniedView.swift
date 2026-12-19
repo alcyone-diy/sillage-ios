@@ -24,7 +24,12 @@ struct PermissionDeniedView: View {
       actionTitle: "Open Settings",
       footnote: "Enable access in Settings, then return to \(AppConstants.appName)."
     ) {
-      permissionService.openSystemSettings()
+      switch type {
+      case .notification:
+        permissionService.openNotificationSettings()
+      case .location, .motion:
+        permissionService.openSystemSettings()
+      }
     }
   }
 }

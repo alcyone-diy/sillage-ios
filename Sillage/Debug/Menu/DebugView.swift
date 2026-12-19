@@ -435,9 +435,7 @@ struct DebugView: View {
            presenting: activeError) { alertError in
       if let notifError = alertError.error as? NotificationError, notifError == .permissionDenied {
         Button("Open Settings") {
-          if let url = URL(string: UIApplication.openSettingsURLString) {
-            UIApplication.shared.open(url)
-          }
+          permissionService.openNotificationSettings()
         }
         Button("Cancel", role: .cancel) { }
       } else {

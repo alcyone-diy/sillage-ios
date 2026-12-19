@@ -225,6 +225,11 @@ final class MockPermissionService: PermissionServiceProtocol {
     func openSystemSettings() {
         openSystemSettingsCalled = true
     }
+
+    var openNotificationSettingsCalled = false
+    func openNotificationSettings() {
+        openNotificationSettingsCalled = true
+    }
     
     var requestMotionAuthorizationCalled = false
     func requestMotionAuthorization() async {

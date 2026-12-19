@@ -49,4 +49,5 @@ public protocol PermissionServiceProtocol: AnyObject {
   func requestAlarmAuthorization() async -> Bool
   func requestMotionAuthorization() async
   func openSystemSettings()
+  func openNotificationSettings()
 }
