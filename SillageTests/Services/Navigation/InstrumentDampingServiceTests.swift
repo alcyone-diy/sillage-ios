@@ -8,83 +8,11 @@
 //  See LICENSE file in the project root for full license information.
 //
 
+import Clocks
 import Testing
 import Foundation
 import CoreLocation
 @testable import Sillage
-
-@available(iOS 16.0, *)
-final class MockClock: Clock, @unchecked Sendable {
-  struct Instant: InstantProtocol, Sendable {
-    var offset: Duration
-    func advanced(by duration: Duration) -> Instant { Instant(offset: self.offset + duration) }
-    func duration(to other: Instant) -> Duration { other.offset - self.offset }
-    static func < (lhs: Instant, rhs: Instant) -> Bool { lhs.offset < rhs.offset }
-  }
-  
-  private let lock = NSLock()
-  private var _now: Instant = Instant(offset: .zero)
-  private var sleepers: [UUID: (deadline: Instant, continuation: UnsafeContinuation<Void, Error>)] = [:]
-  
-  var now: Instant {
-    lock.lock(); defer { lock.unlock() }
-    return _now
-  }
-  
-  var minimumResolution: Duration { .zero }
-
-  /// Number of tasks currently suspended in `sleep`; lets tests wait until a timer is registered before advancing time.
-  var sleeperCount: Int {
-    lock.lock(); defer { lock.unlock() }
-    return sleepers.count
-  }
-  
-  func sleep(until deadline: Instant, tolerance: Duration?) async throws {
-    if now >= deadline { return }
-    let id = UUID()
-    
-    try await withTaskCancellationHandler {
-      try await withUnsafeThrowingContinuation { (continuation: UnsafeContinuation<Void, Error>) in
-        lock.lock()
-        if _now >= deadline {
-          lock.unlock()
-          continuation.resume()
-        } else if Task.isCancelled {
-          lock.unlock()
-          continuation.resume(throwing: CancellationError())
-        } else {
-          sleepers[id] = (deadline, continuation)
-          lock.unlock()
-        }
-      }
-    } onCancel: {
-      lock.lock()
-      let sleeper = sleepers.removeValue(forKey: id)
-      lock.unlock()
-      sleeper?.continuation.resume(throwing: CancellationError())
-    }
-  }
-  
-  func advance(by duration: Duration) {
-    lock.lock()
-    _now = _now.advanced(by: duration)
-    let currentNow = _now
-    var ready: [UnsafeContinuation<Void, Error>] = []
-    
-    let keys = sleepers.keys
-    for key in keys {
-      if let sleeper = sleepers[key], currentNow >= sleeper.deadline {
-        ready.append(sleeper.continuation)
-        sleepers.removeValue(forKey: key)
-      }
-    }
-    lock.unlock()
-    
-    for cont in ready {
-      cont.resume()
-    }
-  }
-}
 
 @Suite("Instrument Damping Service Tests")
 struct InstrumentDampingServiceTests {
@@ -145,8 +73,8 @@ struct InstrumentDampingServiceTests {
   @MainActor
   private static func makeService(
     _ positioning: MockPositioningService,
-    _ clock: MockClock
-  ) -> InstrumentDampingService<MockClock> {
+    _ clock: TestClock<Duration>
+  ) -> InstrumentDampingService<TestClock<Duration>> {
     InstrumentDampingService(
       positioningService: positioning,
       clock: clock,
@@ -171,18 +99,12 @@ struct InstrumentDampingServiceTests {
     )
   }
 
-  /// Waits until the watchdog loop is parked on the mock clock, so advancing time is deterministic.
-  @MainActor
-  private static func waitForWatchdog(_ clock: MockClock) async throws {
-    try await waitFor { clock.sleeperCount == 1 }
-  }
-
   @Test("COG Circular Average (Crossing 360/0)")
   @MainActor
   func testCOG_AverageCrossing360() async throws {
     let mockPositioning = MockPositioningService()
-    let mockClock = MockClock()
-    let service = InstrumentDampingService(positioningService: mockPositioning, clock: mockClock)
+    let clock = TestClock()
+    let service = InstrumentDampingService(positioningService: mockPositioning, clock: clock)
     service.start()
     
     let baseLoc = CLLocationCoordinate2D(latitude: 45, longitude: 45)
@@ -205,7 +127,7 @@ struct InstrumentDampingServiceTests {
     #expect(abs(initialAvgCog - 350.0) < 0.1)
     
     // Second fix
-    mockClock.advance(by: .seconds(1.1))
+    await clock.advance(by: .seconds(1.1))
     let fix2 = NavigationFix(
       coordinate: baseLoc,
       horizontalAccuracy: Measurement(value: 5, unit: .meters),
@@ -231,8 +153,8 @@ struct InstrumentDampingServiceTests {
   @MainActor
   func testHysteresis() async throws {
     let mockPositioning = MockPositioningService()
-    let mockClock = MockClock()
-    let service = InstrumentDampingService(positioningService: mockPositioning, clock: mockClock)
+    let clock = TestClock()
+    let service = InstrumentDampingService(positioningService: mockPositioning, clock: clock)
     service.start()
     
     let baseLoc = CLLocationCoordinate2D(latitude: 45, longitude: 45)
@@ -251,7 +173,7 @@ struct InstrumentDampingServiceTests {
     try await waitFor { service.state?.sensorTimestamp == fix1.timestamp }
     #expect(service.state?.courseState == .stopped)
     
-    mockClock.advance(by: .seconds(1.1))
+    await clock.advance(by: .seconds(1.1))
     let fix2 = NavigationFix(
       coordinate: baseLoc,
       horizontalAccuracy: Measurement(value: 5, unit: .meters),
@@ -265,7 +187,7 @@ struct InstrumentDampingServiceTests {
     
     try await waitFor { service.state?.courseState == .active }
     
-    mockClock.advance(by: .seconds(1.1))
+    await clock.advance(by: .seconds(1.1))
     let fix3 = NavigationFix(
       coordinate: baseLoc,
       horizontalAccuracy: Measurement(value: 5, unit: .meters),
@@ -280,7 +202,7 @@ struct InstrumentDampingServiceTests {
     try await waitFor { service.state?.sensorTimestamp == fix3.timestamp }
     #expect(service.state?.courseState == .active)
     
-    mockClock.advance(by: .seconds(1.1))
+    await clock.advance(by: .seconds(1.1))
     let fix4 = NavigationFix(
       coordinate: baseLoc,
       horizontalAccuracy: Measurement(value: 5, unit: .meters),
@@ -301,8 +223,8 @@ struct InstrumentDampingServiceTests {
   @MainActor
   func testStationaryTimeoutCancellation() async throws {
     let mockPositioning = MockPositioningService()
-    let mockClock = MockClock()
-    let service = InstrumentDampingService(positioningService: mockPositioning, clock: mockClock)
+    let clock = TestClock()
+    let service = InstrumentDampingService(positioningService: mockPositioning, clock: clock)
     service.start()
     
     let baseLoc = CLLocationCoordinate2D(latitude: 45, longitude: 45)
@@ -322,7 +244,7 @@ struct InstrumentDampingServiceTests {
     #expect(service.state?.smoothedSOG?.value == 2.0)
     
     // We send another fix before the timeout
-    mockClock.advance(by: .seconds(2.0))
+    await clock.advance(by: .seconds(2.0))
     let fix2 = NavigationFix(
       coordinate: baseLoc,
       horizontalAccuracy: Measurement(value: 5, unit: .meters),
@@ -336,11 +258,11 @@ struct InstrumentDampingServiceTests {
     
     try await waitFor { service.state?.sensorTimestamp == fix2.timestamp }
     
-    // Advance the mock clock past fix1's original timeout (7.3s), but fix1's task was cancelled
-    mockClock.advance(by: .seconds(3.0))
+    // Advance the test clock past fix1's original timeout (7.3s), but fix1's task was cancelled
+    await clock.advance(by: .seconds(3.0))
     
     // Wait for the stationary task to potentially execute
-    // Since we are mocking the clock, if the task was going to execute, it would do so immediately upon yielding.
+    // Since time is controlled by `TestClock`, if the task was going to execute, it would do so immediately upon yielding.
     // We do a brief condition wait for a condition that will never happen, to let the micro-sleeps yield execution.
     do {
       try await waitFor(timeout: .milliseconds(50)) { service.state?.courseState == .stopped }
@@ -359,8 +281,8 @@ struct InstrumentDampingServiceTests {
     let mockPositioning = MockPositioningService()
     // Unfiltered stream (anchor armed): no filter-derived delay exists, the 4 s floor must apply.
     mockPositioning.currentDistanceFilter = .unfiltered
-    let mockClock = MockClock()
-    let service = InstrumentDampingService(positioningService: mockPositioning, clock: mockClock)
+    let clock = TestClock()
+    let service = InstrumentDampingService(positioningService: mockPositioning, clock: clock)
     service.start()
 
     let fix = NavigationFix(
@@ -375,10 +297,10 @@ struct InstrumentDampingServiceTests {
     mockPositioning.continuation.yield(.active(fix))
     try await waitFor { service.state?.courseState == .active }
     // The stationary timer registers its deadline from the clock at that moment: wait for it before moving time.
-    try await waitFor { mockClock.sleeperCount == 1 }
+    try await clock.waitForSuspension()
 
     // Just before the floor: still active.
-    mockClock.advance(by: .seconds(3.9))
+    await clock.advance(by: .seconds(3.9))
     do {
       try await waitFor(timeout: .milliseconds(50)) { service.state?.courseState == .stopped }
     } catch {
@@ -387,7 +309,7 @@ struct InstrumentDampingServiceTests {
     #expect(service.state?.courseState == .active)
 
     // Past the floor: stopped.
-    mockClock.advance(by: .seconds(0.2))
+    await clock.advance(by: .seconds(0.2))
     try await waitFor { service.state?.courseState == .stopped }
 
     service.stop()
@@ -397,8 +319,8 @@ struct InstrumentDampingServiceTests {
   @MainActor
   func testThrottling_PreservesCPU_And_Battery() async throws {
     let mockPositioning = MockPositioningService()
-    let mockClock = MockClock()
-    let service = InstrumentDampingService(positioningService: mockPositioning, clock: mockClock)
+    let clock = TestClock()
+    let service = InstrumentDampingService(positioningService: mockPositioning, clock: clock)
     service.start()
     
     let baseLoc = CLLocationCoordinate2D(latitude: 45, longitude: 45)
@@ -418,7 +340,7 @@ struct InstrumentDampingServiceTests {
     
     // 2. 5 consecutive fixes at 10Hz (0.1s apart), identical data
     for i in 1...5 {
-      mockClock.advance(by: .seconds(0.1))
+      await clock.advance(by: .seconds(0.1))
       let spamFix = NavigationFix(
         coordinate: baseLoc,
         horizontalAccuracy: Measurement(value: 5, unit: .meters),
@@ -440,7 +362,7 @@ struct InstrumentDampingServiceTests {
     }
     
     // 3. Advance past the 1.0s threshold (e.g., +1.1s total)
-    mockClock.advance(by: .seconds(1.1))
+    await clock.advance(by: .seconds(1.1))
     let fixValidTime = NavigationFix(
       coordinate: baseLoc,
       horizontalAccuracy: Measurement(value: 5, unit: .meters),
@@ -455,7 +377,7 @@ struct InstrumentDampingServiceTests {
     #expect(service.state?.sensorTimestamp == fixValidTime.timestamp)
     
     // 4. Advance clock by 0.1s (under threshold) with a LARGE distance displacement
-    mockClock.advance(by: .seconds(0.1))
+    await clock.advance(by: .seconds(0.1))
     // Move ~111 meters north
     let displacedLoc = CLLocationCoordinate2D(latitude: 45.001, longitude: 45)
     let fixLargeDist = NavigationFix(
@@ -489,8 +411,8 @@ struct InstrumentDampingServiceTests {
   @MainActor
   func testMulticastStreamDistribution() async throws {
     let mockPositioning = MockPositioningService()
-    let mockClock = MockClock()
-    let service = InstrumentDampingService(positioningService: mockPositioning, clock: mockClock)
+    let clock = TestClock()
+    let service = InstrumentDampingService(positioningService: mockPositioning, clock: clock)
     
     let stream1 = service.observeState()
     let stream2 = service.observeState()
@@ -539,7 +461,7 @@ struct InstrumentDampingServiceTests {
     // Small sleep to ensure the cancellation handler runs and removes the continuation
     try await Task.sleep(nanoseconds: 10_000_000)
     
-    mockClock.advance(by: .seconds(1.1))
+    await clock.advance(by: .seconds(1.1))
     
     let fix2 = NavigationFix(
       coordinate: baseLoc,
@@ -566,8 +488,8 @@ struct InstrumentDampingServiceTests {
   @MainActor
   func testInstrumentDampingService_AcquiresAndReleasesLocationToken() async throws {
     let mockPositioning = MockPositioningService()
-    let mockClock = MockClock()
-    let service = InstrumentDampingService(positioningService: mockPositioning, clock: mockClock)
+    let clock = TestClock()
+    let service = InstrumentDampingService(positioningService: mockPositioning, clock: clock)
     
     // Test start
     service.start()
@@ -582,8 +504,8 @@ struct InstrumentDampingServiceTests {
   @MainActor
   func testCOGDampingDurationConfiguration() async throws {
     let mockPositioning = MockPositioningService()
-    let mockClock = MockClock()
-    let service = InstrumentDampingService(positioningService: mockPositioning, clock: mockClock)
+    let clock = TestClock()
+    let service = InstrumentDampingService(positioningService: mockPositioning, clock: clock)
     service.cogDampingDuration = 0.0
     service.start()
 
@@ -604,7 +526,7 @@ struct InstrumentDampingServiceTests {
     #expect(abs(rawCog1 - 90.0) < 0.1)
 
     // With cogDampingDuration = 0.0, a sudden turn to 180° immediately updates to 180° without circular averaging
-    mockClock.advance(by: .seconds(1.1))
+    await clock.advance(by: .seconds(1.1))
     let fix2 = NavigationFix(
       coordinate: baseLoc,
       horizontalAccuracy: Measurement(value: 5, unit: .meters),
@@ -633,8 +555,8 @@ struct InstrumentDampingServiceTests {
   @MainActor
   func testObserveStateYieldsExistingStateToLateSubscriber() async throws {
     let mockPositioning = MockPositioningService()
-    let mockClock = MockClock()
-    let service = InstrumentDampingService(positioningService: mockPositioning, clock: mockClock)
+    let clock = TestClock()
+    let service = InstrumentDampingService(positioningService: mockPositioning, clock: clock)
     service.start()
 
     let baseLoc = CLLocationCoordinate2D(latitude: 46.15, longitude: -1.16)
@@ -683,21 +605,20 @@ struct InstrumentDampingServiceTests {
   func testUnfilteredSilenceFlagsStale() async throws {
     let positioning = MockPositioningService()
     positioning.currentDistanceFilter = .unfiltered
-    let clock = MockClock()
+    let clock = TestClock()
     let service = Self.makeService(positioning, clock)
     service.start()
 
     positioning.continuation.yield(.active(Self.makeFix()))
     try await waitFor { service.state?.gpsState == .active && service.state?.smoothedSOG != nil }
-    try await Self.waitForWatchdog(clock)
+    try await clock.waitForSuspension()
 
     // Just before the threshold: no stale yet (SOG already dropped by the 4 s stationary rule).
-    clock.advance(by: .seconds(14.5))
+    await clock.advance(by: .seconds(14.5))
     try await waitFor { service.state?.smoothedSOG == nil }
     #expect(service.state?.gpsState == .active)
 
-    try await Self.waitForWatchdog(clock)
-    clock.advance(by: .seconds(1.0))
+    await clock.advance(by: .seconds(1.0))
     try await waitFor { service.state?.gpsState == .stale }
     #expect(service.state?.smoothedSOG == nil)
     #expect(service.state?.smoothedCOG == nil)
@@ -711,14 +632,14 @@ struct InstrumentDampingServiceTests {
   func testFreshFixAfterStaleRecovers() async throws {
     let positioning = MockPositioningService()
     positioning.currentDistanceFilter = .unfiltered
-    let clock = MockClock()
+    let clock = TestClock()
     let service = Self.makeService(positioning, clock)
     service.start()
 
     positioning.continuation.yield(.active(Self.makeFix()))
     try await waitFor { service.state?.gpsState == .active }
-    try await Self.waitForWatchdog(clock)
-    clock.advance(by: .seconds(16))
+    try await clock.waitForSuspension()
+    await clock.advance(by: .seconds(16))
     try await waitFor { service.state?.gpsState == .stale }
 
     // Same position, same speed, less than 1 s after the stale state: the throttle must not swallow it.
@@ -727,8 +648,8 @@ struct InstrumentDampingServiceTests {
     #expect(service.state?.smoothedSOG?.value == 2.0)
 
     // A degraded recovery is also reported. The restarted watchdog must be parked on the clock before time moves.
-    try await Self.waitForWatchdog(clock)
-    clock.advance(by: .seconds(16))
+    try await clock.waitForSuspension()
+    await clock.advance(by: .seconds(16))
     try await waitFor { service.state?.gpsState == .stale }
     positioning.continuation.yield(.degraded(Self.makeFix()))
     try await waitFor { service.state?.gpsState == .degraded }
@@ -741,7 +662,7 @@ struct InstrumentDampingServiceTests {
   func testOutdatedFixIsStale() async throws {
     let positioning = MockPositioningService()
     positioning.currentDistanceFilter = .unfiltered
-    let clock = MockClock()
+    let clock = TestClock()
     let service = Self.makeService(positioning, clock)
     service.start()
 
@@ -750,7 +671,7 @@ struct InstrumentDampingServiceTests {
     #expect(service.state?.smoothedSOG == nil)
     #expect(service.state?.smoothedCOG == nil)
     // No heartbeat: the cached fix must not start the watchdog loop.
-    #expect(clock.sleeperCount == 0)
+    try await clock.checkSuspension()
 
     // A fresh fix then brings the state back.
     positioning.continuation.yield(.active(Self.makeFix()))
@@ -767,7 +688,7 @@ struct InstrumentDampingServiceTests {
   @MainActor
   func testOutdatedFixIsStaleUnderDistanceFilter() async throws {
     let positioning = MockPositioningService()
-    let clock = MockClock()
+    let clock = TestClock()
     let service = Self.makeService(positioning, clock)
     service.start()
 
@@ -782,20 +703,20 @@ struct InstrumentDampingServiceTests {
   func testStaleNeverOverwritesLost() async throws {
     let positioning = MockPositioningService()
     positioning.currentDistanceFilter = .unfiltered
-    let clock = MockClock()
+    let clock = TestClock()
     let service = Self.makeService(positioning, clock)
     service.start()
 
     positioning.continuation.yield(.active(Self.makeFix()))
     try await waitFor { service.state?.gpsState == .active }
-    try await Self.waitForWatchdog(clock)
+    try await clock.waitForSuspension()
 
     positioning.continuation.yield(.lost(StubError.lost))
     try await waitFor { service.state?.gpsState == .lost }
     // Losing the signal cancels the pending watchdog.
-    try await waitFor { clock.sleeperCount == 0 }
+    try await clock.waitForNoSuspension()
 
-    clock.advance(by: .seconds(120))
+    await clock.advance(by: .seconds(120))
     do {
       try await waitFor(timeout: .milliseconds(50)) { service.state?.gpsState == .stale }
     } catch {
@@ -811,23 +732,18 @@ struct InstrumentDampingServiceTests {
   @MainActor
   func testDistanceFilterSilenceIsNotStale() async throws {
     let positioning = MockPositioningService()
-    let clock = MockClock()
+    let clock = TestClock()
     let service = Self.makeService(positioning, clock)
     service.start()
 
     positioning.continuation.yield(.active(Self.makeFix()))
     try await waitFor { service.state?.gpsState == .active }
-    try await Self.waitForWatchdog(clock)
+    try await clock.waitForSuspension()
 
-    clock.advance(by: .seconds(300))
+    // Well past both the stationary timeout (~7.3 s) and the 15 s stale threshold:
+    // every 1 s watchdog tick runs, drops SOG/COG, and must never flag `.stale`.
+    await clock.advance(by: .seconds(30))
     try await waitFor { service.state?.smoothedSOG == nil }
-    try await Self.waitForWatchdog(clock)
-    clock.advance(by: .seconds(300))
-    do {
-      try await waitFor(timeout: .milliseconds(50)) { service.state?.gpsState == .stale }
-    } catch {
-      // Expected: not stale.
-    }
     #expect(service.state?.gpsState == .active)
     #expect(service.state?.courseState == .stopped)
 
@@ -838,30 +754,27 @@ struct InstrumentDampingServiceTests {
   @MainActor
   func testUnfilteredGraceWindowAfterFilterSwitch() async throws {
     let positioning = MockPositioningService()
-    let clock = MockClock()
+    let clock = TestClock()
     let service = Self.makeService(positioning, clock)
     service.start()
 
     positioning.continuation.yield(.active(Self.makeFix(speed: 0.0)))
     try await waitFor { service.state?.gpsState == .active }
-    try await Self.waitForWatchdog(clock)
+    try await clock.waitForSuspension()
 
-    // Five quiet minutes under the distance filter: healthy GPS, nothing delivered.
-    clock.advance(by: .seconds(300))
-    try await Self.waitForWatchdog(clock)
+    // Quiet period well past the 15 s stale threshold under the distance filter: healthy GPS, nothing delivered.
+    await clock.advance(by: .seconds(30))
 
-    // A route starts: the stream becomes unfiltered. The last fix is 300 s old but the GPS is not stale.
+    // A route starts: the stream becomes unfiltered. The last fix is 30 s old (> 15 s) but the GPS is not stale.
     positioning.currentDistanceFilter = .unfiltered
-    clock.advance(by: .seconds(1))
-    try await Self.waitForWatchdog(clock)
+    await clock.advance(by: .seconds(1))
     #expect(service.state?.gpsState == .active)
 
-    clock.advance(by: .seconds(13))
-    try await Self.waitForWatchdog(clock)
+    await clock.advance(by: .seconds(13))
     #expect(service.state?.gpsState == .active)
 
     // 15 s after the switch with no fix: the stream is declared stale.
-    clock.advance(by: .seconds(2))
+    await clock.advance(by: .seconds(2))
     try await waitFor { service.state?.gpsState == .stale }
 
     service.stop()
@@ -871,28 +784,21 @@ struct InstrumentDampingServiceTests {
   @MainActor
   func testFreshFixInsideGraceWindowCancelsStale() async throws {
     let positioning = MockPositioningService()
-    let clock = MockClock()
+    let clock = TestClock()
     let service = Self.makeService(positioning, clock)
     service.start()
 
     positioning.continuation.yield(.active(Self.makeFix()))
     try await waitFor { service.state?.gpsState == .active }
-    try await Self.waitForWatchdog(clock)
+    try await clock.waitForSuspension()
 
     positioning.currentDistanceFilter = .unfiltered
-    clock.advance(by: .seconds(1))
-    try await Self.waitForWatchdog(clock)
-
-    clock.advance(by: .seconds(10))
-    try await Self.waitForWatchdog(clock)
+    await clock.advance(by: .seconds(11))
     positioning.continuation.yield(.active(Self.makeFix(speed: 3.0)))
     try await waitFor { service.state?.smoothedSOG?.value == 3.0 }
-    try await Self.waitForWatchdog(clock)
 
     // 14 s after the fresh fix: not stale (it would have been, 25 s after the switch, without the fix).
-    clock.advance(by: .seconds(1))
-    try await Self.waitForWatchdog(clock)
-    clock.advance(by: .seconds(13))
+    await clock.advance(by: .seconds(14))
     do {
       try await waitFor(timeout: .milliseconds(50)) { service.state?.gpsState == .stale }
     } catch {
@@ -907,35 +813,26 @@ struct InstrumentDampingServiceTests {
   @MainActor
   func testReturningToDistanceFilterResetsUnfilteredSince() async throws {
     let positioning = MockPositioningService()
-    let clock = MockClock()
+    let clock = TestClock()
     let service = Self.makeService(positioning, clock)
     service.start()
 
     positioning.continuation.yield(.active(Self.makeFix()))
     try await waitFor { service.state?.gpsState == .active }
-    try await Self.waitForWatchdog(clock)
+    try await clock.waitForSuspension()
 
     // Unfiltered for a short while, then back to a distance filter.
     positioning.currentDistanceFilter = .unfiltered
-    clock.advance(by: .seconds(1))
-    try await Self.waitForWatchdog(clock)
-    clock.advance(by: .seconds(5))
-    try await Self.waitForWatchdog(clock)
+    await clock.advance(by: .seconds(6))
     positioning.currentDistanceFilter = .distance(Measurement(value: 10, unit: .meters))
-    clock.advance(by: .seconds(1))
-    try await Self.waitForWatchdog(clock)
 
-    // Much later, unfiltered again: the window restarts from now, not from the first switch.
-    clock.advance(by: .seconds(100))
-    try await Self.waitForWatchdog(clock)
+    // Well past the 15 s threshold later, unfiltered again: the window restarts from now, not from the first switch.
+    await clock.advance(by: .seconds(26))
     positioning.currentDistanceFilter = .unfiltered
-    clock.advance(by: .seconds(1))
-    try await Self.waitForWatchdog(clock)
-    clock.advance(by: .seconds(10))
-    try await Self.waitForWatchdog(clock)
+    await clock.advance(by: .seconds(11))
     #expect(service.state?.gpsState == .active)
 
-    clock.advance(by: .seconds(5))
+    await clock.advance(by: .seconds(5))
     try await waitFor { service.state?.gpsState == .stale }
 
     service.stop()
@@ -946,7 +843,7 @@ struct InstrumentDampingServiceTests {
   func testSilenceStaleBlocksArrivalThroughEvaluator() async throws {
     let positioning = MockPositioningService()
     positioning.currentDistanceFilter = .unfiltered
-    let clock = MockClock()
+    let clock = TestClock()
     let service = Self.makeService(positioning, clock)
     service.start()
 
@@ -954,14 +851,14 @@ struct InstrumentDampingServiceTests {
     let destination = CLLocationCoordinate2D(latitude: 45.0005, longitude: 45)
     positioning.continuation.yield(.active(Self.makeFix()))
     try await waitFor { service.state?.gpsState == .active }
-    try await Self.waitForWatchdog(clock)
+    try await clock.waitForSuspension()
 
     let liveMetrics = ActiveLegEvaluator.evaluate(destination: destination, origin: nil, state: service.state)
     let liveRange = try #require(liveMetrics.rangeToWaypoint)
     // Control: on the live state this position would be an arrival.
     #expect(ActiveLegEvaluator.hasArrived(range: liveRange, state: service.state, arrivalRadius: ActiveLegEvaluator.defaultArrivalRadius))
 
-    clock.advance(by: .seconds(16))
+    await clock.advance(by: .seconds(16))
     try await waitFor { service.state?.gpsState == .stale }
 
     // The frozen position is still inside the radius, but it must neither be shown as live nor trigger arrival.
@@ -976,18 +873,18 @@ struct InstrumentDampingServiceTests {
   func testStopCancelsWatchdog() async throws {
     let positioning = MockPositioningService()
     positioning.currentDistanceFilter = .unfiltered
-    let clock = MockClock()
+    let clock = TestClock()
     let service = Self.makeService(positioning, clock)
     service.start()
 
     positioning.continuation.yield(.active(Self.makeFix()))
     try await waitFor { service.state?.gpsState == .active }
-    try await Self.waitForWatchdog(clock)
+    try await clock.waitForSuspension()
 
     service.stop()
-    try await waitFor { clock.sleeperCount == 0 }
+    try await clock.waitForNoSuspension()
 
-    clock.advance(by: .seconds(60))
+    await clock.advance(by: .seconds(60))
     #expect(service.state?.gpsState == .active)
   }
 
@@ -995,7 +892,7 @@ struct InstrumentDampingServiceTests {
   @MainActor
   func testHeartbeatRequestForwarding() async throws {
     let positioning = MockPositioningService()
-    let service = Self.makeService(positioning, MockClock())
+    let service = Self.makeService(positioning, TestClock())
 
     service.setHeartbeatRequested(true, for: "ActiveRoute")
     service.setHeartbeatRequested(true, for: "ActiveGoTo")
@@ -1011,7 +908,7 @@ struct InstrumentDampingServiceTests {
   @MainActor
   func testObserveStateWithoutReplayEmitsOnlySubsequentUpdates() async throws {
     let positioning = MockPositioningService()
-    let clock = MockClock()
+    let clock = TestClock()
     let service = Self.makeService(positioning, clock)
     service.start()
     defer { service.stop() }
@@ -1033,7 +930,7 @@ struct InstrumentDampingServiceTests {
     try await Task.sleep(for: .milliseconds(50))
     #expect(counter.count == 0)
 
-    clock.advance(by: .seconds(1.5))
+    await clock.advance(by: .seconds(1.5))
     positioning.continuation.yield(.active(Self.makeFix(speed: 6.0, cog: 90.0)))
     try await waitFor { counter.count == 1 }
     #expect(counter.count == 1)

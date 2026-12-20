@@ -8,6 +8,7 @@
 //  See LICENSE file in the project root for full license information.
 //
 
+import Clocks
 import CoreLocation
 import Foundation
 import Testing
@@ -21,9 +22,9 @@ struct ChartBackgroundPauseTests {
     let overlayVM: ChartOverlayViewModel
     let chartVM: ChartViewModel
     let positioningService: MockPositioningService
-    let instrumentDampingService: InstrumentDampingService<MockClock>
+    let instrumentDampingService: InstrumentDampingService<TestClock<Duration>>
     /// Drives the damping service 1 s UI throttle and its stationary/stale watchdog: nothing moves unless a test advances it.
-    let clock: MockClock
+    let clock: TestClock<Duration>
     let preferencesService: MockPreferencesService
     let anchorService: AnchorService
     let waypointService: WaypointService
@@ -47,7 +48,7 @@ struct ChartBackgroundPauseTests {
       backgroundMonitoringService: backgroundMonitoringService,
       stateStore: MockAnchorStateStore()
     )
-    let clock = MockClock()
+    let clock = TestClock()
     let instrumentDampingService = InstrumentDampingService(positioningService: positioningService, clock: clock)
     let waypointService = WaypointService(databaseManager: db)
     let routeService = RouteService(databaseManager: db)
@@ -147,8 +148,8 @@ struct ChartBackgroundPauseTests {
 
     // Simulate overnight anchor drag (active fix appends to swingHistory and triggers `.dragging`)
     // followed by a degraded accuracy fix (lifts throttle via GPS state change) + new waypoint while in background.
-    // Exactly the 1 s UI throttle, on the mock clock: far below any stationary timeout, so no watchdog publication.
-    fixture.clock.advance(by: .seconds(1))
+    // Exactly the 1 s UI throttle, on the test clock: far below any stationary timeout, so no watchdog publication.
+    await fixture.clock.advance(by: .seconds(1))
     let draggedCoord = CLLocationCoordinate2D(latitude: 46.1520, longitude: -1.1500)
     fixture.positioningService.yieldLocation(.active(makeFix(
       coordinate: draggedCoord,
@@ -294,10 +295,10 @@ struct ChartBackgroundPauseTests {
     // Pause for background: incoming GPS fixes must keep updating instruments but emit 0 camera events.
     fixture.chartVM.pauseForBackground()
 
-    // Exactly the 1 s UI throttle on the mock clock. Why not a real sleep: the watchdog runs on the same clock,
+    // Exactly the 1 s UI throttle on the test clock. Why not a real sleep: the watchdog runs on the same clock,
     // and on a loaded machine a real-time stall past the stationary timeout (~4.9 s at 6 kn under the 10 m filter)
     // published a `.stopped` state carrying the background position right after resume (a third center).
-    fixture.clock.advance(by: .seconds(1))
+    await fixture.clock.advance(by: .seconds(1))
     let bgCoord = CLLocationCoordinate2D(latitude: 46.1600, longitude: -1.1600)
     fixture.positioningService.yieldLocation(.active(makeFix(
       coordinate: bgCoord,
@@ -323,7 +324,7 @@ struct ChartBackgroundPauseTests {
     #expect(collector.centers[1].headingDegrees != nil)
 
     // Subsequent foreground fixes resume auto-follow normally.
-    fixture.clock.advance(by: .seconds(1))
+    await fixture.clock.advance(by: .seconds(1))
     let nextCoord = CLLocationCoordinate2D(latitude: 46.1700, longitude: -1.1700)
     fixture.positioningService.yieldLocation(.active(makeFix(
       coordinate: nextCoord,
@@ -373,8 +374,8 @@ struct ChartBackgroundPauseTests {
     #expect(collector.centers.count == 1)
 
     // Past the stationary timeout (10 m filter / 6 kn * 1.5 ≈ 4.9 s) once the watchdog is parked on the clock.
-    try await waitFor { fixture.clock.sleeperCount >= 1 }
-    fixture.clock.advance(by: .seconds(5))
+    try await fixture.clock.waitForSuspension()
+    await fixture.clock.advance(by: .seconds(5))
     try await waitFor { fixture.instrumentDampingService.state?.courseState == .stopped }
     try await waitFor { collector.centers.count >= 2 }
 
