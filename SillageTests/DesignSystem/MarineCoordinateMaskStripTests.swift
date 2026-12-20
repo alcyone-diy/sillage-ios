@@ -83,4 +83,90 @@ struct MarineCoordinateMaskStripTests {
     #expect(MarineCoordinateMaskStrip.slotIndex(atX: 10, tileFrames: [:], stripWidth: .infinity, slotCount: 7) == nil)
     #expect(MarineCoordinateMaskStrip.slotIndex(atX: 10, tileFrames: [:], stripWidth: .nan, slotCount: 7) == nil)
   }
+
+  // MARK: - Scrub Axis Lock
+
+  @Test func scrubAxisRemainsUndecidedBelowThreshold() {
+    #expect(
+      MarineCoordinateMaskStrip.resolveScrubAxis(
+        current: .undecided,
+        translation: CGSize(width: 7.9, height: 0),
+        threshold: 8
+      ) == .undecided
+    )
+    #expect(
+      MarineCoordinateMaskStrip.resolveScrubAxis(
+        current: .undecided,
+        translation: CGSize(width: -4, height: 7.5),
+        threshold: 8
+      ) == .undecided
+    )
+  }
+
+  @Test func scrubAxisLocksHorizontalOrVerticalOnFirstThresholdCrossing() {
+    #expect(
+      MarineCoordinateMaskStrip.resolveScrubAxis(
+        current: .undecided,
+        translation: CGSize(width: 8, height: 3),
+        threshold: 8
+      ) == .horizontalScrub
+    )
+    #expect(
+      MarineCoordinateMaskStrip.resolveScrubAxis(
+        current: .undecided,
+        translation: CGSize(width: -12, height: 12),
+        threshold: 8
+      ) == .horizontalScrub
+    )
+    #expect(
+      MarineCoordinateMaskStrip.resolveScrubAxis(
+        current: .undecided,
+        translation: CGSize(width: 4, height: -9),
+        threshold: 8
+      ) == .verticalScroll
+    )
+  }
+
+  @Test func scrubAxisLockDoesNotFlipAfterVerticalOrHorizontalDrift() {
+    // Once locked into horizontal scrubbing, vertical finger drift must not abort scrubbing.
+    #expect(
+      MarineCoordinateMaskStrip.resolveScrubAxis(
+        current: .horizontalScrub,
+        translation: CGSize(width: 10, height: 60),
+        threshold: 8
+      ) == .horizontalScrub
+    )
+    // Once locked into vertical scrolling, diagonal curving must not accidentally hijack the cursor.
+    #expect(
+      MarineCoordinateMaskStrip.resolveScrubAxis(
+        current: .verticalScroll,
+        translation: CGSize(width: 80, height: 12),
+        threshold: 8
+      ) == .verticalScroll
+    )
+  }
+
+  @Test func scrubAxisRejectsNonFiniteInputs() {
+    #expect(
+      MarineCoordinateMaskStrip.resolveScrubAxis(
+        current: .undecided,
+        translation: CGSize(width: CGFloat.nan, height: 10),
+        threshold: 8
+      ) == .undecided
+    )
+    #expect(
+      MarineCoordinateMaskStrip.resolveScrubAxis(
+        current: .undecided,
+        translation: CGSize(width: 10, height: CGFloat.infinity),
+        threshold: 8
+      ) == .undecided
+    )
+    #expect(
+      MarineCoordinateMaskStrip.resolveScrubAxis(
+        current: .undecided,
+        translation: CGSize(width: 10, height: 0),
+        threshold: -1
+      ) == .undecided
+    )
+  }
 }

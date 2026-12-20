@@ -14,9 +14,22 @@ import SwiftUI
 ///
 /// Renders grouped digit tiles (`001°` · `10.753'`) inside a single flat `HStack` so every tile receives
 /// identical horizontal width across groups even on a `375 pt` iPhone SE. Supports immediate tap selection
-/// and continuous horizontal scrubbing via `DragGesture(minimumDistance: 0)` inside a `>= minTouchTarget`
-/// vertical hit zone, making slot targeting reliable in rough seas and Glove Mode.
+/// and axis-locked horizontal scrubbing inside a `>= minTouchTarget` vertical hit zone so vertical scrolling
+/// inside a compact `ScrollView` is never blocked or hijacked by accidental cursor jumps.
 struct MarineCoordinateMaskStrip: View {
+  /// Axis lock frozen once a drag exceeds the gesture threshold so horizontal scrubbing stays resilient
+  /// to vertical hand drift in rough seas while vertical drags yield cleanly to the enclosing `ScrollView`.
+  enum ScrubAxisLock: Equatable, Sendable {
+    case undecided
+    case horizontalScrub
+    case verticalScroll
+  }
+
+  private struct ScrubGestureState: Equatable {
+    var axisLock: ScrubAxisLock = .undecided
+    var slot: Int?
+  }
+
   @Environment(\.marineTheme) private var marineTheme
 
   let template: CoordinateMaskTemplate
@@ -29,9 +42,9 @@ struct MarineCoordinateMaskStrip: View {
   @State private var tileFrames: [Int: CGRect] = [:]
   @State private var stripWidth: CGFloat = 0
   @State private var selectionFeedbackCount: Int = 0
-  // `@GestureState` resets automatically to `nil` on both gesture end and system cancellation,
-  // preventing a stuck drag state from swallowing subsequent taps on the same tile.
-  @GestureState private var draggedSlot: Int?
+  // `@GestureState` resets automatically to default on both gesture end and system cancellation,
+  // preventing a stuck axis lock or drag slot from interfering with subsequent interactions.
+  @GestureState private var scrubState = ScrubGestureState()
 
   private enum CoordinateSpaceID: Hashable {
     case strip
@@ -76,16 +89,35 @@ struct MarineCoordinateMaskStrip: View {
     .frame(maxWidth: .infinity)
     .frame(minHeight: marineTheme.minTouchTarget)
     .contentShape(Rectangle())
-    .coordinateSpace(name: CoordinateSpaceID.strip)
     .onGeometryChange(for: CGFloat.self) { proxy in
       proxy.size.width
     } action: { width in
       stripWidth = width
     }
-    .gesture(
-      DragGesture(minimumDistance: 0, coordinateSpace: .named(CoordinateSpaceID.strip))
-        .updating($draggedSlot) { value, state, _ in
-          state = Self.slotIndex(
+    .onTapGesture(coordinateSpace: .named(CoordinateSpaceID.strip)) { location in
+      guard let tappedSlot = Self.slotIndex(
+        atX: location.x,
+        tileFrames: tileFrames,
+        stripWidth: stripWidth,
+        slotCount: template.slotCount
+      ) else {
+        return
+      }
+      selectSlotWithFeedback(tappedSlot)
+    }
+    .simultaneousGesture(
+      DragGesture(minimumDistance: 8, coordinateSpace: .named(CoordinateSpaceID.strip))
+        .updating($scrubState) { value, state, _ in
+          let lockedAxis = Self.resolveScrubAxis(
+            current: state.axisLock,
+            translation: value.translation
+          )
+          state.axisLock = lockedAxis
+          guard lockedAxis == .horizontalScrub else {
+            state.slot = nil
+            return
+          }
+          state.slot = Self.slotIndex(
             atX: value.location.x,
             tileFrames: tileFrames,
             stripWidth: stripWidth,
@@ -93,13 +125,12 @@ struct MarineCoordinateMaskStrip: View {
           )
         }
     )
-    .onChange(of: draggedSlot) { _, newSlot in
+    // Declare the named coordinate space *after* both gestures so `digitTile`, `.onTapGesture`, and
+    // `.simultaneousGesture` are all descendants of the same strip-local coordinate space.
+    .coordinateSpace(.named(CoordinateSpaceID.strip))
+    .onChange(of: scrubState.slot) { _, newSlot in
       guard let newSlot else { return }
-      if newSlot != activeSlotIndex {
-        selectionFeedbackCount &+= 1
-      }
-      // Always notify on initial tap even if already active, so the controller exits sequential typing mode.
-      onSelectSlot(newSlot)
+      selectSlotWithFeedback(newSlot)
     }
     .sensoryFeedback(.selection, trigger: selectionFeedbackCount)
     // Why `.xxxLarge` rather than `.accessibility2`: 8 longitude tiles plus unit punctuation must remain
@@ -248,6 +279,35 @@ struct MarineCoordinateMaskStrip: View {
   }
 
   // MARK: - Touch & Scrubbing Resolution
+
+  private func selectSlotWithFeedback(_ slot: Int) {
+    if slot != activeSlotIndex {
+      selectionFeedbackCount &+= 1
+    }
+    // Always notify even when already active so the controller exits sequential typing mode.
+    onSelectSlot(slot)
+  }
+
+  /// Locks a drag gesture to either horizontal tile scrubbing or vertical scrolling the first time
+  /// it crosses `threshold`, preserving that decision until gesture end.
+  static func resolveScrubAxis(
+    current: ScrubAxisLock,
+    translation: CGSize,
+    threshold: CGFloat = 8
+  ) -> ScrubAxisLock {
+    guard current == .undecided else { return current }
+    guard translation.width.isFinite,
+          translation.height.isFinite,
+          threshold.isFinite,
+          threshold >= 0 else {
+      return .undecided
+    }
+
+    let dx = abs(translation.width)
+    let dy = abs(translation.height)
+    guard max(dx, dy) >= threshold else { return .undecided }
+    return dx >= dy ? .horizontalScrub : .verticalScroll
+  }
 
   /// Resolves the closest digit tile index for a horizontal touch coordinate in the strip's coordinate space.
   static func slotIndex(

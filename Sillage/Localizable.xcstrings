@@ -1810,6 +1810,16 @@
         }
       }
     },
+    "Coordinates" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coordonnées"
+          }
+        }
+      }
+    },
     "Coordinates copied" : {
       "localizations" : {
         "fr" : {
@@ -3663,6 +3673,16 @@
         }
       }
     },
+    "Incomplete — enter remaining digits" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incomplet — saisissez les chiffres restants"
+          }
+        }
+      }
+    },
     "Incomplete Category" : {
       "localizations" : {
         "fr" : {
@@ -3890,6 +3910,16 @@
         }
       }
     },
+    "Latitude hemisphere" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hémisphère de latitude"
+          }
+        }
+      }
+    },
     "Latitude minutes" : {
       "comment" : "Accessibility label for the latitude minutes input field",
       "localizations" : {
@@ -3897,6 +3927,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Minutes de latitude"
+          }
+        }
+      }
+    },
+    "Latitude required" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Latitude requise"
           }
         }
       }
@@ -4063,6 +4103,16 @@
         }
       }
     },
+    "Longitude hemisphere" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hémisphère de longitude"
+          }
+        }
+      }
+    },
     "Longitude minutes" : {
       "comment" : "Accessibility label for the longitude minutes input field",
       "localizations" : {
@@ -4070,6 +4120,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Minutes de longitude"
+          }
+        }
+      }
+    },
+    "Longitude required" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Longitude requise"
           }
         }
       }
@@ -7024,6 +7084,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Traces"
+          }
+        }
+      }
+    },
+    "Trailing zeros" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zéros finaux"
           }
         }
       }
