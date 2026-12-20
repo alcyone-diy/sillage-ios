@@ -130,7 +130,10 @@ public struct VitalTelemetryHUD: View {
     }
     // Adaptive margins: edge to edge on the narrowest iPhone, margins grow with the screen (see `hudHorizontalMargins`).
     .padding(.horizontal, margins.outer)
-    .frame(maxWidth: .infinity)
+    // `minWidth: 0` makes the measured width the offered one, never the card's: without it, a card laid out for a
+    // wider container (7 columns on an iPad mini) keeps its width when the floating card narrows the column, so
+    // `containerWidth` never shrinks, the columns never drop, and the HUD overflows and shifts the whole screen.
+    .frame(minWidth: 0, maxWidth: .infinity)
     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { newWidth in
       guard Self.shouldUpdateContainerWidth(from: containerWidth, to: newWidth) else { return }
       containerWidth = newWidth

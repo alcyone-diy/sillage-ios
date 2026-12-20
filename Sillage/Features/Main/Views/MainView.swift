@@ -238,6 +238,9 @@ struct ContentView: View {
               .transition(.move(edge: .top).combined(with: .opacity))
             }
             }
+            // Never wider than the room left beside the card: an overflowing overlay would widen the ZStack, shifting
+            // the chart and pushing the floating card off the trailing edge.
+            .frame(minWidth: 0, maxWidth: .infinity)
             // Why: the floating card is drawn above the overlay; once it reaches the top overlays (large detent, or
             // medium on a short window) it would hide the end of the HUD and the banners, so a vital instrument such
             // as RNG would be cut off while the panel is open.
