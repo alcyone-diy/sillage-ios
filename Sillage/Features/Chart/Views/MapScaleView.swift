@@ -25,7 +25,17 @@ struct MapScaleView: View {
   @State private var hideTask: Task<Void, Never>? = nil
   @State private var anchorZoom: Double? = nil
 
-  private let maxScaleWidth: CGFloat = 150.0
+  private nonisolated static let maxScaleWidth: CGFloat = 150.0
+  private nonisolated static let contentHorizontalPadding: CGFloat = 10
+  private nonisolated static let outerPadding: CGFloat = 16
+  /// Leading offset applied by `MainView` around this view.
+  nonisolated static let leadingOffset: CGFloat = 8
+
+  /// Widest horizontal footprint of the scale (leading offset, paddings, longest bar), so layouts can keep room for it
+  /// without measuring it: its width changes at 10 Hz while zooming.
+  nonisolated static var maxFootprintWidth: CGFloat {
+    leadingOffset + 2 * outerPadding + 2 * contentHorizontalPadding + maxScaleWidth
+  }
 
   var body: some View {
     Group {
@@ -41,7 +51,7 @@ struct MapScaleView: View {
           SegmentedScaleBar(width: scaleData.width)
             .animation(.linear(duration: 0.05), value: scaleData.width)
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, Self.contentHorizontalPadding)
         .padding(.vertical, 7)
         .background(
           RoundedRectangle(cornerRadius: 8)
@@ -52,8 +62,8 @@ struct MapScaleView: View {
             )
         )
         .environment(\.colorScheme, .dark)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 16)
+        .padding(.horizontal, Self.outerPadding)
+        .padding(.bottom, Self.outerPadding)
         .transition(.opacity)
       }
     }
@@ -127,7 +137,7 @@ struct MapScaleView: View {
   private func updateScale(mpp: Double) {
     guard mpp > 0 else { return }
     
-    let maxDistanceMeters = Measurement(value: maxScaleWidth * mpp, unit: UnitLength.meters)
+    let maxDistanceMeters = Measurement(value: Self.maxScaleWidth * mpp, unit: UnitLength.meters)
     guard maxDistanceMeters.value > 0 else { return }
     
     let niceMeasurement: Measurement<UnitLength>

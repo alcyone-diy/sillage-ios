@@ -37,5 +37,7 @@ public struct MarineLineOfSightHUDView: View {
 
     // Fixed 2-column grid: the OFFSET unit switching (m / NM) must not shift the DIR column.
     MarineTelemetryHUDCard(items: items, layout: .grid(columns: 2))
+      // Same cap as the confirmation card below it, so both line up on iPad (card edges match from 492 pt windows).
+      .frame(maxWidth: MarineTheme.Metrics.actionOverlayMaxWidth)
   }
 }

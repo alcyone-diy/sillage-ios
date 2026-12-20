@@ -134,6 +134,7 @@ public struct MarineActionConfirmationCard<Content: View>: View {
       }
     }
     .padding(MarineTheme.Spacing.medium)
+    .frame(maxWidth: MarineTheme.Metrics.actionOverlayMaxWidth)
     .background(Material.ultraThinMaterial)
     .cornerRadius(MarineTheme.Metrics.cornerRadius)
     .shadow(color: Color.black.opacity(0.3), radius: 10, x: 0, y: 5)

@@ -28,6 +28,9 @@ struct OfflineSelectionHUD: View {
           Spacer()
           bottomPanel
         }
+        // Why: the parent aligns `.topLeading` for the region labels; without the full width, the capped card would
+        // jump between the center and the leading edge as labels enter or leave the viewport.
+        .frame(maxWidth: .infinity)
       }
       .ignoresSafeArea()
     }

@@ -111,6 +111,20 @@ struct ContentView: View {
           topOverlaysBottom: topOverlaysBottomEdge
         )
         ? floatingCardInset + MarineTheme.Spacing.floatingCardMargin : 0
+      // Why: on wide windows the action card is capped and centered, so it no longer reaches the locate button; raising
+      // the button above it would leave it floating mid-screen for nothing.
+      let actionCardClearsLeadingControls = ActionOverlayLayout.cardClearsLeadingControls(
+        windowWidth: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing,
+        leadingControlsWidth: ActionOverlayLayout.leadingControlsWidth(
+          fabSide: fabSide,
+          leadingInset: geo.safeAreaInsets.leading
+        )
+      )
+      // With `controlsLayout` (iPhone Duo side column) only the scale stays in the leading corner; it keeps rising
+      // above any card, as before (not verified on the Duo inner screen).
+      let locationButtonBottomPadding = resolvedLocationButtonBottomPadding(
+        clearsActionCard: controlsLayout == nil && actionCardClearsLeadingControls
+      )
 
       // ZStack so the map occupies the entire space (ignoring safe areas)
       ZStack {
@@ -118,7 +132,11 @@ struct ContentView: View {
         // Conditional display of the map (if the current map source was successfully found)
         if chartCatalogService.currentChartSource != nil {
           MapLibreView(
-            compassMargins: compassMargins(for: controlsLayout, safeArea: geo.safeAreaInsets),
+            compassMargins: compassMargins(
+              for: controlsLayout,
+              safeArea: geo.safeAreaInsets,
+              locationButtonBottomPadding: locationButtonBottomPadding
+            ),
             compassScale: fabSide / MarineTheme.Spacing.compassSize,
             onAnchorTapped: {
               panelManagerViewModel.openAnchorAlarmPanel()
@@ -247,7 +265,8 @@ struct ContentView: View {
                 locationButton
                   .padding()
                   .padding(.bottom, locationButtonBottomPadding)
-                  .animation(.easeInOut(duration: 0.25), value: interactionState.isActionConfirmationCardActive)
+                  // Animated on the padding itself: it also changes with an open card (rotation, window resize).
+                  .animation(.easeInOut(duration: 0.25), value: locationButtonBottomPadding)
               }
 
               Spacer()
@@ -793,7 +812,11 @@ struct ContentView: View {
   /// Horizontally it shares the locate button's center axis; vertically its center lines up with the center
   /// of the checklist button stacked above the command panel button (same size, same `extraLarge` spacing).
   /// Why: the compass is 40 pt while FABs are 44 pt (66 pt in Glove Mode), so both centers are derived from the FAB side.
-  private func compassMargins(for layout: MapControlsLayout?, safeArea: EdgeInsets) -> CGPoint {
+  private func compassMargins(
+    for layout: MapControlsLayout?,
+    safeArea: EdgeInsets,
+    locationButtonBottomPadding: CGFloat
+  ) -> CGPoint {
     // MapLibre counts from the bottom-left corner of the safe area; a negative or oversized margin reaches into the side column.
     if let center = layout?.centers[.compass], let screenSize = screenRegions?.size {
       let half = MarineTheme.Spacing.compassSize / 2
@@ -812,8 +835,10 @@ struct ContentView: View {
   }
 
   /// Dynamically computes the bottom padding for the Location FAB to maintain exact theme spacing above active confirmation cards.
-  private var locationButtonBottomPadding: CGFloat {
-    if interactionState.isActionConfirmationCardActive && panelManagerViewModel.actionConfirmationCardHeight > 0 {
+  private func resolvedLocationButtonBottomPadding(clearsActionCard: Bool) -> CGFloat {
+    if !clearsActionCard
+      && interactionState.isActionConfirmationCardActive
+      && panelManagerViewModel.actionConfirmationCardHeight > 0 {
       return panelManagerViewModel.actionConfirmationCardHeight + panelManagerViewModel.actionConfirmationCardBottomPadding
     } else {
       return MarineTheme.Spacing.fabBottomDefault
@@ -831,7 +856,7 @@ struct ContentView: View {
 
   private var mapScale: some View {
     MapScaleView()
-      .padding(.leading, 8)
+      .padding(.leading, MapScaleView.leadingOffset)
   }
 
   private var locationButton: some View {

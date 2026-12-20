@@ -129,6 +129,10 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     static let largeHeroIconSize: CGFloat = 80.0
     /// Comfortable reading and primary-CTA width for centered modal prompt sheets on iPad / wide displays.
     static let modalContentMaxWidth: CGFloat = 440.0
+    /// Width cap of the chart action overlays (confirmation card and the sightline instruments above it) on iPad and
+    /// the iPhone Duo inner screen. Why: stretched across a wide window the two buttons become huge slabs far apart and
+    /// the card hides the chart for nothing. At least as wide as the widest iPhone, so iPhones keep full-width cards.
+    static let actionOverlayMaxWidth: CGFloat = 460.0
     static let paginationDotSize: CGFloat = 6.0
 
     /// Floating Command Panel card (iPad, iPhone Duo inner screen). Width beside the chart: a share of the window,
