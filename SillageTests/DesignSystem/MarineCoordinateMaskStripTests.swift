@@ -50,6 +50,25 @@ struct MarineCoordinateMaskStripTests {
     #expect(MarineCoordinateMaskStrip.slotIndex(atX: 0, tileFrames: [:], stripWidth: 280, slotCount: 7) == 0)
     #expect(MarineCoordinateMaskStrip.slotIndex(atX: 140, tileFrames: [:], stripWidth: 280, slotCount: 7) == 3)
     #expect(MarineCoordinateMaskStrip.slotIndex(atX: 280, tileFrames: [:], stripWidth: 280, slotCount: 7) == 6)
+
+    // With 1 leading placeholder (Latitude aligned to 8 Longitude columns):
+    // column 0 (placeholder) and column 1 (slot 0) both resolve to slot 0; later columns shift by -1.
+    #expect(MarineCoordinateMaskStrip.slotIndex(atX: 10, tileFrames: [:], stripWidth: 320, slotCount: 7, leadingPlaceholderCount: 1) == 0)
+    #expect(MarineCoordinateMaskStrip.slotIndex(atX: 60, tileFrames: [:], stripWidth: 320, slotCount: 7, leadingPlaceholderCount: 1) == 0)
+    #expect(MarineCoordinateMaskStrip.slotIndex(atX: 100, tileFrames: [:], stripWidth: 320, slotCount: 7, leadingPlaceholderCount: 1) == 1)
+    #expect(MarineCoordinateMaskStrip.slotIndex(atX: 310, tileFrames: [:], stripWidth: 320, slotCount: 7, leadingPlaceholderCount: 1) == 6)
+
+    // Negative placeholder counts clamp safely to 0.
+    #expect(MarineCoordinateMaskStrip.slotIndex(atX: 0, tileFrames: [:], stripWidth: 280, slotCount: 7, leadingPlaceholderCount: -2) == 0)
+    #expect(MarineCoordinateMaskStrip.slotIndex(atX: 140, tileFrames: [:], stripWidth: 280, slotCount: 7, leadingPlaceholderCount: -2) == 3)
+  }
+
+  @Test func tapInLeadingPlaceholderRegionWithMeasuredFramesSelectsFirstSlot() {
+    // Latitude frames shifted right by one placeholder column (35 pt).
+    let shiftedFrames = sampleFrames.mapValues { $0.offsetBy(dx: 35, dy: 0) }
+    #expect(MarineCoordinateMaskStrip.slotIndex(atX: 10, tileFrames: shiftedFrames, stripWidth: 305, slotCount: 7, leadingPlaceholderCount: 1) == 0)
+    #expect(MarineCoordinateMaskStrip.slotIndex(atX: 50, tileFrames: shiftedFrames, stripWidth: 305, slotCount: 7, leadingPlaceholderCount: 1) == 0)
+    #expect(MarineCoordinateMaskStrip.slotIndex(atX: 80, tileFrames: shiftedFrames, stripWidth: 305, slotCount: 7, leadingPlaceholderCount: 1) == 1)
   }
 
   @Test func proportionalFallbackClampsOutOfBoundsAndExtremeRatiosSafely() {

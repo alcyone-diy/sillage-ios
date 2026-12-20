@@ -36,14 +36,20 @@ public struct CoordinateMaskTemplate: Equatable, Sendable {
   public let groups: [Group]
   /// Total number of digit tiles for this axis (`7` for latitude, `8` for longitude across all formats).
   public let slotCount: Int
+  /// Number of invisible leading placeholder tiles (`1` for latitude, `0` for longitude) so both strips
+  /// share identical 8-column tile widths and vertical alignment of degrees, minutes, seconds, and punctuation.
+  public let leadingPlaceholderCount: Int
   /// Number of leading integer-part slots (degrees, plus whole minutes/seconds) that must be filled
   /// explicitly before trailing empty fractional slots can resolve as ghost zeros.
   public let requiredPrefixCount: Int
+
+  private static let maxDegreeWidth: Int = CoordinateAxis.allCases.map(\.degreeDigitWidth).max() ?? 0
 
   public init(axis: CoordinateAxis, format: CoordinateFormat) {
     let d = axis.degreeDigitWidth
     self.axis = axis
     self.format = format
+    self.leadingPlaceholderCount = max(Self.maxDegreeWidth - d, 0)
 
     switch format {
     case .ddm:
@@ -113,6 +119,17 @@ public final class MarineCoordinateMaskController {
 
   // MARK: - Exact Coordinate & Cursor Transition State
 
+  private struct Snapshot: Equatable {
+    let latHemisphere: CoordinateHemisphere
+    let lonHemisphere: CoordinateHemisphere
+    let latSlots: [Int?]
+    let lonSlots: [Int?]
+  }
+
+  // Precomputed per format so format-only inspection switches (e.g. DDM -> DMS) never look like unsaved edits.
+  @ObservationIgnored
+  private let initialSnapshots: [CoordinateFormat: Snapshot]
+
   // Preserved per axis until a digit on that axis is edited, preventing rounding drift on format switches.
   @ObservationIgnored
   private var exactLatitude: CLLocationDegrees?
@@ -136,16 +153,57 @@ public final class MarineCoordinateMaskController {
     initialCoordinate: CLLocationCoordinate2D? = nil,
     format: CoordinateFormat = .ddm
   ) {
+    let validInitial = initialCoordinate.flatMap { CLLocationCoordinate2DIsValid($0) ? $0 : nil }
+    var snapshots: [CoordinateFormat: Snapshot] = [:]
+    for candidateFormat in CoordinateFormat.allCases {
+      let emptyLat = Array<Int?>(repeating: nil, count: CoordinateMaskTemplate(axis: .latitude, format: candidateFormat).slotCount)
+      let emptyLon = Array<Int?>(repeating: nil, count: CoordinateMaskTemplate(axis: .longitude, format: candidateFormat).slotCount)
+      if let validInitial {
+        let encodedLat = Self.encodeAxis(
+          .latitude,
+          with: validInitial.latitude,
+          in: candidateFormat,
+          preserveZeroHemisphere: false,
+          currentHemisphere: .north
+        )
+        let encodedLon = Self.encodeAxis(
+          .longitude,
+          with: validInitial.longitude,
+          in: candidateFormat,
+          preserveZeroHemisphere: false,
+          currentHemisphere: .east
+        )
+        snapshots[candidateFormat] = Snapshot(
+          latHemisphere: encodedLat?.hemisphere ?? .north,
+          lonHemisphere: encodedLon?.hemisphere ?? .east,
+          latSlots: encodedLat?.slots ?? emptyLat,
+          lonSlots: encodedLon?.slots ?? emptyLon
+        )
+      } else {
+        snapshots[candidateFormat] = Snapshot(
+          latHemisphere: .north,
+          lonHemisphere: .east,
+          latSlots: emptyLat,
+          lonSlots: emptyLon
+        )
+      }
+    }
+
+    let emptyLat = Array<Int?>(repeating: nil, count: CoordinateMaskTemplate(axis: .latitude, format: format).slotCount)
+    let emptyLon = Array<Int?>(repeating: nil, count: CoordinateMaskTemplate(axis: .longitude, format: format).slotCount)
+    let initialState = snapshots[format]
+
     self.format = format
     self.cursor = CoordinateMaskCursor(axis: .latitude, index: 0)
-    self.latSlots = Array(repeating: nil, count: CoordinateMaskTemplate(axis: .latitude, format: format).slotCount)
-    self.lonSlots = Array(repeating: nil, count: CoordinateMaskTemplate(axis: .longitude, format: format).slotCount)
+    self.latHemisphere = initialState?.latHemisphere ?? .north
+    self.lonHemisphere = initialState?.lonHemisphere ?? .east
+    self.latSlots = initialState?.latSlots ?? emptyLat
+    self.lonSlots = initialState?.lonSlots ?? emptyLon
+    self.initialSnapshots = snapshots
 
-    if let initialCoordinate, CLLocationCoordinate2DIsValid(initialCoordinate) {
-      exactLatitude = initialCoordinate.latitude
-      exactLongitude = initialCoordinate.longitude
-      populateAxis(.latitude, with: initialCoordinate.latitude, in: format, preserveZeroHemisphere: false)
-      populateAxis(.longitude, with: initialCoordinate.longitude, in: format, preserveZeroHemisphere: false)
+    if let validInitial {
+      exactLatitude = validInitial.latitude
+      exactLongitude = validInitial.longitude
     }
   }
 
@@ -229,6 +287,22 @@ public final class MarineCoordinateMaskController {
     resolvedCoordinate != nil
   }
 
+  /// Whether digits or hemispheres differ from the initial coordinate rendered in the active format.
+  ///
+  /// Switching display format alone (e.g. DDM -> DMS to inspect or copy) keeps this `false` so
+  /// swipe-to-dismiss remains unobstructed unless the user actually edits the coordinate.
+  public var hasUnsavedChanges: Bool {
+    guard let reference = initialSnapshots[format] else {
+      return false
+    }
+    return Snapshot(
+      latHemisphere: latHemisphere,
+      lonHemisphere: lonHemisphere,
+      latSlots: latSlots,
+      lonSlots: lonSlots
+    ) != reference
+  }
+
   /// Coordinate formatted in the active `format` (using SHOM/IHO `W` in French), or `nil` when not confirmable.
   public var formattedCoordinateForCopy: String? {
     guard let coordinate = resolvedCoordinate else { return nil }
@@ -272,17 +346,21 @@ public final class MarineCoordinateMaskController {
   ///   (except immediately after filling the final Longitude tile, which erases in place first).
   /// - After manual selection (`selectSlot`, `◀`, `▶`, `LON`/`LAT`), erases the selected tile in place
   ///   so a second press steps backward.
-  public func deleteBackward() {
+  ///
+  /// - Returns: `true` if a digit slot was cleared or the cursor moved, `false` when already at a stop boundary.
+  @discardableResult
+  public func deleteBackward() -> Bool {
     clearPasteFeedback()
 
     if didFillTerminalLongitude {
+      let hadDigit = slot(at: cursor) != nil
       setSlot(nil, at: cursor)
       invalidateExactValue(for: cursor.axis)
       didFillTerminalLongitude = false
       if !isTypingSequential {
         isTypingSequential = true
       }
-      return
+      return hadDigit
     }
 
     if !isTypingSequential {
@@ -290,29 +368,33 @@ public final class MarineCoordinateMaskController {
         setSlot(nil, at: cursor)
         invalidateExactValue(for: cursor.axis)
         isTypingSequential = true
-        return
+        return true
       }
       if let previous = previousCursorForBackspace(from: cursor) {
         cursor = previous
         setSlot(nil, at: previous)
         invalidateExactValue(for: previous.axis)
         isTypingSequential = true
+        return true
       }
-      return
+      return false
     }
 
     if let previous = previousCursorForBackspace(from: cursor) {
       cursor = previous
       setSlot(nil, at: previous)
       invalidateExactValue(for: previous.axis)
+      return true
     } else {
-      if slot(at: cursor) != nil {
+      let hadDigit = slot(at: cursor) != nil
+      if hadDigit {
         setSlot(nil, at: cursor)
         invalidateExactValue(for: cursor.axis)
       }
       if isTypingSequential {
         isTypingSequential = false
       }
+      return hadDigit
     }
   }
 
@@ -547,9 +629,38 @@ public final class MarineCoordinateMaskController {
     in targetFormat: CoordinateFormat,
     preserveZeroHemisphere: Bool
   ) {
+    guard let encoded = Self.encodeAxis(
+      axis,
+      with: degrees,
+      in: targetFormat,
+      preserveZeroHemisphere: preserveZeroHemisphere,
+      currentHemisphere: hemisphere(for: axis)
+    ) else {
+      invalidateExactValue(for: axis)
+      clearSlots(for: axis, format: targetFormat)
+      return
+    }
+
+    switch axis {
+    case .latitude:
+      latHemisphere = encoded.hemisphere
+      latSlots = encoded.slots
+    case .longitude:
+      lonHemisphere = encoded.hemisphere
+      lonSlots = encoded.slots
+    }
+  }
+
+  private static func encodeAxis(
+    _ axis: CoordinateAxis,
+    with degrees: CLLocationDegrees,
+    in targetFormat: CoordinateFormat,
+    preserveZeroHemisphere: Bool,
+    currentHemisphere: CoordinateHemisphere
+  ) -> (hemisphere: CoordinateHemisphere, slots: [Int?])? {
     let resolvedHemisphere: CoordinateHemisphere
     if preserveZeroHemisphere && degrees == 0.0 {
-      resolvedHemisphere = hemisphere(for: axis)
+      resolvedHemisphere = currentHemisphere
     } else {
       resolvedHemisphere = axis.defaultHemisphere(for: degrees)
     }
@@ -560,9 +671,7 @@ public final class MarineCoordinateMaskController {
     switch targetFormat {
     case .ddm:
       guard let components = DDMAxisComponents(decimalDegrees: degrees, axis: axis) else {
-        invalidateExactValue(for: axis)
-        clearSlots(for: axis, format: targetFormat)
-        return
+        return nil
       }
       let degPart = String(format: degreePattern, components.degrees)
       let minPart = components.formattedMinutes.replacingOccurrences(of: ".", with: "")
@@ -570,9 +679,7 @@ public final class MarineCoordinateMaskController {
 
     case .dms:
       guard let components = DMSAxisComponents(decimalDegrees: degrees, axis: axis) else {
-        invalidateExactValue(for: axis)
-        clearSlots(for: axis, format: targetFormat)
-        return
+        return nil
       }
       let degPart = String(format: degreePattern, components.degrees)
       let minPart = components.formattedMinutes
@@ -581,9 +688,7 @@ public final class MarineCoordinateMaskController {
 
     case .dd:
       guard let components = DDAxisComponents(decimalDegrees: degrees, axis: axis) else {
-        invalidateExactValue(for: axis)
-        clearSlots(for: axis, format: targetFormat)
-        return
+        return nil
       }
       // DDAxisComponents.formattedDegrees omits leading zeros on the integer degree part;
       // pad explicitly to axis.degreeDigitWidth so the fixed-width mask tiles align.
@@ -598,19 +703,10 @@ public final class MarineCoordinateMaskController {
     let populated: [Int?] = digitString.map { $0.wholeNumberValue }
     let expectedCount = CoordinateMaskTemplate(axis: axis, format: targetFormat).slotCount
     guard populated.count == expectedCount else {
-      invalidateExactValue(for: axis)
-      clearSlots(for: axis, format: targetFormat)
-      return
+      return nil
     }
 
-    switch axis {
-    case .latitude:
-      latHemisphere = resolvedHemisphere
-      latSlots = populated
-    case .longitude:
-      lonHemisphere = resolvedHemisphere
-      lonSlots = populated
-    }
+    return (hemisphere: resolvedHemisphere, slots: populated)
   }
 
   private func ghostZeroIndices(for axis: CoordinateAxis, format targetFormat: CoordinateFormat) -> Set<Int> {

@@ -59,7 +59,14 @@ struct MarineCoordinateMaskStrip: View {
   var body: some View {
     // Single flat HStack ensures all flexible digit tiles share available width equally across uneven groups
     // (e.g. 3 degree tiles vs 5 minute tiles in Longitude DDM), instead of nested stacks splitting 50/50.
+    // Invisible leading placeholders pad Latitude (2 degree digits) to Longitude's 3 degree columns so both
+    // strips share identical tile widths and vertical column alignment across all formats.
     HStack(alignment: .center, spacing: 0) {
+      ForEach(0..<template.leadingPlaceholderCount, id: \.self) { _ in
+        leadingPlaceholderTile
+        fixedGap(MarineTheme.Spacing.maskTileSpacing)
+      }
+
       ForEach(Array(template.groups.enumerated()), id: \.element.id) { groupOffset, group in
         if groupOffset > 0 {
           fixedGap(MarineTheme.Spacing.small)
@@ -99,7 +106,8 @@ struct MarineCoordinateMaskStrip: View {
         atX: location.x,
         tileFrames: tileFrames,
         stripWidth: stripWidth,
-        slotCount: template.slotCount
+        slotCount: template.slotCount,
+        leadingPlaceholderCount: template.leadingPlaceholderCount
       ) else {
         return
       }
@@ -121,7 +129,8 @@ struct MarineCoordinateMaskStrip: View {
             atX: value.location.x,
             tileFrames: tileFrames,
             stripWidth: stripWidth,
-            slotCount: template.slotCount
+            slotCount: template.slotCount,
+            leadingPlaceholderCount: template.leadingPlaceholderCount
           )
         }
     )
@@ -140,6 +149,25 @@ struct MarineCoordinateMaskStrip: View {
 
   // MARK: - Subviews
 
+  /// Shared text + frame metrics so `leadingPlaceholderTile` and `digitTile` always allocate identical width
+  /// and layout flexibility in SwiftUI's `HStack` at every Dynamic Type size.
+  private func tileMetricText(_ label: String, weight: Font.Weight) -> some View {
+    Text(verbatim: label)
+      .marineFont(.title3)
+      .fontWeight(weight)
+      .monospacedDigit()
+      .lineLimit(1)
+      .minimumScaleFactor(MarineTheme.Metrics.compactTextScaleFactor)
+      .frame(maxWidth: .infinity)
+      .frame(height: marineTheme.metrics.maskDigitTileVisualHeight)
+  }
+
+  private var leadingPlaceholderTile: some View {
+    tileMetricText("0", weight: .semibold)
+      .hidden()
+      .accessibilityHidden(true)
+  }
+
   @ViewBuilder
   private func digitTile(at index: Int) -> some View {
     let state = tileState(at: index)
@@ -149,15 +177,8 @@ struct MarineCoordinateMaskStrip: View {
       style: .continuous
     )
 
-    Text(verbatim: tileLabel(for: state))
-      .marineFont(.title3)
-      .fontWeight(tileFontWeight(for: state, isActive: isActive))
-      .monospacedDigit()
-      .lineLimit(1)
-      .minimumScaleFactor(MarineTheme.Metrics.compactTextScaleFactor)
+    tileMetricText(tileLabel(for: state), weight: tileFontWeight(for: state, isActive: isActive))
       .foregroundStyle(tileForegroundColor(for: state, isActive: isActive))
-      .frame(maxWidth: .infinity)
-      .frame(height: marineTheme.metrics.maskDigitTileVisualHeight)
       .background(tileBackgroundColor(for: state, isActive: isActive), in: shape)
       .overlay {
         tileBorder(for: state, isActive: isActive, shape: shape)
@@ -195,15 +216,11 @@ struct MarineCoordinateMaskStrip: View {
         lineWidth: MarineTheme.Metrics.borderWidth
       )
     } else if state == .ghostZero {
-      // Dashed border distinguishes trailing implicit ghost zeros from explicitly typed `0` digits.
+      // Dashed border distinguishes trailing implicit ghost zeros from explicitly typed `0` digits
+      // while inactive regular/empty wells remain borderless for cleaner iOS visual hierarchy.
       shape.strokeBorder(
-        marineTheme.colors.border,
+        marineTheme.colors.border.opacity(0.75),
         style: StrokeStyle(lineWidth: MarineTheme.Metrics.borderWidth, dash: [3, 2])
-      )
-    } else {
-      shape.strokeBorder(
-        state == .empty ? marineTheme.colors.border.opacity(0.6) : marineTheme.colors.border,
-        lineWidth: MarineTheme.Metrics.borderWidth
       )
     }
   }
@@ -269,12 +286,8 @@ struct MarineCoordinateMaskStrip: View {
     }
 
     switch state {
-    case .digit:
-      return marineTheme.colors.panelBackground
-    case .ghostZero:
-      return marineTheme.colors.panelBackground.opacity(0.6)
-    case .empty:
-      return marineTheme.colors.panelBackground.opacity(0.45)
+    case .digit, .ghostZero, .empty:
+      return marineTheme.colors.maskTileBackground
     }
   }
 
@@ -314,7 +327,8 @@ struct MarineCoordinateMaskStrip: View {
     atX x: CGFloat,
     tileFrames: [Int: CGRect],
     stripWidth: CGFloat,
-    slotCount: Int
+    slotCount: Int,
+    leadingPlaceholderCount: Int = 0
   ) -> Int? {
     guard slotCount > 0, x.isFinite else { return nil }
 
@@ -340,8 +354,11 @@ struct MarineCoordinateMaskStrip: View {
     }
 
     guard stripWidth.isFinite, stripWidth > 0 else { return nil }
+    let placeholderColumns = max(leadingPlaceholderCount, 0)
+    let totalColumns = slotCount + placeholderColumns
     // Clamp the normalized ratio into [0, 1] before converting to Int so tiny widths or far off-strip touches never trap.
     let normalized = min(max(x / stripWidth, 0), 1)
-    return min(Int(normalized * CGFloat(slotCount)), slotCount - 1)
+    let column = min(Int(normalized * CGFloat(totalColumns)), totalColumns - 1)
+    return max(column - placeholderColumns, 0)
   }
 }

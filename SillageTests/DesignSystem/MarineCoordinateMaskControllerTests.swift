@@ -481,4 +481,119 @@ struct MarineCoordinateMaskControllerTests {
     controller.clearPasteFeedback()
     #expect(controller.pasteFeedback == nil)
   }
+
+  // MARK: - Unsaved Changes Tracking
+
+  @Test("hasUnsavedChanges tracks digit, hemisphere, and paste mutations while ignoring format-only switches")
+  func unsavedChangesTracking() {
+    let emptyController = MarineCoordinateMaskController(format: .ddm)
+    #expect(!emptyController.hasUnsavedChanges)
+
+    // Pure cursor movement and format-only inspection must not block interactive swipe-to-dismiss.
+    emptyController.moveCursorRight()
+    emptyController.jumpToOtherAxis()
+    emptyController.selectSlot(.latitude, index: 0)
+    emptyController.selectFormat(.dms)
+    emptyController.selectFormat(.dd)
+    emptyController.selectFormat(.ddm)
+    #expect(!emptyController.hasUnsavedChanges)
+
+    // Failed paste leaves state untouched.
+    #expect(!emptyController.applyPastedText("invalid"))
+    #expect(!emptyController.hasUnsavedChanges)
+
+    // Typing a digit marks unsaved changes; clearing back to empty resets it.
+    emptyController.enterDigit(4)
+    #expect(emptyController.hasUnsavedChanges)
+    emptyController.clearActiveAxis()
+    #expect(!emptyController.hasUnsavedChanges)
+
+    // Existing coordinate: format-only switches stay clean; hemisphere and digit round-trips revert cleanly.
+    let initial = CLLocationCoordinate2D(latitude: 46.1378, longitude: -1.1792)
+    let populated = MarineCoordinateMaskController(initialCoordinate: initial, format: .ddm)
+    #expect(!populated.hasUnsavedChanges)
+
+    populated.selectFormat(.dms)
+    #expect(!populated.hasUnsavedChanges)
+    populated.selectFormat(.dd)
+    #expect(!populated.hasUnsavedChanges)
+    populated.selectFormat(.ddm)
+    #expect(!populated.hasUnsavedChanges)
+
+    populated.toggleHemisphere(for: .latitude)
+    #expect(populated.hasUnsavedChanges)
+    populated.toggleHemisphere(for: .latitude)
+    #expect(!populated.hasUnsavedChanges)
+
+    // Edit first latitude digit (4 -> 5 -> 4) to verify digit round-trip reverts cleanly.
+    populated.selectSlot(.latitude, index: 0)
+    populated.enterDigit(5)
+    #expect(populated.hasUnsavedChanges)
+    populated.selectSlot(.latitude, index: 0)
+    populated.enterDigit(4)
+    #expect(!populated.hasUnsavedChanges)
+
+    #expect(populated.applyPastedText("48° 23.456' N, 004° 29.123' W"))
+    #expect(populated.hasUnsavedChanges)
+
+    // Invalid initial coordinate behaves like an empty controller for unsaved-change tracking.
+    let invalidInitial = MarineCoordinateMaskController(
+      initialCoordinate: kCLLocationCoordinate2DInvalid,
+      format: .ddm
+    )
+    #expect(!invalidInitial.hasUnsavedChanges)
+    invalidInitial.selectFormat(.dms)
+    #expect(!invalidInitial.hasUnsavedChanges)
+    invalidInitial.enterDigit(1)
+    #expect(invalidInitial.hasUnsavedChanges)
+  }
+
+  @Test("deleteBackward returns true only when a slot is erased or the cursor moves")
+  func deleteBackwardReturnValue() {
+    let controller = MarineCoordinateMaskController(format: .ddm)
+
+    // Already empty at latitude index 0 -> no-op.
+    #expect(!controller.deleteBackward())
+
+    // Clearing paste feedback alone must not report a backspace mutation.
+    #expect(!controller.applyPastedText("invalid"))
+    #expect(!controller.deleteBackward())
+    #expect(controller.pasteFeedback == nil)
+
+    // Empty latitude slot 0 with a digit in a later slot -> still a no-op at index 0.
+    controller.selectSlot(.latitude, index: 1)
+    controller.enterDigit(6)
+    controller.selectSlot(.latitude, index: 0)
+    #expect(!controller.deleteBackward())
+
+    // Guarded longitude index 0 (empty, without sequential cross-over from latitude) -> no-op.
+    controller.jumpToOtherAxis()
+    #expect(controller.cursor == CoordinateMaskCursor(axis: .longitude, index: 0))
+    #expect(!controller.deleteBackward())
+
+    // Sequential entry -> backspace returns true until boundary, then false.
+    controller.selectSlot(.latitude, index: 0)
+    controller.clearActiveAxis()
+    enterDigits("46", into: controller)
+    #expect(controller.deleteBackward())
+    #expect(controller.deleteBackward())
+    #expect(!controller.deleteBackward())
+
+    // Terminal longitude digit erases in place and returns true.
+    enterDigits("460826800110752", into: controller)
+    #expect(controller.deleteBackward())
+    #expect(controller.lonSlots[7] == nil)
+  }
+
+  @Test("Latitude and Longitude templates align to the same 8 visual columns across all formats")
+  func templateColumnAlignment() {
+    for format in CoordinateFormat.allCases {
+      let lat = CoordinateMaskTemplate(axis: .latitude, format: format)
+      let lon = CoordinateMaskTemplate(axis: .longitude, format: format)
+      #expect(lat.leadingPlaceholderCount == 1)
+      #expect(lon.leadingPlaceholderCount == 0)
+      #expect(lat.leadingPlaceholderCount + lat.slotCount == lon.leadingPlaceholderCount + lon.slotCount)
+      #expect(lat.leadingPlaceholderCount + lat.slotCount == 8)
+    }
+  }
 }

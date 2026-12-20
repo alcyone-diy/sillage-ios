@@ -42,9 +42,17 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     let destructive: Color
     let destructiveBackground: Color
     let disabledBackground: Color
-    /// Neutral elevated keycap background for active utility keys on custom marine keypads,
+    /// Docked tray background behind custom marine keypads (mirrors the system keyboard surface in Light and Dark Mode).
+    let keypadTrayBackground: Color
+    /// Elevated keycap background for digit keys on custom marine keypads.
+    let keypadDigitBackground: Color
+    /// Neutral keycap background for active utility keys on custom marine keypads,
     /// kept distinct from `disabledBackground` so future Night/Red palettes can style disabled states independently.
     let keypadUtilityBackground: Color
+    /// Recessed keycap background for disabled keypad controls on top of `keypadTrayBackground`.
+    let keypadDisabledBackground: Color
+    /// Recessed well background for inactive digit tiles inside coordinate mask strips (daylight-readable without borders).
+    let maskTileBackground: Color
     let border: Color
 
     // Marine Navigation Vectors
@@ -98,7 +106,17 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     destructive: Color(uiColor: .systemRed),
     destructiveBackground: Color(uiColor: .systemRed).opacity(0.15),
     disabledBackground: Color.gray.opacity(0.15),
-    keypadUtilityBackground: Color(uiColor: .tertiarySystemFill),
+    keypadTrayBackground: Color(UIColor { traitCollection in
+      traitCollection.userInterfaceStyle == .dark ? .systemGroupedBackground : .systemGray5
+    }),
+    keypadDigitBackground: Color(UIColor { traitCollection in
+      traitCollection.userInterfaceStyle == .dark ? .tertiarySystemGroupedBackground : .secondarySystemGroupedBackground
+    }),
+    keypadUtilityBackground: Color(UIColor { traitCollection in
+      traitCollection.userInterfaceStyle == .dark ? .secondarySystemGroupedBackground : .systemGray4
+    }),
+    keypadDisabledBackground: Color(uiColor: .secondarySystemGroupedBackground).opacity(0.45),
+    maskTileBackground: Color(uiColor: .tertiarySystemFill),
     border: Color(uiColor: .separator),
     vectorCOG: Color(red: 1.0, green: 0.0, blue: 1.0), // Magenta
     vectorHDG: Color(UIColor { traitCollection in
@@ -132,6 +150,8 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     /// `grabHandleMinHitHeight`, the enclosing strip provides a `>= minTouchTarget` (66 pt) hit zone with continuous
     /// selection, backed by 66 pt `◀`/`▶` cursor keys.
     let maskDigitTileVisualHeight: CGFloat
+    /// Fallback square size for `UIPasteControl` before the neighboring segmented `Picker` reports its measured height.
+    let pasteControlFallbackHeight: CGFloat
     
     static let cornerRadius: CGFloat = 12.0
     /// Width of a system navigation bar button, used to balance a centered title against it.
@@ -215,6 +235,11 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     // MARK: - Coordinate Mask Editor Metrics
     /// Corner radius for individual digit tiles in the coordinate mask strip.
     static let maskDigitTileCornerRadius: CGFloat = 8.0
+    /// Subtle bottom keycap lip shadow for enabled digit keys on the docked marine keypad.
+    static let keypadKeyShadowRadius: CGFloat = 0.5
+    static let keypadKeyShadowOffset: CGFloat = 1.0
+    /// Pressed fill opacity for tinted keypad actions (Clear, LON/LAT).
+    static let keypadPressedTintOpacity: Double = 0.28
   }
 
   var metrics: Metrics {
@@ -224,7 +249,8 @@ struct MarineTheme: Equatable, Hashable, Sendable {
       handleSize: isGloveMode ? 36.0 : 24.0,
       calloutHeaderBadgeSize: isGloveMode ? 44.0 : 36.0,
       keypadKeyHeight: isGloveMode ? minTouchTarget : 50.0,
-      maskDigitTileVisualHeight: isGloveMode ? 54.0 : 46.0
+      maskDigitTileVisualHeight: isGloveMode ? 54.0 : 46.0,
+      pasteControlFallbackHeight: isGloveMode ? 50.0 : 36.0
     )
   }
 

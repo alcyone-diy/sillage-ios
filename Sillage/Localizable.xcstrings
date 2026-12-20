@@ -3899,16 +3899,6 @@
         }
       }
     },
-    "Latitude hemisphere" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hémisphère de latitude"
-          }
-        }
-      }
-    },
     "Latitude required" : {
       "localizations" : {
         "fr" : {
@@ -4055,16 +4045,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Longitude"
-          }
-        }
-      }
-    },
-    "Longitude hemisphere" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hémisphère de longitude"
           }
         }
       }

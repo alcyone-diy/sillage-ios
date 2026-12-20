@@ -16,7 +16,7 @@ import UIKit
 ///
 /// - Read-only (`isEditing == false`): displays Latitude and Longitude in `displayFormat` (DDM by default)
 ///   with a borderless copy button and `.contextMenu`.
-/// - Editing (`isEditing == true`): renders a compact disclosure row displaying Latitude and Longitude in the
+/// - Editing (`isEditing == true`): renders a compact editable row displaying Latitude and Longitude in the
 ///   active `editorState.format` (opening `MarineCoordinateMaskEditorSheet` via `onEditCoordinatesRequested`)
 ///   alongside an optional native chart-adjustment action row.
 struct MarineCoordinateSection: View {
@@ -84,10 +84,10 @@ struct MarineCoordinateSection: View {
         Spacer(minLength: MarineTheme.Spacing.small)
 
         if onEditCoordinatesRequested != nil {
-          Image(systemName: "chevron.right")
-            .marineFont(.footnote)
-            .fontWeight(.semibold)
-            .foregroundStyle(marineTheme.colors.textSecondary)
+          // Use an edit icon rather than `chevron.right` because tapping opens a modal sheet, not a NavigationStack push.
+          Image(marineIcon: .edit)
+            .marineFont(.body)
+            .foregroundStyle(marineTheme.colors.primary)
         }
       }
       // Match readOnlyRow's minimum height so toggling Edit <-> Read-only never jumps vertically in Glove Mode.

@@ -22,6 +22,20 @@ enum CoordinateMaskKeyAction: Equatable, Sendable {
   case switchAxis
   case setHemisphere(CoordinateHemisphere)
   case confirm
+  case cancel
+  case copy
+  case paste
+
+  /// Only cursor stepping and deletion repeat when held; digits and one-shot actions ignore `.repeat`
+  /// so resting a finger on a hardware key cannot overwrite multiple mask tiles or double-confirm.
+  var allowsKeyRepeat: Bool {
+    switch self {
+    case .deleteBackward, .moveLeft, .moveRight:
+      return true
+    case .enterDigit, .focusAxis, .switchAxis, .setHemisphere, .confirm, .cancel, .copy, .paste:
+      return false
+    }
+  }
 }
 
 /// Full-featured modal coordinate editor built around a fixed-width digit mask and dedicated 4×4 marine keypad.
@@ -36,6 +50,7 @@ struct MarineCoordinateMaskEditorSheet: View {
   private let onConfirm: (CLLocationCoordinate2D, CoordinateFormat) -> Void
 
   @FocusState private var isKeyboardFocused: Bool
+  @State private var formatPickerHeight: CGFloat = 0
   @State private var isCopied: Bool = false
   @State private var copyActionCount: Int = 0
   @State private var pasteSuccessCount: Int = 0
@@ -78,10 +93,7 @@ struct MarineCoordinateMaskEditorSheet: View {
         ScrollViewReader { scrollProxy in
           ScrollView {
             VStack(spacing: MarineTheme.Spacing.small) {
-              utilityBar
-              feedbackBanner
-                .animation(.easeInOut(duration: 0.2), value: isCopied)
-                .animation(.easeInOut(duration: 0.2), value: controller.pasteFeedback)
+              formatBar
               axisCard(for: .latitude)
                 .id(Self.cardID(for: .latitude))
               axisCard(for: .longitude)
@@ -99,6 +111,15 @@ struct MarineCoordinateMaskEditorSheet: View {
             }
           }
         }
+        // Overlay toast avoids shifting the coordinate cards vertically under the user's fingers on Copy/Paste.
+        .overlay(alignment: .bottom) {
+          feedbackToast
+            .padding(.horizontal, MarineTheme.Spacing.medium)
+            .padding(.bottom, MarineTheme.Spacing.small)
+            .animation(.easeInOut(duration: 0.2), value: isCopied)
+            .animation(.easeInOut(duration: 0.2), value: controller.pasteFeedback)
+            .allowsHitTesting(false)
+        }
 
         Divider()
 
@@ -115,8 +136,9 @@ struct MarineCoordinateMaskEditorSheet: View {
           },
           onDeleteBackward: {
             clearCopyBanner()
-            controller.deleteBackward()
+            let didDelete = controller.deleteBackward()
             isKeyboardFocused = true
+            return didDelete
           },
           onToggleHemisphere: {
             clearCopyBanner()
@@ -146,7 +168,7 @@ struct MarineCoordinateMaskEditorSheet: View {
         .padding(.bottom, MarineTheme.Spacing.medium)
         .frame(maxWidth: MarineTheme.Metrics.modalContentMaxWidth)
         .frame(maxWidth: .infinity)
-        .background(marineTheme.colors.panelBackground)
+        .background(marineTheme.colors.keypadTrayBackground.ignoresSafeArea(edges: .bottom))
       }
       .background(marineTheme.colors.panelBackground.ignoresSafeArea())
       .navigationTitle("Coordinates")
@@ -163,6 +185,9 @@ struct MarineCoordinateMaskEditorSheet: View {
         handleKeyPress(keyPress)
       }
     }
+    // Why gated on `hasUnsavedChanges`: prevents rough-sea or scroll-induced swipe-down from silently discarding
+    // typed digits, while keeping an untouched editor effortless to dismiss with a standard iOS swipe.
+    .interactiveDismissDisabled(controller.hasUnsavedChanges)
     .sensoryFeedback(.impact(weight: .medium), trigger: copyActionCount)
     .sensoryFeedback(.success, trigger: pasteSuccessCount)
     .sensoryFeedback(.warning, trigger: pasteErrorCount)
@@ -181,20 +206,10 @@ struct MarineCoordinateMaskEditorSheet: View {
     }
   }
 
-  // MARK: - Utility Bar (Single Line, 375 pt Glove Mode Safe)
+  // MARK: - Format Picker & Smart Paste
 
-  private var utilityBar: some View {
-    HStack(spacing: MarineTheme.Spacing.small) {
-      formatMenu
-      copyButton
-      pasteButton
-    }
-    // Why `.xxxLarge`: keeps Format menu, Copy button, and system PasteButton on one clean row at 375 pt in Glove Mode.
-    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-  }
-
-  private var formatMenu: some View {
-    Menu {
+  private var formatBar: some View {
+    HStack(spacing: MarineTheme.Spacing.medium) {
       Picker(
         "Coordinate format",
         selection: Binding(
@@ -203,99 +218,50 @@ struct MarineCoordinateMaskEditorSheet: View {
         )
       ) {
         ForEach(CoordinateFormat.allCases) { option in
-          VStack(alignment: .leading) {
-            Text(verbatim: Self.maskPattern(for: option))
-            Text(verbatim: option.localizedName)
-          }
-          .tag(option)
+          Text(verbatim: option.shortPattern)
+            .tag(option)
         }
       }
-    } label: {
-      HStack(spacing: MarineTheme.Spacing.tiny) {
-        Text(verbatim: Self.maskPattern(for: controller.format))
-          .marineFont(.subheadline)
-          .fontWeight(.semibold)
-          .monospacedDigit()
-          .lineLimit(1)
-          .minimumScaleFactor(MarineTheme.Metrics.compactTextScaleFactor)
-
-        Spacer(minLength: MarineTheme.Spacing.tiny)
-
-        Image(systemName: "chevron.up.chevron.down")
-          .marineFont(.caption)
-          .foregroundStyle(marineTheme.colors.textSecondary)
-      }
-      .foregroundStyle(marineTheme.colors.textPrimary)
-      .padding(.horizontal, MarineTheme.Spacing.small)
-      .frame(maxWidth: .infinity, minHeight: marineTheme.minTouchTarget)
-      .background(
-        marineTheme.colors.surfaceBackground,
-        in: RoundedRectangle(cornerRadius: MarineTheme.Metrics.cornerRadius, style: .continuous)
-      )
-      .overlay {
-        RoundedRectangle(cornerRadius: MarineTheme.Metrics.cornerRadius, style: .continuous)
-          .strokeBorder(marineTheme.colors.border, lineWidth: MarineTheme.Metrics.borderWidth)
-      }
-      .contentShape(Rectangle())
-    }
-    .accessibilityLabel("Coordinate format")
-  }
-
-  private var copyButton: some View {
-    let isEnabled = controller.canConfirm
-
-    return Button {
-      copyCoordinateToClipboard()
-    } label: {
-      Image(marineIcon: isCopied ? .save : .copy)
-        .marineFont(.headline)
-        .bold(isCopied)
-        .foregroundStyle(
-          isEnabled
-            ? (isCopied ? marineTheme.colors.primary : marineTheme.colors.textPrimary)
-            : marineTheme.colors.inactive
-        )
-        .contentTransition(.symbolEffect(.replace))
-        .frame(minWidth: marineTheme.minTouchTarget, minHeight: marineTheme.minTouchTarget)
-        .background(
-          isEnabled ? marineTheme.colors.surfaceBackground : marineTheme.colors.disabledBackground,
-          in: RoundedRectangle(cornerRadius: MarineTheme.Metrics.cornerRadius, style: .continuous)
-        )
-        .overlay {
-          RoundedRectangle(cornerRadius: MarineTheme.Metrics.cornerRadius, style: .continuous)
-            .strokeBorder(
-              isCopied ? marineTheme.colors.primary : marineTheme.colors.border,
-              lineWidth: isCopied ? MarineTheme.Metrics.activeBorderWidth : MarineTheme.Metrics.borderWidth
-            )
+      .pickerStyle(.segmented)
+      .controlSize(marineTheme.isGloveMode ? .large : .regular)
+      .onGeometryChange(for: CGFloat.self) { proxy in
+        proxy.size.height
+      } action: { height in
+        if height > 0, abs(formatPickerHeight - height) > 0.5 {
+          formatPickerHeight = height
         }
-        .contentShape(Rectangle())
+      }
+      .accessibilityLabel("Coordinate format")
+
+      pasteButton
     }
-    .buttonStyle(.plain)
-    .disabled(!isEnabled)
-    .animation(.easeInOut(duration: 0.2), value: isCopied)
-    .accessibilityLabel(isCopied ? Text("Coordinates copied") : Text("Copy coordinates"))
+    // Why `.xxxLarge`: keeps the 3 format segments (`D° M' S"`) and icon-only `UIPasteControl` on one clean row at 375 pt.
+    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
   }
 
   private var pasteButton: some View {
-    // Why system `PasteButton` with `.controlSize(.large)` and `.labelStyle(.iconOnly)`:
-    // `UIPasteControl` reads the clipboard out-of-process, avoiding the iOS paste permission alert whose small
-    // native buttons are much harder to tap with wet fingers/gloves than `UIPasteControl`'s ~50 pt `.large` cap
-    // (same OS-ceiling exception as system navigation bar buttons). Using `.large` everywhere exceeds 44 pt in
-    // standard mode, and `.iconOnly` pairs cleanly with `copyButton` while preventing `"DD° MM' SS.s\""` from
-    // truncating on a 375 pt iPhone SE at `.xxxLarge`.
-    PasteButton(payloadType: String.self) { items in
+    // Why `UIPasteControl` wrapped in `MarinePasteControl` rather than SwiftUI `PasteButton`:
+    // `PasteButton` ignores `.frame(height:)` and stays shorter than a `.large` segmented `Picker` in Glove Mode,
+    // whereas `UIPasteControl` fills the exact measured height of the neighboring `Picker` while still reading the
+    // clipboard out-of-process with zero iOS paste permission alert.
+    let side = formatPickerHeight > 0 ? formatPickerHeight : marineTheme.metrics.pasteControlFallbackHeight
+
+    return MarinePasteControl(
+      side: side,
+      cornerRadius: MarineTheme.Metrics.cornerRadius,
+      backgroundColor: marineTheme.colors.primary,
+      foregroundColor: marineTheme.colors.onPrimary
+    ) { items in
       handlePastedStrings(items)
     }
-    .labelStyle(.iconOnly)
-    .buttonBorderShape(.roundedRectangle(radius: MarineTheme.Metrics.cornerRadius))
-    .controlSize(.large)
-    .tint(marineTheme.colors.primary)
+    // `UIPasteControl.configuration` is read-only after init, so recreate the control only when the theme palette changes.
+    .id(marineTheme.palette)
   }
 
   @ViewBuilder
-  private var feedbackBanner: some View {
+  private var feedbackToast: some View {
     if isCopied {
-      statusRow(
+      toastPill(
         icon: .select,
         message: "Coordinates copied",
         tint: marineTheme.colors.primary
@@ -303,13 +269,13 @@ struct MarineCoordinateMaskEditorSheet: View {
     } else if let feedback = controller.pasteFeedback {
       switch feedback {
       case .pasted:
-        statusRow(
+        toastPill(
           icon: .select,
           message: "Coordinates pasted",
           tint: marineTheme.colors.primary
         )
       case .invalidClipboard:
-        statusRow(
+        toastPill(
           icon: .warningFill,
           message: "No valid coordinates in clipboard",
           tint: marineTheme.colors.error
@@ -318,18 +284,34 @@ struct MarineCoordinateMaskEditorSheet: View {
     }
   }
 
-  private func statusRow(icon: MarineIcon, message: LocalizedStringKey, tint: Color) -> some View {
-    HStack(alignment: .firstTextBaseline, spacing: MarineTheme.Spacing.tiny) {
+  private func toastPill(icon: MarineIcon, message: LocalizedStringKey, tint: Color) -> some View {
+    HStack(spacing: MarineTheme.Spacing.small) {
       Image(marineIcon: icon)
         .marineFont(.caption)
         .accessibilityHidden(true)
       Text(message)
         .marineFont(.caption)
-      Spacer(minLength: 0)
+        .fontWeight(.semibold)
+        .lineLimit(2)
+        .minimumScaleFactor(MarineTheme.Metrics.compactTextScaleFactor)
+        .multilineTextAlignment(.leading)
     }
     .foregroundStyle(tint)
-    .padding(.horizontal, MarineTheme.Spacing.tiny)
-    .transition(.opacity)
+    .padding(.horizontal, MarineTheme.Spacing.medium)
+    .padding(.vertical, MarineTheme.Spacing.small)
+    .background(marineTheme.colors.surfaceBackground, in: Capsule())
+    .overlay {
+      Capsule()
+        .strokeBorder(marineTheme.colors.border, lineWidth: MarineTheme.Metrics.borderWidth)
+    }
+    .shadow(
+      color: marineTheme.colors.shadow,
+      radius: MarineTheme.Metrics.shadowRadius,
+      y: MarineTheme.Metrics.shadowOffset
+    )
+    // Match the modal's Dynamic Type ceiling so long localized messages never cover the Longitude card.
+    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    .transition(.move(edge: .bottom).combined(with: .opacity))
   }
 
   // MARK: - Axis Card
@@ -341,44 +323,41 @@ struct MarineCoordinateMaskEditorSheet: View {
     let hemisphere = controller.hemisphere(for: axis)
     let shape = RoundedRectangle(cornerRadius: MarineTheme.Metrics.cornerRadius, style: .continuous)
 
-    return VStack(alignment: .leading, spacing: MarineTheme.Spacing.small) {
-      HStack(alignment: .center, spacing: MarineTheme.Spacing.small) {
-        HStack(spacing: MarineTheme.Spacing.small) {
-          axisTitleText(for: axis)
-            .marineFont(.subheadline)
-            .fontWeight(.semibold)
-            .foregroundStyle(axisHeaderColor(isActive: isActive, hasError: error != nil))
+    return VStack(alignment: .leading, spacing: MarineTheme.Spacing.tiny) {
+      HStack(alignment: .firstTextBaseline, spacing: MarineTheme.Spacing.small) {
+        axisTitleText(for: axis)
+          .marineFont(.subheadline)
+          .fontWeight(.semibold)
+          .foregroundStyle(axisHeaderColor(isActive: isActive, hasError: error != nil))
+          .lineLimit(1)
+          .minimumScaleFactor(MarineTheme.Metrics.compactTextScaleFactor)
+
+        if hasGhostZeros {
+          Text("Trailing zeros")
+            .marineFont(.caption2)
+            .foregroundStyle(marineTheme.colors.textSecondary)
             .lineLimit(1)
             .minimumScaleFactor(MarineTheme.Metrics.compactTextScaleFactor)
-
-          if hasGhostZeros {
-            Text("Trailing zeros")
-              .marineFont(.caption2)
-              .foregroundStyle(marineTheme.colors.textSecondary)
-              .lineLimit(1)
-              .minimumScaleFactor(MarineTheme.Metrics.compactTextScaleFactor)
-              .padding(.horizontal, MarineTheme.Spacing.small)
-              .padding(.vertical, MarineTheme.Spacing.tiny)
-              .background(marineTheme.colors.panelBackground, in: Capsule())
-              .overlay {
-                Capsule()
-                  .strokeBorder(marineTheme.colors.border, lineWidth: MarineTheme.Metrics.borderWidth)
-              }
-          }
-
-          Spacer(minLength: MarineTheme.Spacing.tiny)
-        }
-        .frame(minHeight: marineTheme.minTouchTarget)
-        .contentShape(Rectangle())
-        .onTapGesture {
-          if !isActive {
-            selectionFeedbackCount &+= 1
-            controller.selectSlot(axis, index: 0)
-          }
-          isKeyboardFocused = true
         }
 
-        hemisphereButton(for: axis, hemisphere: hemisphere, isActive: isActive)
+        Spacer(minLength: MarineTheme.Spacing.tiny)
+
+        // Display-only cardinal indicator: hemisphere toggling lives on the dedicated 66 pt keypad key so the
+        // card header stays compact and both Latitude and Longitude remain visible together without scrolling.
+        Text(verbatim: hemisphere.localizedSymbol)
+          .marineFont(.headline)
+          .fontWeight(.bold)
+          .foregroundStyle(isActive ? marineTheme.colors.primary : marineTheme.colors.textPrimary)
+      }
+      .padding(.horizontal, MarineTheme.Spacing.tiny)
+      .contentShape(Rectangle())
+      .onTapGesture {
+        clearCopyBanner()
+        if !isActive {
+          selectionFeedbackCount &+= 1
+          controller.selectSlot(axis, index: 0)
+        }
+        isKeyboardFocused = true
       }
 
       MarineCoordinateMaskStrip(
@@ -400,13 +379,12 @@ struct MarineCoordinateMaskEditorSheet: View {
     .padding(.vertical, MarineTheme.Spacing.small)
     .background(marineTheme.colors.surfaceBackground, in: shape)
     .overlay {
-      shape.strokeBorder(
-        axisBorderColor(isActive: isActive, hasError: error != nil),
-        lineWidth: isActive ? MarineTheme.Metrics.activeBorderWidth : MarineTheme.Metrics.borderWidth
-      )
+      if let borderColor = axisBorderColor(isActive: isActive, hasError: error != nil) {
+        shape.strokeBorder(borderColor, lineWidth: MarineTheme.Metrics.activeBorderWidth)
+      }
     }
     // Why `.xxxLarge`: on a 375 pt iPhone SE in French, `"Longitude"` + `"Zéros finaux"` + `"W"` crowd and
-    // truncate above `.xxxLarge`; matching `utilityBar`, strip, and keypad keeps the modal scale consistent.
+    // truncate above `.xxxLarge`; matching picker, strip, and keypad keeps the modal scale consistent.
     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
   }
 
@@ -417,44 +395,6 @@ struct MarineCoordinateMaskEditorSheet: View {
     } else {
       Text("Longitude")
     }
-  }
-
-  private func hemisphereButton(
-    for axis: CoordinateAxis,
-    hemisphere: CoordinateHemisphere,
-    isActive: Bool
-  ) -> some View {
-    let shape = RoundedRectangle(
-      cornerRadius: MarineTheme.Metrics.maskDigitTileCornerRadius,
-      style: .continuous
-    )
-
-    return Button {
-      clearCopyBanner()
-      selectionFeedbackCount &+= 1
-      controller.toggleHemisphere(for: axis)
-      isKeyboardFocused = true
-    } label: {
-      Text(verbatim: hemisphere.localizedSymbol)
-        .marineFont(.headline)
-        .fontWeight(.bold)
-        .foregroundStyle(isActive ? marineTheme.colors.primary : marineTheme.colors.textPrimary)
-        .padding(.horizontal, MarineTheme.Spacing.tiny)
-        .frame(minWidth: marineTheme.minTouchTarget, minHeight: marineTheme.minTouchTarget)
-        .background(
-          isActive ? marineTheme.colors.secondaryActionBackground : marineTheme.colors.panelBackground,
-          in: shape
-        )
-        .overlay {
-          shape.strokeBorder(
-            isActive ? marineTheme.colors.primaryFaded : marineTheme.colors.border,
-            lineWidth: MarineTheme.Metrics.borderWidth
-          )
-        }
-        .contentShape(shape)
-    }
-    .buttonStyle(.plain)
-    .accessibilityLabel(axis == .latitude ? Text("Latitude hemisphere") : Text("Longitude hemisphere"))
   }
 
   @ViewBuilder
@@ -509,11 +449,11 @@ struct MarineCoordinateMaskEditorSheet: View {
     return isActive ? marineTheme.colors.primary : marineTheme.colors.textSecondary
   }
 
-  private func axisBorderColor(isActive: Bool, hasError: Bool) -> Color {
+  private func axisBorderColor(isActive: Bool, hasError: Bool) -> Color? {
     if hasError {
       return marineTheme.colors.error
     }
-    return isActive ? marineTheme.colors.primary : marineTheme.colors.border
+    return isActive ? marineTheme.colors.primaryFaded : nil
   }
 
   private func selectFormat(_ newFormat: CoordinateFormat) {
@@ -556,6 +496,20 @@ struct MarineCoordinateMaskEditorSheet: View {
     dismiss()
   }
 
+  private func handleHardwarePaste() {
+    defer { isKeyboardFocused = true }
+    guard UIPasteboard.general.hasStrings else {
+      handlePastedStrings([])
+      return
+    }
+    // `hasStrings` does not trigger the iOS paste prompt. If it is true yet `strings` is nil or empty,
+    // the user declined the system paste alert: stay silent rather than showing a false invalid-clipboard error.
+    guard let strings = UIPasteboard.general.strings, !strings.isEmpty else {
+      return
+    }
+    handlePastedStrings(strings)
+  }
+
   private func handleKeyPress(_ keyPress: KeyPress) -> KeyPress.Result {
     guard let action = Self.keyAction(
       key: keyPress.key,
@@ -563,6 +517,10 @@ struct MarineCoordinateMaskEditorSheet: View {
       modifiers: keyPress.modifiers
     ) else {
       return .ignored
+    }
+
+    if keyPress.phase == .repeat && !action.allowsKeyRepeat {
+      return .handled
     }
 
     switch action {
@@ -589,6 +547,12 @@ struct MarineCoordinateMaskEditorSheet: View {
       if controller.canConfirm {
         confirmSelection()
       }
+    case .cancel:
+      dismiss()
+    case .copy:
+      copyCoordinateToClipboard()
+    case .paste:
+      handleHardwarePaste()
     }
 
     return .handled
@@ -600,24 +564,31 @@ struct MarineCoordinateMaskEditorSheet: View {
     axis == .latitude ? "latCard" : "lonCard"
   }
 
-  /// Fixed-width mask notation label displayed in the coordinate editor format menu.
-  static func maskPattern(for format: CoordinateFormat) -> String {
-    switch format {
-    case .ddm:
-      return "DD° MM.mmm'"
-    case .dms:
-      return "DD° MM' SS.s\""
-    case .dd:
-      return "DD.ddddd°"
-    }
-  }
-
-  /// Maps a hardware keyboard event into a coordinate-mask editor action, ignoring Command/Control shortcuts.
+  /// Maps a hardware keyboard event into a coordinate-mask editor action.
+  /// Recognizes `⌘C` / `⌘V` clipboard shortcuts and `Esc` to cancel while ignoring other system shortcuts.
   static func keyAction(
     key: KeyEquivalent,
     characters: String,
     modifiers: EventModifiers
   ) -> CoordinateMaskKeyAction? {
+    if modifiers.contains(.command) {
+      guard modifiers.isDisjoint(with: [.control, .option, .shift]) else {
+        return nil
+      }
+      let commandChar = characters.isEmpty ? String(key.character) : characters
+      guard commandChar.count == 1 else {
+        return nil
+      }
+      switch commandChar.lowercased() {
+      case "c":
+        return .copy
+      case "v":
+        return .paste
+      default:
+        return nil
+      }
+    }
+
     guard modifiers.isDisjoint(with: [.command, .control, .option]) else {
       return nil
     }
@@ -637,6 +608,8 @@ struct MarineCoordinateMaskEditorSheet: View {
       return .switchAxis
     case .return:
       return .confirm
+    case .escape:
+      return .cancel
     default:
       break
     }
@@ -665,6 +638,102 @@ struct MarineCoordinateMaskEditorSheet: View {
   }
 }
 
+// MARK: - Height-Matched Native Paste Control
+
+@MainActor
+private struct MarinePasteControl: UIViewRepresentable {
+  let side: CGFloat
+  let cornerRadius: CGFloat
+  let backgroundColor: Color
+  let foregroundColor: Color
+  let onPaste: ([String]) -> Void
+
+  func makeCoordinator() -> Coordinator {
+    Coordinator(onPaste: onPaste)
+  }
+
+  func makeUIView(context: Context) -> UIPasteControl {
+    let configuration = UIPasteControl.Configuration()
+    configuration.displayMode = .iconOnly
+    if #available(iOS 26.0, *) {
+      // Match the capsule pill silhouette of the iOS 26 Liquid Glass segmented picker.
+      configuration.cornerStyle = .capsule
+    } else {
+      configuration.cornerStyle = .fixed
+      configuration.cornerRadius = cornerRadius
+    }
+    configuration.baseBackgroundColor = UIColor(backgroundColor)
+    configuration.baseForegroundColor = UIColor(foregroundColor)
+
+    let control = UIPasteControl(configuration: configuration)
+    control.target = context.coordinator
+    return control
+  }
+
+  func updateUIView(_ uiView: UIPasteControl, context: Context) {
+    context.coordinator.onPaste = onPaste
+    uiView.target = context.coordinator
+  }
+
+  func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIPasteControl, context: Context) -> CGSize? {
+    // `pasteboardd` hides the out-of-process glyph if `UIPasteControl` is squeezed below its `intrinsicContentSize`.
+    // Clamping to at least `intrinsicContentSize` keeps the icon visible in standard mode while still expanding
+    // to match the taller `.large` segmented picker in Glove Mode.
+    let intrinsic = uiView.intrinsicContentSize
+    let minWidth = intrinsic.width > 0 ? intrinsic.width : 0
+    let minHeight = intrinsic.height > 0 ? intrinsic.height : 0
+    return CGSize(
+      width: max(side, minWidth),
+      height: max(side, minHeight)
+    )
+  }
+
+  @MainActor
+  final class Coordinator: NSObject, UIPasteConfigurationSupporting {
+    var pasteConfiguration: UIPasteConfiguration? = UIPasteConfiguration(forAccepting: NSString.self)
+    var onPaste: ([String]) -> Void
+    private var loadTask: Task<Void, Never>?
+
+    init(onPaste: @escaping ([String]) -> Void) {
+      self.onPaste = onPaste
+      super.init()
+    }
+
+    isolated deinit {
+      loadTask?.cancel()
+    }
+
+    func paste(itemProviders: [NSItemProvider]) {
+      let stringProviders = itemProviders.filter { $0.canLoadObject(ofClass: NSString.self) }
+      guard !stringProviders.isEmpty else {
+        onPaste([])
+        return
+      }
+
+      loadTask?.cancel()
+      loadTask = Task { @MainActor [weak self] in
+        var strings: [String] = []
+        for provider in stringProviders {
+          guard !Task.isCancelled else { return }
+          if let text = await Self.loadString(from: provider) {
+            strings.append(text)
+          }
+        }
+        guard !Task.isCancelled else { return }
+        self?.onPaste(strings)
+      }
+    }
+
+    private static func loadString(from provider: NSItemProvider) async -> String? {
+      await withCheckedContinuation { continuation in
+        _ = provider.loadObject(ofClass: NSString.self) { item, _ in
+          continuation.resume(returning: item as? String)
+        }
+      }
+    }
+  }
+}
+
 // MARK: - Sheet Presentation Modifier
 
 @MainActor
@@ -685,8 +754,10 @@ private struct MarineCoordinateEditorSheetModifier: ViewModifier {
           editorState.setCoordinate(coordinate, format: format, notify: true)
         }
         .environment(\.marineTheme, marineTheme)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        // Standard page sheet on iPhone (no grab indicator since there is only one detent)
+        // and compact native form sheet on iPad instead of an oversized empty modal.
+        .presentationSizing(.form)
+        .presentationBackground(marineTheme.colors.panelBackground)
       }
       .onChange(of: isEditing) { _, editing in
         if !editing && isPresented {

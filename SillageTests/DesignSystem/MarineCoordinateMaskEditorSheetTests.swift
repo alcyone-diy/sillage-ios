@@ -43,6 +43,31 @@ struct MarineCoordinateMaskEditorSheetTests {
     #expect(MarineCoordinateMaskEditorSheet.keyAction(key: .tab, characters: "\t", modifiers: []) == .switchAxis)
     #expect(MarineCoordinateMaskEditorSheet.keyAction(key: .return, characters: "\r", modifiers: []) == .confirm)
     #expect(MarineCoordinateMaskEditorSheet.keyAction(key: .return, characters: "\r", modifiers: .numericPad) == .confirm)
+    #expect(MarineCoordinateMaskEditorSheet.keyAction(key: .escape, characters: "\u{1B}", modifiers: []) == .cancel)
+  }
+
+  @Test func clipboardShortcutsMapToCopyAndPaste() {
+    #expect(MarineCoordinateMaskEditorSheet.keyAction(key: KeyEquivalent("c"), characters: "c", modifiers: .command) == .copy)
+    #expect(MarineCoordinateMaskEditorSheet.keyAction(key: KeyEquivalent("c"), characters: "C", modifiers: [.command, .capsLock]) == .copy)
+    #expect(MarineCoordinateMaskEditorSheet.keyAction(key: KeyEquivalent("c"), characters: "", modifiers: .command) == .copy)
+    #expect(MarineCoordinateMaskEditorSheet.keyAction(key: KeyEquivalent("v"), characters: "v", modifiers: .command) == .paste)
+    #expect(MarineCoordinateMaskEditorSheet.keyAction(key: KeyEquivalent("v"), characters: "V", modifiers: [.command, .capsLock]) == .paste)
+    #expect(MarineCoordinateMaskEditorSheet.keyAction(key: KeyEquivalent("v"), characters: "", modifiers: .command) == .paste)
+  }
+
+  @Test func onlyCursorNavigationAndDeletionAllowKeyRepeat() {
+    #expect(CoordinateMaskKeyAction.deleteBackward.allowsKeyRepeat)
+    #expect(CoordinateMaskKeyAction.moveLeft.allowsKeyRepeat)
+    #expect(CoordinateMaskKeyAction.moveRight.allowsKeyRepeat)
+
+    #expect(!CoordinateMaskKeyAction.enterDigit(5).allowsKeyRepeat)
+    #expect(!CoordinateMaskKeyAction.focusAxis(.latitude).allowsKeyRepeat)
+    #expect(!CoordinateMaskKeyAction.switchAxis.allowsKeyRepeat)
+    #expect(!CoordinateMaskKeyAction.setHemisphere(.north).allowsKeyRepeat)
+    #expect(!CoordinateMaskKeyAction.confirm.allowsKeyRepeat)
+    #expect(!CoordinateMaskKeyAction.cancel.allowsKeyRepeat)
+    #expect(!CoordinateMaskKeyAction.copy.allowsKeyRepeat)
+    #expect(!CoordinateMaskKeyAction.paste.allowsKeyRepeat)
   }
 
   @Test func hemisphereKeysAcceptLowercaseUppercaseAndFrenchWest() {
@@ -60,7 +85,10 @@ struct MarineCoordinateMaskEditorSheetTests {
 
   @Test func modifierShortcutsAndUnrelatedCharactersAreIgnored() {
     #expect(MarineCoordinateMaskEditorSheet.keyAction(key: KeyEquivalent("w"), characters: "w", modifiers: .command) == nil)
-    #expect(MarineCoordinateMaskEditorSheet.keyAction(key: KeyEquivalent("c"), characters: "c", modifiers: .command) == nil)
+    #expect(MarineCoordinateMaskEditorSheet.keyAction(key: KeyEquivalent("c"), characters: "c", modifiers: [.command, .shift]) == nil)
+    #expect(MarineCoordinateMaskEditorSheet.keyAction(key: KeyEquivalent("v"), characters: "v", modifiers: [.command, .option]) == nil)
+    #expect(MarineCoordinateMaskEditorSheet.keyAction(key: KeyEquivalent("c"), characters: "c", modifiers: .control) == nil)
+    #expect(MarineCoordinateMaskEditorSheet.keyAction(key: .escape, characters: "\u{1B}", modifiers: .command) == nil)
     #expect(MarineCoordinateMaskEditorSheet.keyAction(key: KeyEquivalent("1"), characters: "1", modifiers: .control) == nil)
     #expect(MarineCoordinateMaskEditorSheet.keyAction(key: KeyEquivalent("n"), characters: "n", modifiers: .option) == nil)
     #expect(MarineCoordinateMaskEditorSheet.keyAction(key: .return, characters: "\r", modifiers: .command) == nil)
@@ -74,10 +102,7 @@ struct MarineCoordinateMaskEditorSheetTests {
     #expect(MarineCoordinateMaskEditorSheet.keyAction(key: KeyEquivalent("١"), characters: "١", modifiers: []) == nil)
   }
 
-  @Test func maskPatternsAndCardIDsMatchSpecification() {
-    #expect(MarineCoordinateMaskEditorSheet.maskPattern(for: .ddm) == "DD° MM.mmm'")
-    #expect(MarineCoordinateMaskEditorSheet.maskPattern(for: .dms) == "DD° MM' SS.s\"")
-    #expect(MarineCoordinateMaskEditorSheet.maskPattern(for: .dd) == "DD.ddddd°")
+  @Test func cardIDsMatchSpecification() {
     #expect(MarineCoordinateMaskEditorSheet.cardID(for: .latitude) == "latCard")
     #expect(MarineCoordinateMaskEditorSheet.cardID(for: .longitude) == "lonCard")
   }

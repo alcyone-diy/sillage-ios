@@ -13,7 +13,8 @@ import SwiftUI
 /// Dedicated 4×4 marine numeric keypad for the fixed-width coordinate mask editor.
 ///
 /// Omits a decimal-separator key (decimal positions are fixed by the mask) and dedicates the trailing column
-/// to nautical actions (`⌫`, `N · S` / `W · E`, `Clear`, `LON ↓` / `LAT ↑`), with `◀` / `▶` cursor steppers
+/// to grouped deletion (`Clear`, `⌫`) and axis navigation (`N · S` / `W · E`, `LON ↓` / `LAT ↑`), keeping
+/// destructive `Clear` at the top corner away from lower-thumb reaches, with `◀` / `▶` cursor steppers
 /// flanking `0`. Key height scales with `MarineTheme` (`50 pt` standard, `66 pt` in Glove Mode) and caps
 /// Dynamic Type at `.xxxLarge` so all four columns remain legible without truncation on `375 pt` displays.
 struct MarineCoordinateMaskKeypad: View {
@@ -26,7 +27,9 @@ struct MarineCoordinateMaskKeypad: View {
   var canMoveRight: Bool = true
 
   let onDigit: (Int) -> Void
-  let onDeleteBackward: () -> Void
+  /// Returns `true` when backspace actually erased a digit or stepped the cursor backward,
+  /// allowing hold-to-repeat to stop cleanly at boundaries without phantom haptics.
+  let onDeleteBackward: () -> Bool
   let onToggleHemisphere: () -> Void
   let onMoveLeft: () -> Void
   let onMoveRight: () -> Void
@@ -37,6 +40,8 @@ struct MarineCoordinateMaskKeypad: View {
   // always trigger tactile feedback without allocating UIKit feedback generators during view init.
   @State private var keyImpactCount: Int = 0
   @State private var selectionFeedbackCount: Int = 0
+  @State private var isBackspacePressed: Bool = false
+  @State private var didRepeatBackspace: Bool = false
 
   var body: some View {
     VStack(spacing: MarineTheme.Spacing.small) {
@@ -44,21 +49,21 @@ struct MarineCoordinateMaskKeypad: View {
         digitKey(1)
         digitKey(2)
         digitKey(3)
-        backspaceKey
+        clearKey
       }
 
       HStack(spacing: MarineTheme.Spacing.small) {
         digitKey(4)
         digitKey(5)
         digitKey(6)
-        hemisphereKey
+        backspaceKey
       }
 
       HStack(spacing: MarineTheme.Spacing.small) {
         digitKey(7)
         digitKey(8)
         digitKey(9)
-        clearKey
+        hemisphereKey
       }
 
       HStack(spacing: MarineTheme.Spacing.small) {
@@ -89,12 +94,42 @@ struct MarineCoordinateMaskKeypad: View {
 
   private var backspaceKey: some View {
     Button {
-      keyImpactCount &+= 1
-      onDeleteBackward()
+      if didRepeatBackspace {
+        didRepeatBackspace = false
+        return
+      }
+      if onDeleteBackward() {
+        keyImpactCount &+= 1
+      }
     } label: {
       Image(systemName: "delete.left")
     }
-    .buttonStyle(MarineCoordinateKeypadButtonStyle(variant: .utility))
+    .buttonStyle(
+      MarineCoordinateKeypadButtonStyle(variant: .utility) { pressed in
+        if pressed {
+          didRepeatBackspace = false
+        }
+        isBackspacePressed = pressed
+      }
+    )
+    .task(id: isBackspacePressed) {
+      if !isBackspacePressed {
+        // Yield so a normal touch-up inside the Button consumes `didRepeatBackspace` synchronously first,
+        // while a drag-out release (which skips `Button.action`) still resets the flag for future taps.
+        await Task.yield()
+        guard !Task.isCancelled else { return }
+        didRepeatBackspace = false
+        return
+      }
+      try? await Task.sleep(for: .milliseconds(400))
+      guard !Task.isCancelled else { return }
+      didRepeatBackspace = true
+      while !Task.isCancelled {
+        guard onDeleteBackward() else { break }
+        keyImpactCount &+= 1
+        try? await Task.sleep(for: .milliseconds(90))
+      }
+    }
     .accessibilityLabel("Delete")
   }
 
@@ -198,6 +233,7 @@ private struct MarineCoordinateKeypadButtonStyle: ButtonStyle {
   }
 
   let variant: Variant
+  var onPressedChanged: ((Bool) -> Void)? = nil
 
   @Environment(\.isEnabled) private var isEnabled
   @Environment(\.marineTheme) private var marineTheme
@@ -207,6 +243,7 @@ private struct MarineCoordinateKeypadButtonStyle: ButtonStyle {
       cornerRadius: MarineTheme.Metrics.cornerRadius,
       style: .continuous
     )
+    let showKeycapShadow = variant == .digit && isEnabled && !configuration.isPressed
 
     configuration.label
       .marineFont(textStyle)
@@ -216,17 +253,16 @@ private struct MarineCoordinateKeypadButtonStyle: ButtonStyle {
       .padding(.horizontal, MarineTheme.Spacing.tiny)
       .frame(maxWidth: .infinity)
       .frame(height: marineTheme.metrics.keypadKeyHeight)
-      .background(backgroundColor, in: shape)
-      .overlay {
-        shape.strokeBorder(borderColor, lineWidth: MarineTheme.Metrics.borderWidth)
-      }
-      .contentShape(shape)
-      .opacity(configuration.isPressed ? MarineTheme.Metrics.pressedOpacity : 1.0)
-      .scaleEffect(configuration.isPressed ? MarineTheme.Metrics.pressedScale : 1.0)
-      .animation(
-        .easeInOut(duration: MarineTheme.Metrics.animationDuration),
-        value: configuration.isPressed
+      .background(backgroundColor(isPressed: configuration.isPressed), in: shape)
+      .shadow(
+        color: showKeycapShadow ? marineTheme.colors.shadow : .clear,
+        radius: MarineTheme.Metrics.keypadKeyShadowRadius,
+        y: MarineTheme.Metrics.keypadKeyShadowOffset
       )
+      .contentShape(shape)
+      .onChange(of: configuration.isPressed) { _, pressed in
+        onPressedChanged?(pressed)
+      }
   }
 
   private var textStyle: MarineTextStyle {
@@ -249,17 +285,21 @@ private struct MarineCoordinateKeypadButtonStyle: ButtonStyle {
     }
   }
 
-  private var backgroundColor: Color {
-    guard isEnabled else { return marineTheme.colors.disabledBackground }
+  private func backgroundColor(isPressed: Bool) -> Color {
+    guard isEnabled else { return marineTheme.colors.keypadDisabledBackground }
     switch variant {
     case .digit:
-      return marineTheme.colors.surfaceBackground
+      return isPressed ? marineTheme.colors.keypadUtilityBackground : marineTheme.colors.keypadDigitBackground
     case .utility:
-      return marineTheme.colors.keypadUtilityBackground
+      return isPressed ? marineTheme.colors.keypadDigitBackground : marineTheme.colors.keypadUtilityBackground
     case .destructive:
-      return marineTheme.colors.destructiveBackground
+      return isPressed
+        ? marineTheme.colors.destructive.opacity(MarineTheme.Metrics.keypadPressedTintOpacity)
+        : marineTheme.colors.destructiveBackground
     case .axisSwitch:
-      return marineTheme.colors.secondaryActionBackground
+      return isPressed
+        ? marineTheme.colors.primary.opacity(MarineTheme.Metrics.keypadPressedTintOpacity)
+        : marineTheme.colors.secondaryActionBackground
     }
   }
 
@@ -272,18 +312,6 @@ private struct MarineCoordinateKeypadButtonStyle: ButtonStyle {
       return marineTheme.colors.destructive
     case .axisSwitch:
       return marineTheme.colors.primary
-    }
-  }
-
-  private var borderColor: Color {
-    guard isEnabled else { return marineTheme.colors.border.opacity(0.6) }
-    switch variant {
-    case .digit, .utility:
-      return marineTheme.colors.border
-    case .destructive:
-      return marineTheme.colors.destructive.opacity(0.35)
-    case .axisSwitch:
-      return marineTheme.colors.primary.opacity(0.35)
     }
   }
 }
