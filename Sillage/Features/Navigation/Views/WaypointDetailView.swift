@@ -94,9 +94,10 @@ struct WaypointDetailView: View {
 
       MarineChartSection(
         isVisible: Binding(
-          get: { viewModel.isVisible },
+          get: { viewModel.isShownOnChart },
           set: { viewModel.setVisible($0) }
         ),
+        isVisibilityDisabled: viewModel.isGoTo,
         // Centering closes the panel, which would throw away an edit in progress: only offered while reading.
         onCenter: canCenterOnChart ? { centerOnChart() } : nil
       )
@@ -274,7 +275,7 @@ struct WaypointDetailView: View {
   private func centerOnChart() {
     guard let coordinate = viewModel.currentCoordinate else { return }
     // A hidden waypoint would be framed but invisible: make it visible first.
-    if !viewModel.isVisible {
+    if !viewModel.isShownOnChart {
       viewModel.setVisible(true)
     }
     chartViewModel?.centerCamera(on: coordinate)

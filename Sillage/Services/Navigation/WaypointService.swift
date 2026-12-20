@@ -14,7 +14,7 @@ import GRDB
 import OSLog
 import Observation
 
-public enum WaypointError: LocalizedError {
+public enum WaypointError: LocalizedError, Equatable, Sendable {
   case notFound
 
   public var errorDescription: String? {
@@ -161,6 +161,17 @@ public final class WaypointService {
     } catch {
       return "\(String(localized: "Waypoint")) \(currentWaypoints.count + 1)"
     }
+  }
+
+  public func setWaypointVisibility(id: String, isVisible: Bool) async throws {
+    let updated = try await databaseManager.write { db -> Bool in
+      guard var record = try WaypointRecord.fetchOne(db, key: id) else { return false }
+      record.isVisible = isVisible
+      try record.update(db)
+      return true
+    }
+    guard updated else { throw WaypointError.notFound }
+    Logger.database.info("Updated visibility for waypoint \(id, privacy: .public) to \(isVisible, privacy: .public)")
   }
 
   public func deleteWaypoint(id: String) async throws {

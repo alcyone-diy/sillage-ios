@@ -54,38 +54,57 @@ struct WaypointListView: View {
             .marineListCell()
         } else {
           ForEach(waypointService.currentWaypoints) { waypoint in
+            let isGoTo = activeNavigationService.goToWaypointID == waypoint.id
+
             NavigationLink(value: PanelManagerViewModel.CommandDestination.waypointDetail(waypoint.id, waypoint: waypoint)) {
               WaypointRowView(
                 waypoint: waypoint,
-                isGoTo: activeNavigationService.goToWaypointID == waypoint.id
+                isGoTo: isGoTo
               )
             }
-              .swipeActions(edge: .leading) {
-                if activeNavigationService.goToWaypointID == waypoint.id {
-                  Button {
-                    goToAction.stop()
-                  } label: {
-                    Label("Stop", systemImage: MarineIcon.stop.rawValue)
-                  }
-                  .tint(marineTheme.colors.cancelAction)
-                } else {
-                  Button {
-                    goToAction.start(waypointID: waypoint.id)
-                  } label: {
-                    Label("Go To", systemImage: MarineIcon.waypoint.rawValue)
-                  }
-                  .tint(.blue)
-                }
-              }
-              .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                Button(role: .destructive) {
-                  waypointToDelete = waypoint
+            // No full swipe on the active Go To row: stopping Go To has no confirmation dialog, so a long swipe
+            // aiming for the secondary button must not drop active navigation by accident.
+            .swipeActions(edge: .leading, allowsFullSwipe: !isGoTo) {
+              if isGoTo {
+                Button {
+                  goToAction.stop()
                 } label: {
-                  Label("Delete", systemImage: MarineIcon.delete.rawValue)
+                  Label("Stop", systemImage: MarineIcon.stop.rawValue)
                 }
-                .tint(marineTheme.colors.destructive)
+                .tint(marineTheme.colors.cancelAction)
+              } else {
+                Button {
+                  goToAction.start(waypointID: waypoint.id)
+                } label: {
+                  Label("Go To", systemImage: MarineIcon.waypoint.rawValue)
+                }
+                .tint(marineTheme.colors.primary)
               }
-              .marineListCell()
+
+              // Declared after Go To/Stop on purpose: the first button is the one a full swipe triggers, and hiding
+              // a waypoint is secondary (reversible, no confirmation needed).
+              let isShown = isGoTo || waypoint.isVisible
+              Button {
+                setVisibility(!waypoint.isVisible, for: waypoint)
+              } label: {
+                Label(
+                  isShown ? "Hide" : "Show",
+                  systemImage: (isShown ? MarineIcon.visibilityOff : MarineIcon.visibilityOn).rawValue
+                )
+              }
+              // The active Go To target is always drawn on the chart, so hiding it would have no immediate effect.
+              .tint(isGoTo ? marineTheme.colors.unavailable(marineTheme.colors.inactive) : marineTheme.colors.inactive)
+              .disabled(isGoTo)
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+              Button(role: .destructive) {
+                waypointToDelete = waypoint
+              } label: {
+                Label("Delete", systemImage: MarineIcon.delete.rawValue)
+              }
+              .tint(marineTheme.colors.destructive)
+            }
+            .marineListCell()
           }
         }
       } header: {
@@ -126,6 +145,19 @@ struct WaypointListView: View {
       Button("OK", role: .cancel) { }
     } message: { error in
       Text(error.localizedDescription)
+    }
+  }
+
+  private func setVisibility(_ isVisible: Bool, for waypoint: Waypoint) {
+    let waypointService = self.waypointService
+    let waypointID = waypoint.id
+    let activeError = $activeError
+    Task { @MainActor [weak waypointService] in
+      do {
+        try await waypointService?.setWaypointVisibility(id: waypointID, isVisible: isVisible)
+      } catch {
+        activeError.wrappedValue = error
+      }
     }
   }
 
@@ -178,23 +210,34 @@ struct WaypointListView: View {
 struct WaypointRowView: View {
   let waypoint: Waypoint
   let isGoTo: Bool
-  
+  @Environment(\.marineTheme) private var marineTheme
+
   var body: some View {
-    HStack {
-      VStack(alignment: .leading, spacing: 4) {
+    HStack(spacing: MarineTheme.Spacing.medium) {
+      VStack(alignment: .leading, spacing: MarineTheme.Spacing.tiny) {
         Text(waypoint.name)
+          .foregroundStyle(.primary)
           .marineFont(.body)
-        
+
         Text(waypoint.coordinate.formatted())
+          .monospacedDigit()
           .foregroundStyle(.secondary)
           .marineFont(.caption)
       }
-      
+
       Spacer()
-      
+
+      // Only positive states get an icon (active Go To target, shown on the chart): a hidden waypoint is the
+      // default look, so it carries no marker. The Go To waypoint is always drawn on the chart (even if flagged
+      // hidden), so the eye would add nothing there.
       if isGoTo {
         Image(marineIcon: .waypoint)
-          .foregroundColor(.blue)
+          .foregroundStyle(marineTheme.colors.primary)
+          .marineFont(.body)
+      } else if waypoint.isVisible {
+        Image(marineIcon: .visibilityOn)
+          .foregroundStyle(marineTheme.colors.primary)
+          .marineFont(.body)
       }
     }
   }

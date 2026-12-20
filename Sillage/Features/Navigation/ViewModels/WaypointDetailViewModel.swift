@@ -62,6 +62,12 @@ public final class WaypointDetailViewModel {
     guard let id = editingWaypointID else { return false }
     return activeNavigationService?.goToWaypointID == id
   }
+
+  /// Effective visibility on the chart: always `true` while this waypoint is the active Go To target,
+  /// without overwriting the saved `isVisible` preference (which takes effect again once Go To stops).
+  public var isShownOnChart: Bool {
+    isGoTo || isVisible
+  }
   
   // MARK: - Point Information (Ephemeris & Magnetism)
   
@@ -175,6 +181,7 @@ public final class WaypointDetailViewModel {
   }
 
   public func setVisible(_ newValue: Bool) {
+    guard !isGoTo else { return }
     guard isVisible != newValue else { return }
     isVisible = newValue
 
