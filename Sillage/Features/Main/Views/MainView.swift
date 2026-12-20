@@ -34,23 +34,14 @@ struct ContentView: View {
   @State private var localSheetPresented: Bool = false
   @State private var permissionGateType: PermissionGateType? = nil
   @State private var screenRegions: ScreenRegions? = nil
+  /// Bottom edge (global coordinates) of the top overlays: HUD and the banners stacked under it.
+  @State private var topOverlaysBottomEdge: CGFloat?
   @State private var spotlightMetric: TelemetryMetric? = nil
-  /// iPad portrait drawer detent. Reset whenever the panel closes so it always reopens at the medium height.
-  @State private var isPortraitDrawerLarge = false
-  /// Landscape drawer detent (1/3 or 1/2 of the width). Reset whenever the panel closes.
-  @State private var isLandscapeDrawerWide = false
-  /// Live finger travel on the drawer handles, so the drawers follow the finger instead of jumping at the end.
-  /// `GestureState` resets itself on end or cancel, which also covers an interrupted gesture. The reset is animated:
-  /// a release that lands on the same detent changes no observed value, so without it the drawer would jump back.
-  @GestureState(resetTransaction: Transaction(animation: MarineTheme.Metrics.drawerSettleAnimation))
-  private var portraitDrawerDrag: CGFloat = 0
-  @GestureState(resetTransaction: Transaction(animation: MarineTheme.Metrics.drawerSettleAnimation))
-  private var landscapeDrawerDrag: CGFloat = 0
-  /// Geometry frozen at the release that closes a drawer. Why: the drag state resets to 0 as the panel leaves, which
-  /// would pull the drawer back to its detent before the exit transition; frozen, it slides out from where it was
-  /// dropped. Cleared when the panel opens again.
-  @State private var closingPortraitDrawer: DrawerGeometry?
-  @State private var closingLandscapeDrawer: DrawerGeometry?
+  /// Floating card detent chosen during opening `floatingCardDetentGeneration`; any newer opening reads as medium.
+  /// Why not reset it on close: the closing card would shrink during its exit, and `suspendPanel()` (waypoint
+  /// position picking) also closes, yet `resumePanel()` must bring the card back at the height it had.
+  @State private var floatingCardChosenDetent: FloatingCardDetent = .medium
+  @State private var floatingCardDetentGeneration = 0
 
   /// Root-level overlay modal sheets presented by `ContentView` (excluding the iPhone portrait
   /// Command Panel sheet, which lives on the inner `ZStack` with background interaction).
@@ -72,117 +63,21 @@ struct ContentView: View {
     }
   }
 
-  /// Size along the drawer's axis (height / width) and how far the whole drawer is pushed towards closing.
-  private struct DrawerGeometry {
-    var length: CGFloat
-    var offset: CGFloat
-  }
   // Same diameter as the FAB buttons (shared with `MarineFABStyle`), needed to line the native compass up with them.
   @MarineFABDiameter private var fabSide: CGFloat
 
-  /// Portrait drawer geometry for a given finger travel: the height follows the finger between the medium and large
-  /// detents; dragging down past medium slides the whole drawer down (towards closing) instead of squeezing its content.
-  private func portraitDrawerLayout(screenHeight: CGFloat, drag: CGFloat) -> DrawerGeometry {
-    let medium = screenHeight * MarineTheme.Metrics.portraitDrawerMediumFraction
-    let large = screenHeight * MarineTheme.Metrics.portraitDrawerLargeFraction
-    let target = (isPortraitDrawerLarge ? large : medium) - drag
-    return DrawerGeometry(length: min(max(target, medium), large), offset: max(medium - target, 0))
+  private var floatingCardDetent: FloatingCardDetent {
+    floatingCardDetentGeneration == panelManagerViewModel.openGeneration ? floatingCardChosenDetent : .medium
   }
 
-  /// Grab handle of the iPad portrait drawer: drag it (the drawer follows the finger) or tap to switch detent; a drag
-  /// down from medium closes the panel.
-  /// Why: a fixed 40 % drawer hid most of the Command Panel and deeper screens, and unlike the iPhone sheet could not grow.
-  private func portraitDrawerHandle(screenHeight: CGFloat) -> some View {
-    let hitHeight = max(marineTheme.minTouchTarget, MarineTheme.Spacing.drawerHandleMinHitHeight)
-    // The grab zone is the drawer's whole top edge. It lies mostly over the map, so it never covers the close button
-    // or the title inside the drawer.
-    return Color.clear
-      .frame(maxWidth: .infinity)
-      .frame(height: hitHeight)
-      .overlay(alignment: .bottom) {
-        Capsule()
-          .fill(Color.secondary.opacity(MarineTheme.Metrics.drawerHandleOpacity))
-          .frame(width: MarineTheme.Spacing.drawerHandleWidth, height: MarineTheme.Spacing.drawerHandleHeight)
+  private var floatingCardDetentBinding: Binding<FloatingCardDetent> {
+    Binding(
+      get: { floatingCardDetent },
+      set: { newDetent in
+        floatingCardChosenDetent = newDetent
+        floatingCardDetentGeneration = panelManagerViewModel.openGeneration
       }
-      .contentShape(Rectangle())
-      .offset(y: -(hitHeight - MarineTheme.Spacing.drawerHandleOverlap))
-      .onTapGesture {
-        isPortraitDrawerLarge.toggle()
-      }
-      // Global space: the handle moves with the drawer, a local translation would feed back on itself.
-      .gesture(
-        DragGesture(minimumDistance: 10, coordinateSpace: .global)
-          .updating($portraitDrawerDrag) { value, state, _ in
-            state = value.translation.height
-          }
-          .onEnded { value in
-            let medium = screenHeight * MarineTheme.Metrics.portraitDrawerMediumFraction
-            let large = screenHeight * MarineTheme.Metrics.portraitDrawerLargeFraction
-            // The predicted end lets a quick flick count even when the finger travelled little.
-            let projected = (isPortraitDrawerLarge ? large : medium) - value.predictedEndTranslation.height
-            if projected < medium * MarineTheme.Metrics.drawerCloseThreshold {
-              closingPortraitDrawer = portraitDrawerLayout(screenHeight: screenHeight, drag: value.translation.height)
-              panelManagerViewModel.closePanel()
-            } else {
-              isPortraitDrawerLarge = projected > (medium + large) / 2
-            }
-          }
-      )
-      .accessibilityElement()
-      .accessibilityLabel("Resize panel")
-      .accessibilityAddTraits(.isButton)
-      .accessibilityAction { isPortraitDrawerLarge.toggle() }
-  }
-
-  /// Landscape drawer geometry for a given finger travel: the width follows the finger between the narrow and wide
-  /// detents; dragging right past narrow slides the whole drawer out (towards closing) instead of squeezing its content.
-  private func landscapeDrawerLayout(screenWidth: CGFloat, drag: CGFloat) -> DrawerGeometry {
-    let (narrow, wide) = PanelPresentation.trailingDrawerDetents(windowWidth: screenWidth)
-    let target = (isLandscapeDrawerWide ? wide : narrow) - drag
-    return DrawerGeometry(length: min(max(target, narrow), wide), offset: max(narrow - target, 0))
-  }
-
-  /// Grab handle on the leading edge of the landscape drawer: drag it (the drawer follows the finger) or tap to switch
-  /// width; a drag right from the narrow width closes the panel.
-  /// Why: the drawer was fixed at 1/3 of the screen, too narrow for deep screens.
-  private func landscapeDrawerHandle(screenWidth: CGFloat) -> some View {
-    let hitWidth = max(marineTheme.minTouchTarget, MarineTheme.Spacing.drawerSideHandleMinHitWidth)
-    // The grab zone is the drawer's whole leading edge, top to bottom. It lies mostly over the map, so it never
-    // steals taps from the list icons inside the drawer.
-    return Color.clear
-      .frame(width: hitWidth)
-      .overlay(alignment: .trailing) {
-        Capsule()
-          .fill(Color.secondary.opacity(MarineTheme.Metrics.drawerSideHandleOpacity))
-          .frame(width: MarineTheme.Spacing.drawerSideHandleThickness, height: MarineTheme.Spacing.drawerSideHandleLength)
-      }
-      .contentShape(Rectangle())
-      .offset(x: -(hitWidth - MarineTheme.Spacing.drawerSideHandleOverlap))
-      .onTapGesture {
-        isLandscapeDrawerWide.toggle()
-      }
-      // Global space: the handle moves with the drawer, a local translation would feed back on itself.
-      .gesture(
-        DragGesture(minimumDistance: 10, coordinateSpace: .global)
-          .updating($landscapeDrawerDrag) { value, state, _ in
-            // Dragging left widens the drawer: the width gains the opposite of the horizontal travel.
-            state = value.translation.width
-          }
-          .onEnded { value in
-            let (narrow, wide) = PanelPresentation.trailingDrawerDetents(windowWidth: screenWidth)
-            let projected = (isLandscapeDrawerWide ? wide : narrow) - value.predictedEndTranslation.width
-            if projected < narrow * MarineTheme.Metrics.drawerCloseThreshold {
-              closingLandscapeDrawer = landscapeDrawerLayout(screenWidth: screenWidth, drag: value.translation.width)
-              panelManagerViewModel.closePanel()
-            } else {
-              isLandscapeDrawerWide = projected > (narrow + wide) / 2
-            }
-          }
-      )
-      .accessibilityElement()
-      .accessibilityLabel("Resize panel")
-      .accessibilityAddTraits(.isButton)
-      .accessibilityAction { isLandscapeDrawerWide.toggle() }
+    )
   }
 
   private var interactionState: ChartInteractionState {
@@ -192,18 +87,30 @@ struct ContentView: View {
   var body: some View {
     GeometryReader { geo in
       let presentation = PanelPresentation.resolve(
-        size: geo.size,
         isCompactSizeClass: horizontalSizeClass == .compact || verticalSizeClass == .compact
       )
       let useNativeSheet = presentation == .nativeSheet
       // `nil` on every screen without a side column or a fold: the two bottom corners are used, as before.
       let controlsLayout = mapControlsLayout(safeArea: geo.safeAreaInsets)
-      // Width taken by the custom trailing drawer (landscape iPad, iPhone Duo inner screen), `0` when it is closed or not used.
-      let landscapeDrawer = closingLandscapeDrawer
-        ?? landscapeDrawerLayout(screenWidth: geo.size.width, drag: landscapeDrawerDrag)
-      let trailingDrawerInset: CGFloat =
-        (presentation == .trailingDrawer && panelManagerViewModel.activePanel != .none)
-        ? landscapeDrawer.length - landscapeDrawer.offset : 0
+      let isFloatingCardOpen = presentation == .floatingCard && panelManagerViewModel.activePanel != .none
+      let floatingCardWidth = PanelPresentation.floatingCardWidth(windowWidth: geo.size.width)
+      // Room taken on the trailing side by a floating card beside the chart, `0` when it is closed or spans the
+      // window: a full-width card covers the bottom of the chart like the iPhone sheet, so nothing moves aside.
+      let floatingCardInset: CGFloat =
+        isFloatingCardOpen && PanelPresentation.isFloatingCardBesideChart(windowWidth: geo.size.width)
+        ? floatingCardWidth + MarineTheme.Spacing.floatingCardMargin : 0
+      // The HUD column moves aside when the card reaches the top overlays: at the large detent, and at medium on
+      // short windows (iPhone Duo, Stage Manager) where half the height comes up to a 2-row HUD and its banners.
+      // Compared in global coordinates, those of `topOverlaysBottomEdge`.
+      let floatingCardMediumTop = geo.frame(in: .global).maxY - MarineTheme.Spacing.floatingCardMargin
+        - FloatingCardLayout(availableHeight: geo.size.height - 2 * MarineTheme.Spacing.floatingCardMargin).mediumHeight
+      let hudTrailingInset: CGFloat =
+        floatingCardInset > 0 && PanelPresentation.floatingCardReachesTopOverlays(
+          detent: floatingCardDetent,
+          mediumTop: floatingCardMediumTop,
+          topOverlaysBottom: topOverlaysBottomEdge
+        )
+        ? floatingCardInset + MarineTheme.Spacing.floatingCardMargin : 0
 
       // ZStack so the map occupies the entire space (ignoring safe areas)
       ZStack {
@@ -313,11 +220,14 @@ struct ContentView: View {
               .transition(.move(edge: .top).combined(with: .opacity))
             }
             }
-            // Why: the trailing drawer is drawn above the overlay; without this inset it hides the end of the HUD
-            // (and the banners), so a vital instrument such as RNG would be cut off while the panel is open.
-            .padding(.trailing, trailingDrawerInset)
-            // Not animated while the finger drives the drawer, otherwise the HUD would lag behind it.
-            .animation(landscapeDrawerDrag == 0 ? .easeInOut(duration: 0.25) : nil, value: trailingDrawerInset)
+            // Why: the floating card is drawn above the overlay; once it reaches the top overlays (large detent, or
+            // medium on a short window) it would hide the end of the HUD and the banners, so a vital instrument such
+            // as RNG would be cut off while the panel is open.
+            .padding(.trailing, hudTrailingInset)
+            .animation(.easeInOut(duration: 0.25), value: hudTrailingInset)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { bottomEdge in
+              if topOverlaysBottomEdge != bottomEdge { topOverlaysBottomEdge = bottomEdge }
+            }
           }
 
           Spacer()
@@ -356,12 +266,20 @@ struct ContentView: View {
                   }
 
                   // Command Panel Button (NEVER DISPLAYED when an action confirmation card is active)
-                  CommandButtonView()
+                  // Hidden while the floating card is open: the card closes with a swipe anywhere on it, and the
+                  // button would sit far from it. The iPhone Duo keeps it: its controls live in `sideControls`.
+                  if !isFloatingCardOpen {
+                    CommandButtonView()
+                      .transition(.scale.combined(with: .opacity))
+                  }
                 }
                 .animation(.easeInOut(duration: 0.25), value: checklistOverlayViewModel.hasActiveChecklists)
                 .animation(.easeInOut(duration: 0.25), value: resolvedRoute != nil)
                 .padding()
                 .padding(.bottom, MarineTheme.Spacing.fabBottomDefault)
+                // The floating card rests in the bottom-trailing corner: the buttons move beside it, never under it.
+                .padding(.trailing, floatingCardInset)
+                .animation(.easeInOut(duration: 0.25), value: floatingCardInset)
               }
             }
           } else {
@@ -383,54 +301,25 @@ struct ContentView: View {
           sideControls(controlsLayout)
         }
 
-        // 2. Custom Drawers (For iPad and the iPhone Duo inner screen)
-        if !useNativeSheet && panelManagerViewModel.activePanel != .none {
-          if presentation == .bottomDrawer {
-            // iPad portrait or narrow window: Custom Bottom Drawer (medium / large detents, like the iPhone sheet)
-            VStack(spacing: 0) {
-              Spacer()
-              let portraitDrawer = closingPortraitDrawer
-                ?? portraitDrawerLayout(screenHeight: geo.size.height, drag: portraitDrawerDrag)
-              panelView
-                  .background(Material.thickMaterial)
-                  .frame(height: portraitDrawer.length)
-                  .clipShape(UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20))
-                  // After the clip (the grab zone extends above the drawer, over the map) but before the safe-area
-                  // shift, so the handle stays aligned with the drawer's visible top edge.
-                  .overlay(alignment: .top) { portraitDrawerHandle(screenHeight: geo.size.height) }
-                  .ignoresSafeArea(.all, edges: .bottom)
-                  .offset(y: portraitDrawer.offset)
-                  .animation(MarineTheme.Metrics.drawerSettleAnimation, value: isPortraitDrawerLarge)
-            }
-            .transition(.move(edge: .bottom))
-            .zIndex(1)
-          } else {
-            // Landscape, wide enough for a side column: Custom Trailing Drawer
-            HStack(spacing: 0) {
-                Spacer()
-                panelView
-                    // Why: the grab handle sits on the drawer's leading edge; without this inset it touches the content.
-                    .padding(.leading, MarineTheme.Spacing.drawerSideHandleContentInset)
-                    .background(Material.thickMaterial)
-                    // 1/3 of the screen width by default, 1/2 once widened with the handle (see `PanelPresentation.trailingDrawerDetents`
-                    // for the minimum width and the chart room kept by the wide detent)
-                    .frame(width: landscapeDrawer.length)
-                    // Why a mask and not `clipShape`: on the iPhone Duo inner screen the drawer's NavigationStack
-                    // draws its back and toolbar buttons in the trailing safe area (under the clock). `clipShape`
-                    // stops at the frame and hides them; this shape reaches the screen edge.
-                    .mask {
-                      UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20)
-                        .ignoresSafeArea(.all, edges: [.top, .bottom, .trailing])
-                    }
-                    .ignoresSafeArea(.all, edges: [.top, .bottom, .trailing])
-                    .overlay(alignment: .leading) { landscapeDrawerHandle(screenWidth: geo.size.width) }
-                    .offset(x: landscapeDrawer.offset)
-                    .animation(MarineTheme.Metrics.drawerSettleAnimation, value: isLandscapeDrawerWide)
-            }
-            .transition(.move(edge: .trailing))
-            .zIndex(1)
+        // 2. Maps-style floating card (`PanelPresentation.floatingCard`: iPad, iPhone Duo inner screen)
+        if isFloatingCardOpen {
+          FloatingPanelCard(
+            detent: floatingCardDetentBinding,
+            availableHeight: geo.size.height - 2 * MarineTheme.Spacing.floatingCardMargin,
+            onClose: { panelManagerViewModel.closePanel() }
+          ) {
+            panelView
           }
+          // A new identity per opening, set in the same update as `activePanel`: reopening while the previous card is
+          // still leaving never inherits its frozen closing drag.
+          .id(panelManagerViewModel.openGeneration)
+          .frame(width: floatingCardWidth)
+          .padding(MarineTheme.Spacing.floatingCardMargin)
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+          .transition(.move(edge: .bottom).combined(with: .opacity))
+          .zIndex(1)
         }
+
       }
       .environment(\.physicalSafeArea, geo.safeAreaInsets)
       .background {
@@ -438,14 +327,6 @@ struct ContentView: View {
       }
       .onChange(of: panelManagerViewModel.activePanel, initial: true) { _, newPanel in
         if useNativeSheet { localSheetPresented = (newPanel != .none) }
-        if newPanel != .none {
-          closingPortraitDrawer = nil
-          closingLandscapeDrawer = nil
-        }
-        if newPanel == .none {
-          isPortraitDrawerLarge = false
-          isLandscapeDrawerWide = false
-        }
       }
       .onChange(of: useNativeSheet) { _, isNowSheet in
         var transaction = Transaction()
@@ -453,10 +334,10 @@ struct ContentView: View {
 
         withTransaction(transaction) {
           if isNowSheet {
-            // Landscape -> Portrait: ZStack vanishes instantly, Native Sheet appears instantly.
+            // Regular -> compact width: the floating card vanishes instantly, the native sheet appears instantly.
             localSheetPresented = (panelManagerViewModel.activePanel != .none)
           } else {
-            // Portrait -> Landscape: Native Sheet vanishes instantly, ZStack appears instantly.
+            // Compact -> regular width: the native sheet vanishes instantly, the floating card appears instantly.
             localSheetPresented = false
           }
         }
@@ -468,11 +349,12 @@ struct ContentView: View {
           dismissAllRootSheets()
         } else if useNativeSheet && panelManagerViewModel.activePanel != .none {
           // Only bubble up the dismissal to global state if we are STILL in Native Sheet mode.
-          // This confirms it was an explicit user swipe down, not a device rotation layout shift.
+          // This confirms it was an explicit user swipe down, not a switch to the floating card after a size class
+          // change.
           panelManagerViewModel.closePanel()
         }
       }
-      // 3. The Native Bottom Drawer (`PanelPresentation.nativeSheet`: iPhone portrait, compact windows too narrow for a side column)
+      // 3. The native sheet (`PanelPresentation.nativeSheet`: iPhone, iPhone Duo outer screen, compact iPad windows)
       .sheet(
         isPresented: $localSheetPresented,
         onDismiss: {

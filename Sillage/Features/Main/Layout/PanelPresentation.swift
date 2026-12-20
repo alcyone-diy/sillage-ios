@@ -10,44 +10,59 @@
 
 import CoreGraphics
 
-/// How the side panel (Command Panel and the screens pushed from it) is shown over the chart.
+/// How the Command Panel (and the screens pushed from it) is shown over the chart.
 ///
 /// Landscape is not supported on standard iPhones: the app is portrait-only there
 /// (`INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone`), so they always get the system sheet. Landscape-shaped
 /// screens only come from the iPad (rotation, resizable windows) and the iPhone Duo inner screen.
 enum PanelPresentation: Equatable {
-  /// System sheet with medium / large detents (iPhone portrait, iPhone Duo outer screen, and compact windows too
-  /// narrow for the trailing drawer, such as narrow iPad windows).
+  /// System sheet with medium / large detents (iPhone, iPhone Duo outer screen, compact iPad windows).
   case nativeSheet
-  /// Custom drawer rising from the bottom edge (iPad portrait, iPad windows too narrow for a side column).
-  case bottomDrawer
-  /// Custom drawer on the trailing edge (landscape iPad screens and windows, iPhone Duo inner screen).
-  case trailingDrawer
+  /// Maps-style floating card (iPad, iPhone Duo inner screen). Why not a system presentation: in regular width
+  /// `.sheet` turns into a centered modal form over the chart and `.inspector` has no dismiss gesture.
+  case floatingCard
 
-  /// Picks the presentation from the space actually available, not from the window's shape alone.
-  /// Why: a landscape-shaped but narrow iPad window (e.g. 546 × 508 pt) used to get a trailing drawer of a third of
-  /// its width (~180 pt), where row labels broke letter by letter. The side column is now only used when both it and
-  /// the chart keep a usable width.
-  /// Depends on the window size only, never on the panel's own size, so switching mode cannot feed back on the decision.
-  static func resolve(size: CGSize, isCompactSizeClass: Bool) -> PanelPresentation {
-    let isPortrait = size.height > size.width
-    if isCompactSizeClass && isPortrait { return .nativeSheet }
-    if !isPortrait && size.width >= trailingDrawerMinimumWindowWidth { return .trailingDrawer }
-    return isCompactSizeClass ? .nativeSheet : .bottomDrawer
+  /// The floating card in regular size classes, the system sheet as soon as either size class is compact (the
+  /// caller passes `horizontalSizeClass == .compact || verticalSizeClass == .compact`).
+  static func resolve(isCompactSizeClass: Bool) -> PanelPresentation {
+    isCompactSizeClass ? .nativeSheet : .floatingCard
   }
 
-  /// Narrowest window that still fits the trailing drawer at its minimum width next to a usable chart.
-  static var trailingDrawerMinimumWindowWidth: CGFloat {
-    MarineTheme.Metrics.landscapeDrawerMinWidth + MarineTheme.Metrics.panelMinimumChartWidth
+  /// Narrowest window that fits the card beside the chart: its minimum width, its margins, and a chart as wide as the
+  /// HUD. Narrower windows get a full-width card.
+  static var floatingCardBesideChartMinimumWindowWidth: CGFloat {
+    MarineTheme.Metrics.floatingCardMinWidth + 2 * MarineTheme.Spacing.floatingCardMargin
+      + MarineTheme.Metrics.panelMinimumChartWidth
   }
 
-  /// Widths of the trailing drawer: a share of the window, never below `landscapeDrawerMinWidth`.
-  /// The wide detent also stops where the chart would drop under `panelMinimumChartWidth`: on windows where half the
-  /// width would leave less than that, the HUD overflowed the chart column.
-  static func trailingDrawerDetents(windowWidth: CGFloat) -> (narrow: CGFloat, wide: CGFloat) {
-    let narrow = max(windowWidth * MarineTheme.Metrics.landscapeDrawerNarrowFraction, MarineTheme.Metrics.landscapeDrawerMinWidth)
-    let widest = windowWidth - MarineTheme.Metrics.panelMinimumChartWidth
-    let wide = max(min(windowWidth * MarineTheme.Metrics.landscapeDrawerWideFraction, widest), narrow)
-    return (narrow, wide)
+  /// Whether the card sits beside the chart (trailing side) rather than across the whole window width.
+  /// Depends on the window width only, never on the card's own size, so it cannot feed back on itself.
+  static func isFloatingCardBesideChart(windowWidth: CGFloat) -> Bool {
+    windowWidth >= floatingCardBesideChartMinimumWindowWidth
+  }
+
+  /// Whether a floating card beside the chart reaches the top overlays (HUD and banners), so they must move aside:
+  /// always at the large detent; at medium when its top edge comes within a margin of their bottom edge. Both edges
+  /// in the same coordinate space. Without a measurement yet, only the large detent counts.
+  static func floatingCardReachesTopOverlays(
+    detent: FloatingCardDetent,
+    mediumTop: CGFloat,
+    topOverlaysBottom: CGFloat?
+  ) -> Bool {
+    if detent == .large { return true }
+    guard let topOverlaysBottom else { return false }
+    return mediumTop < topOverlaysBottom + MarineTheme.Spacing.floatingCardMargin
+  }
+
+  /// Card width: beside the chart, a third of the window within `floatingCardMinWidth`...`floatingCardMaxWidth`;
+  /// on narrower windows, the window width minus the margins, like the iPhone sheet.
+  /// Why the full width there: beside the chart, a narrow window (e.g. 546 pt in Split View) would leave the chart
+  /// narrower than the HUD, or squeeze the card until row labels break letter by letter.
+  static func floatingCardWidth(windowWidth: CGFloat) -> CGFloat {
+    guard isFloatingCardBesideChart(windowWidth: windowWidth) else {
+      return max(windowWidth - 2 * MarineTheme.Spacing.floatingCardMargin, 0)
+    }
+    let share = windowWidth * MarineTheme.Metrics.floatingCardWidthFraction
+    return min(max(share, MarineTheme.Metrics.floatingCardMinWidth), MarineTheme.Metrics.floatingCardMaxWidth)
   }
 }

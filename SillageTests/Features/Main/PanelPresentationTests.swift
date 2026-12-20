@@ -13,61 +13,74 @@ import Testing
 @testable import Sillage
 
 struct PanelPresentationTests {
-  @Test func iPhonePortraitUsesTheNativeSheet() {
-    #expect(PanelPresentation.resolve(size: CGSize(width: 402, height: 874), isCompactSizeClass: true) == .nativeSheet)
+  /// The iPhone keeps the system sheet: every iPhone is compact in portrait, the only orientation it supports.
+  @Test func compactWidthUsesTheNativeSheet() {
+    #expect(PanelPresentation.resolve(isCompactSizeClass: true) == .nativeSheet)
   }
 
-  @Test func fullScreenIPadKeepsItsDrawers() {
-    #expect(PanelPresentation.resolve(size: CGSize(width: 1032, height: 1376), isCompactSizeClass: false) == .bottomDrawer)
-    #expect(PanelPresentation.resolve(size: CGSize(width: 1376, height: 1032), isCompactSizeClass: false) == .trailingDrawer)
+  /// iPad (any orientation, regular windows) and the iPhone Duo inner screen.
+  @Test func regularWidthUsesTheFloatingCard() {
+    #expect(PanelPresentation.resolve(isCompactSizeClass: false) == .floatingCard)
   }
 
-  /// Regression: this window got a ~180 pt side column where Command Panel labels broke letter by letter.
-  @Test func narrowLandscapeIPadWindowShowsThePanelFromTheBottom() {
-    #expect(PanelPresentation.resolve(size: CGSize(width: 546, height: 508), isCompactSizeClass: false) == .bottomDrawer)
+  @Test func fullScreenIPadAndIPhoneDuoInnerScreenPutTheCardBesideTheChart() {
+    for width: CGFloat in [1032, 1376, 744, 867] {
+      #expect(PanelPresentation.isFloatingCardBesideChart(windowWidth: width))
+    }
   }
 
-  @Test func narrowLandscapeCompactWindowUsesTheNativeSheet() {
-    #expect(PanelPresentation.resolve(size: CGSize(width: 394, height: 300), isCompactSizeClass: true) == .nativeSheet)
+  /// Regression: a narrow regular window (546 pt) got a ~180 pt side column where Command Panel labels broke letter
+  /// by letter. It now gets a full-width card instead.
+  @Test func narrowRegularWindowGetsAFullWidthCard() {
+    #expect(!PanelPresentation.isFloatingCardBesideChart(windowWidth: 546))
+    #expect(PanelPresentation.floatingCardWidth(windowWidth: 546) == 546 - 2 * MarineTheme.Spacing.floatingCardMargin)
   }
 
-  @Test func sideColumnNeedsRoomForItselfAndTheChart() {
-    let threshold = PanelPresentation.trailingDrawerMinimumWindowWidth
-    #expect(PanelPresentation.resolve(size: CGSize(width: threshold, height: threshold - 100), isCompactSizeClass: false) == .trailingDrawer)
-    #expect(PanelPresentation.resolve(size: CGSize(width: threshold - 1, height: threshold - 100), isCompactSizeClass: false) == .bottomDrawer)
+  @Test func besideChartThresholdLeavesRoomForTheCardItsMarginsAndTheHUD() {
+    let threshold = PanelPresentation.floatingCardBesideChartMinimumWindowWidth
+    #expect(PanelPresentation.isFloatingCardBesideChart(windowWidth: threshold))
+    #expect(!PanelPresentation.isFloatingCardBesideChart(windowWidth: threshold - 1))
   }
 
-  /// The app is portrait-only on iPhone, so the smallest iPhone keeps the system sheet like every other one.
-  @Test func iPhoneSEPortraitUsesTheNativeSheet() {
-    #expect(PanelPresentation.resolve(size: CGSize(width: 375, height: 667), isCompactSizeClass: true) == .nativeSheet)
+  /// The chart beside the card must stay as wide as the HUD on every window that puts the card beside it.
+  @Test(arguments: Array(stride(from: PanelPresentation.floatingCardBesideChartMinimumWindowWidth, through: 1376, by: 4)))
+  func cardBesideTheChartKeepsRoomForTheHUD(windowWidth: CGFloat) {
+    let card = PanelPresentation.floatingCardWidth(windowWidth: windowWidth)
+    #expect(card >= MarineTheme.Metrics.floatingCardMinWidth)
+    #expect(card <= MarineTheme.Metrics.floatingCardMaxWidth)
+    #expect(windowWidth - card - 2 * MarineTheme.Spacing.floatingCardMargin >= MarineTheme.Metrics.panelMinimumChartWidth)
   }
 
-  /// Sizes measured on the iPhone Duo simulator. The inner screen is landscape-shaped without any rotation, and wide
-  /// enough (867 pt) for the trailing drawer.
-  @Test func iPhoneDuoKeepsTheSheetOutsideAndTheSideColumnInside() {
-    #expect(PanelPresentation.resolve(size: CGSize(width: 382, height: 644), isCompactSizeClass: true) == .nativeSheet)
-    #expect(PanelPresentation.resolve(size: CGSize(width: 867, height: 635), isCompactSizeClass: false) == .trailingDrawer)
+  @Test func fullWidthCardNeverGetsANegativeWidth() {
+    #expect(PanelPresentation.floatingCardWidth(windowWidth: 10) == 0)
   }
 
-  /// Regression: between 696 and 752 pt, the wide detent (half the window) left the chart narrower than the HUD.
-  @Test(arguments: Array(stride(from: PanelPresentation.trailingDrawerMinimumWindowWidth, through: 1376, by: 4)))
-  func bothDetentsKeepRoomForTheHUD(windowWidth: CGFloat) {
-    let detents = PanelPresentation.trailingDrawerDetents(windowWidth: windowWidth)
-    let minimumChart = MarineTheme.Metrics.panelMinimumChartWidth
-    #expect(windowWidth - detents.narrow >= minimumChart)
-    #expect(windowWidth - detents.wide >= minimumChart)
-    #expect(detents.wide >= detents.narrow)
+  // MARK: - Top overlays beside the card
+
+  @Test func largeCardAlwaysReachesTheTopOverlays() {
+    #expect(PanelPresentation.floatingCardReachesTopOverlays(detent: .large, mediumTop: 900, topOverlaysBottom: 150))
+    #expect(PanelPresentation.floatingCardReachesTopOverlays(detent: .large, mediumTop: 900, topOverlaysBottom: nil))
   }
 
-  @Test func trailingDrawerNeverGetsNarrowerThanItsMinimum() {
-    let minimum = MarineTheme.Metrics.landscapeDrawerMinWidth
-    let tight = PanelPresentation.trailingDrawerDetents(windowWidth: PanelPresentation.trailingDrawerMinimumWindowWidth)
-    #expect(tight.narrow == minimum)
-    #expect(tight.wide >= tight.narrow)
+  /// iPad full screen: half the height leaves the HUD clear.
+  @Test func mediumCardOnATallWindowLeavesTheTopOverlaysInPlace() {
+    #expect(!PanelPresentation.floatingCardReachesTopOverlays(detent: .medium, mediumTop: 650, topOverlaysBottom: 150))
+  }
 
-    // Wide screens keep the 1/3 and 1/2 shares.
-    let wide = PanelPresentation.trailingDrawerDetents(windowWidth: 1376)
-    #expect(wide.narrow == 1376 * MarineTheme.Metrics.landscapeDrawerNarrowFraction)
-    #expect(wide.wide == 1376 * MarineTheme.Metrics.landscapeDrawerWideFraction)
+  /// Short window (iPhone Duo inner screen, Stage Manager): a 2-row HUD plus a banner comes down to the medium card.
+  @Test func mediumCardOnAShortWindowMovesTheTopOverlaysAside() {
+    #expect(PanelPresentation.floatingCardReachesTopOverlays(detent: .medium, mediumTop: 260, topOverlaysBottom: 255))
+  }
+
+  /// Within a margin counts as reaching: the HUD must never touch the card's edge.
+  @Test func mediumCardWithinAMarginReachesTheTopOverlays() {
+    let bottom: CGFloat = 250
+    let margin = MarineTheme.Spacing.floatingCardMargin
+    #expect(PanelPresentation.floatingCardReachesTopOverlays(detent: .medium, mediumTop: bottom + margin - 1, topOverlaysBottom: bottom))
+    #expect(!PanelPresentation.floatingCardReachesTopOverlays(detent: .medium, mediumTop: bottom + margin, topOverlaysBottom: bottom))
+  }
+
+  @Test func mediumCardWithoutMeasurementLeavesTheTopOverlaysInPlace() {
+    #expect(!PanelPresentation.floatingCardReachesTopOverlays(detent: .medium, mediumTop: 100, topOverlaysBottom: nil))
   }
 }

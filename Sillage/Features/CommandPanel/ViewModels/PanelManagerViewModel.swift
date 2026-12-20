@@ -71,6 +71,12 @@ public final class PanelManagerViewModel {
   /// Tracks whether the panel is temporarily suspended (preserving `commandPath` across dismiss).
   @ObservationIgnored public private(set) var isSuspended = false
 
+  /// Incremented when the panel opens from closed (not by `resumePanel()`, nor by a destination pushed while it is
+  /// open), in the same update as `activePanel`. Why: views key per-opening state on it (a fresh identity for the
+  /// floating card, its starting detent) without an `onChange`, which runs one frame late and would mount the panel
+  /// twice or show the previous detent for a frame.
+  public private(set) var openGeneration = 0
+
   // MARK: - Action Confirmation Card Layout State
   public var actionConfirmationCardHeight: CGFloat = 0
   public var actionConfirmationCardBottomPadding: CGFloat = 0
@@ -81,6 +87,7 @@ public final class PanelManagerViewModel {
   public func openPanel(_ panel: ActivePanel) {
     isSuspended = false
     withAnimation(.spring(response: 0.45, dampingFraction: 1.0)) {
+      if activePanel == .none && panel != .none { openGeneration += 1 }
       activePanel = panel
     }
   }

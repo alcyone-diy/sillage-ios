@@ -20,7 +20,9 @@ struct CommandButtonView: View {
     let hasMessages = !messageService.messages.isEmpty
 
     Button(action: {
-      bindableViewModel.openPanel(.command)
+      // Toggles: where the button stays visible next to the open panel (iPhone Duo side column), a second tap closes
+      // the panel.
+      bindableViewModel.togglePanel(.command)
     }) {
       Image(marineIcon: .menu)
         .marineFont(.title2)

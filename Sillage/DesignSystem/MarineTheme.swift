@@ -131,24 +131,28 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     static let modalContentMaxWidth: CGFloat = 440.0
     static let paginationDotSize: CGFloat = 6.0
 
-    /// Drawer detents, as a share of the screen: landscape trailing drawer width, iPad portrait drawer height.
-    static let landscapeDrawerNarrowFraction: CGFloat = 1.0 / 3.0
-    static let landscapeDrawerWideFraction: CGFloat = 1.0 / 2.0
-    /// Narrowest trailing drawer: below this, Command Panel row labels wrap letter by letter.
-    static let landscapeDrawerMinWidth: CGFloat = 320.0
-    /// Chart width kept visible next to the trailing drawer; narrower windows show the panel from the bottom instead.
+    /// Floating Command Panel card (iPad, iPhone Duo inner screen). Width beside the chart: a share of the window,
+    /// never below `floatingCardMinWidth` (Command Panel row labels wrap letter by letter below it) nor above
+    /// `floatingCardMaxWidth` (wider rows only add empty space, and the chart stays visible beside the card).
+    static let floatingCardWidthFraction: CGFloat = 1.0 / 3.0
+    static let floatingCardMinWidth: CGFloat = 320.0
+    static let floatingCardMaxWidth: CGFloat = 420.0
+    /// Chart width kept visible beside the floating card; narrower windows get a full-width card, like the iPhone sheet.
     /// Why the HUD width: the HUD sits in that column and only absorbs a few points below it (its middle gap);
-    /// a narrower column made the HUD overflow, which widened the overlay and pushed the drawer partly out of the window.
+    /// a narrower column made the HUD overflow, which widened the overlay and pushed the panel partly out of the window.
     static let panelMinimumChartWidth: CGFloat = Spacing.hudFullWidth
-    static let portraitDrawerMediumFraction: CGFloat = 0.40
-    static let portraitDrawerLargeFraction: CGFloat = 0.85
-    /// A released drawer closes when its projected size falls below this share of its smallest detent.
-    static let drawerCloseThreshold: CGFloat = 0.7
-    /// Grab handle capsule opacities (portrait handle / landscape side handle, the latter being the more visible one).
-    static let drawerHandleOpacity: Double = 0.5
-    static let drawerSideHandleOpacity: Double = 0.8
-    /// Spring used when a drawer settles on a detent after a drag (also the reset animation of the drag state).
-    static let drawerSettleAnimation: Animation = .spring(response: 0.35, dampingFraction: 0.85)
+    /// Medium detent as a share of the room available to the card.
+    static let floatingCardMediumFraction: CGFloat = 0.5
+    static let floatingCardCornerRadius: CGFloat = 24.0
+    /// A released card closes when its projected height falls below this share of its medium height.
+    static let floatingCardCloseThreshold: CGFloat = 0.7
+    /// Grab handle capsule opacity.
+    static let grabHandleOpacity: Double = 0.5
+    /// Spring used when the card settles on a detent after a drag (also the reset animation of the drag state).
+    static let floatingCardSettleAnimation: Animation = .spring(response: 0.35, dampingFraction: 0.85)
+    /// Downward release speed (points per second) at which a swipe closes the floating card from any detent.
+    /// Why: the panel must close in one quick gesture from any screen; slower drags settle on the nearest detent.
+    static let floatingCardCloseVelocity: CGFloat = 2500.0
     static let shadowRadius: CGFloat = 4.0
     static let shadowOffset: CGFloat = 2.0
 
@@ -208,24 +212,15 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     nonisolated static let large: CGFloat = 24
     nonisolated static let extraLarge: CGFloat = 32
 
-    /// Grab handle of the iPad portrait drawer (visible capsule, and the narrow strip that receives the gesture).
-    nonisolated static let drawerHandleWidth: CGFloat = 36
-    nonisolated static let drawerHandleHeight: CGFloat = 5
-    /// Gap between the drawer's top edge and the portrait handle.
-    nonisolated static let drawerHandleEdgeGap: CGFloat = 8
-    /// How far the portrait handle's grab strip reaches into the drawer (edge gap + capsule); the rest lies over the map.
-    nonisolated static let drawerHandleOverlap: CGFloat = drawerHandleEdgeGap + drawerHandleHeight
-    nonisolated static let drawerHandleMinHitHeight: CGFloat = 66
-    /// Grab handle on the leading edge of the landscape drawer (visible capsule, and the strip that receives the gesture).
-    nonisolated static let drawerSideHandleThickness: CGFloat = 5
-    nonisolated static let drawerSideHandleLength: CGFloat = 56
-    nonisolated static let drawerSideHandleMinHitWidth: CGFloat = 66
-    /// Gap between the drawer's edge and the side handle, so the handle never touches the border.
-    nonisolated static let drawerSideHandleEdgeGap: CGFloat = 6
-    /// How far the side handle's hit strip reaches into the drawer (edge gap + capsule); the rest lies over the map.
-    nonisolated static let drawerSideHandleOverlap: CGFloat = drawerSideHandleEdgeGap + drawerSideHandleThickness
-    /// Leading inset of the landscape drawer's content, keeping it clear of the side handle.
-    nonisolated static let drawerSideHandleContentInset: CGFloat = 12
+    /// Grab handle of the floating card (visible capsule, and the strip that receives the gesture).
+    nonisolated static let grabHandleWidth: CGFloat = 36
+    nonisolated static let grabHandleHeight: CGFloat = 5
+    /// Gap above and below the capsule inside the card.
+    nonisolated static let grabHandleEdgeGap: CGFloat = 8
+    /// Minimum height of the grab zone; it reaches above the card, over the chart, to get there.
+    nonisolated static let grabHandleMinHitHeight: CGFloat = 66
+    /// Gap between the floating Command Panel card and the window edges (and the chart controls beside it).
+    nonisolated static let floatingCardMargin: CGFloat = 12
 
     /// Standard top offset for floating top telemetry HUD cards below the safe area
     nonisolated static let hudCardTopPadding: CGFloat = 10.0
