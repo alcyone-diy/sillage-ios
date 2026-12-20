@@ -3899,17 +3899,6 @@
         }
       }
     },
-    "Latitude degrees" : {
-      "comment" : "Accessibility label for the latitude degrees input field",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Degrés de latitude"
-          }
-        }
-      }
-    },
     "Latitude hemisphere" : {
       "localizations" : {
         "fr" : {
@@ -3920,34 +3909,12 @@
         }
       }
     },
-    "Latitude minutes" : {
-      "comment" : "Accessibility label for the latitude minutes input field",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Minutes de latitude"
-          }
-        }
-      }
-    },
     "Latitude required" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Latitude requise"
-          }
-        }
-      }
-    },
-    "Latitude seconds" : {
-      "comment" : "Accessibility label for the latitude seconds input field",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Secondes de latitude"
           }
         }
       }
@@ -4092,17 +4059,6 @@
         }
       }
     },
-    "Longitude degrees" : {
-      "comment" : "Accessibility label for the longitude degrees input field",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Degrés de longitude"
-          }
-        }
-      }
-    },
     "Longitude hemisphere" : {
       "localizations" : {
         "fr" : {
@@ -4113,34 +4069,12 @@
         }
       }
     },
-    "Longitude minutes" : {
-      "comment" : "Accessibility label for the longitude minutes input field",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Minutes de longitude"
-          }
-        }
-      }
-    },
     "Longitude required" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Longitude requise"
-          }
-        }
-      }
-    },
-    "Longitude seconds" : {
-      "comment" : "Accessibility label for the longitude seconds input field",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Secondes de longitude"
           }
         }
       }
@@ -4616,17 +4550,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chiffre suivant"
-          }
-        }
-      }
-    },
-    "Next field" : {
-      "comment" : "Keyboard toolbar accessibility label to focus the next coordinate input field",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Champ suivant"
           }
         }
       }
@@ -5119,17 +5042,6 @@
         }
       }
     },
-    "Paste Coordinates" : {
-      "comment" : "Action button to parse and paste coordinates from the clipboard",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Coller les coordonnées"
-          }
-        }
-      }
-    },
     "Pay out minimum 4:1 chain scope (5:1 in windy conditions)." : {
       "localizations" : {
         "fr" : {
@@ -5346,17 +5258,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chiffre précédent"
-          }
-        }
-      }
-    },
-    "Previous field" : {
-      "comment" : "Keyboard toolbar accessibility label to focus the previous coordinate input field",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Champ précédent"
           }
         }
       }
@@ -6583,17 +6484,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Assistance"
-          }
-        }
-      }
-    },
-    "Supports pasting DDM, DMS, or DD." : {
-      "comment" : "Short footer hint explaining that Smart Paste accepts DDM, DMS, or DD coordinates",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prend en charge le collage en DDM, DMS ou DD."
           }
         }
       }

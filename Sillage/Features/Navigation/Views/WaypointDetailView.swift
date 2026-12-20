@@ -23,6 +23,7 @@ struct WaypointDetailView: View {
   @Bindable var viewModel: WaypointDetailViewModel
   var onModifyPositionRequested: (() -> Void)?
   
+  @State private var showCoordinateEditor = false
   @State private var showDeleteConfirmation = false
   @State private var showMoveConfirmation = false
   @State private var showActiveRouteBlock = false
@@ -80,6 +81,9 @@ struct WaypointDetailView: View {
         isEditing: viewModel.isEditable,
         displayCoordinate: viewModel.currentCoordinate,
         editorState: viewModel.coordinateEditor,
+        onEditCoordinatesRequested: {
+          showCoordinateEditor = true
+        },
         onAdjustOnChartRequested: onModifyPositionRequested
       )
 
@@ -216,6 +220,11 @@ struct WaypointDetailView: View {
       Text("This waypoint belongs to the route being sailed and cannot be moved. Stop the navigation first.")
     }
     .goToPanelConfirmation(using: goToAction)
+    .marineCoordinateEditorSheet(
+      isPresented: $showCoordinateEditor,
+      isEditing: viewModel.isEditable,
+      editorState: viewModel.coordinateEditor
+    )
     .confirmationDialog("Move Waypoint?", isPresented: $showMoveConfirmation, titleVisibility: .visible) {
       Button("Move in Routes Too") {
         save(detachingRoutePoints: false)

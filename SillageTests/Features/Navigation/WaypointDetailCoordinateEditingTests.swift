@@ -233,4 +233,123 @@ struct WaypointDetailCoordinateEditingTests {
     vm.coordinateEditor.format = .ddm
     #expect(!vm.hasMovedFromSavedPosition)
   }
+
+  @Test("Cancelling a modal mask session leaves draft, preview, and format untouched")
+  func cancellingModalMaskSessionDoesNotAlterDraftOrPreview() async throws {
+    let (vm, service, original) = try await makeEditingFixture()
+
+    let controller = MarineCoordinateMaskController(
+      initialCoordinate: vm.coordinateEditor.coordinate,
+      format: vm.coordinateEditor.format
+    )
+    controller.selectFormat(.dms)
+    controller.clearActiveAxis()
+    controller.enterDigit(4)
+    controller.enterDigit(8)
+    controller.enterDigit(1)
+    controller.enterDigit(5)
+    controller.enterDigit(3)
+    controller.enterDigit(0)
+    controller.enterDigit(0)
+
+    // Sheet Cancel dismisses without invoking onConfirm: viewModel state must remain unchanged.
+    #expect(vm.coordinateEditor.format == .ddm)
+    #expect(!vm.hasMovedFromSavedPosition)
+    let current = try #require(vm.currentCoordinate)
+    #expect(current.latitude == original.coordinate.latitude)
+    #expect(current.longitude == original.coordinate.longitude)
+
+    let preview = try #require(service.editPreview)
+    #expect(preview.coordinate.latitude == original.coordinate.latitude)
+    #expect(preview.coordinate.longitude == original.coordinate.longitude)
+  }
+
+  @Test("Confirming a modal mask session commits coordinate and format, updating edit preview and new draft validity")
+  func confirmingModalMaskSessionUpdatesEditorPreviewAndDraft() async throws {
+    let (vm, service, original) = try await makeEditingFixture()
+
+    // 1. Format-only switch + Done preserves exact coordinate without reporting movement.
+    let formatOnlyController = MarineCoordinateMaskController(
+      initialCoordinate: vm.coordinateEditor.coordinate,
+      format: vm.coordinateEditor.format
+    )
+    formatOnlyController.selectFormat(.dms)
+    let unchangedCoord = try #require(formatOnlyController.resolvedCoordinate)
+    vm.coordinateEditor.setCoordinate(unchangedCoord, format: formatOnlyController.format, notify: true)
+
+    #expect(vm.coordinateEditor.format == .dms)
+    #expect(!vm.hasMovedFromSavedPosition)
+    #expect(vm.currentCoordinate?.latitude == original.coordinate.latitude)
+    #expect(vm.currentCoordinate?.longitude == original.coordinate.longitude)
+
+    // 2. Editing in modal + Done updates active format, edit preview, and movement detection.
+    let editController = MarineCoordinateMaskController(
+      initialCoordinate: vm.coordinateEditor.coordinate,
+      format: vm.coordinateEditor.format
+    )
+    #expect(editController.applyPastedText("48.39000, -4.48600"))
+    let committedCoord = try #require(editController.resolvedCoordinate)
+    vm.coordinateEditor.setCoordinate(committedCoord, format: editController.format, notify: true)
+
+    #expect(vm.coordinateEditor.format == .dd)
+    #expect(vm.isValid)
+    #expect(vm.hasMovedFromSavedPosition)
+    let preview = try #require(service.editPreview)
+    #expect(abs(preview.coordinate.latitude - 48.39) < 1e-9)
+    #expect(abs(preview.coordinate.longitude - (-4.486)) < 1e-9)
+
+    // 3. New waypoint starting with nil coordinate becomes valid and publishes a live draft on Done.
+    let dbManager = try DatabaseManager.inMemory()
+    let draftService = WaypointService(databaseManager: dbManager)
+    let newVM = WaypointDetailViewModel(
+      waypointService: draftService,
+      defaultName: "Modal Waypoint",
+      initialCoordinate: nil
+    )
+    #expect(!newVM.isValid)
+    #expect(draftService.draftWaypoint == nil)
+
+    let draftController = MarineCoordinateMaskController(
+      initialCoordinate: newVM.coordinateEditor.coordinate,
+      format: newVM.coordinateEditor.format
+    )
+    #expect(draftController.applyPastedText("46° 08.268' N, 001° 10.752' W"))
+    let draftCoord = try #require(draftController.resolvedCoordinate)
+    newVM.coordinateEditor.setCoordinate(draftCoord, format: draftController.format, notify: true)
+
+    #expect(newVM.isValid)
+    #expect(newVM.coordinateEditor.format == .ddm)
+    let draft = try #require(draftService.draftWaypoint)
+    #expect(abs(draft.coordinate.latitude - draftCoord.latitude) < 1e-9)
+    #expect(abs(draft.coordinate.longitude - draftCoord.longitude) < 1e-9)
+  }
+
+  @Test("Editing only latitude in modal mask preserves exact untouched longitude precision")
+  func editingSingleAxisInModalMaskPreservesExactUntouchedAxis() async throws {
+    let (vm, service, original) = try await makeEditingFixture(coordinate: Self.highPrecisionCoordinate)
+
+    let controller = MarineCoordinateMaskController(
+      initialCoordinate: vm.coordinateEditor.coordinate,
+      format: vm.coordinateEditor.format
+    )
+    // Edit only latitude (47° 15.000' N = 47.25°); longitude stays untouched despite sub-milliminute precision.
+    controller.clearActiveAxis()
+    for digit in [4, 7, 1, 5, 0, 0, 0] {
+      controller.enterDigit(digit)
+    }
+
+    let committedCoord = try #require(controller.resolvedCoordinate)
+    vm.coordinateEditor.setCoordinate(committedCoord, format: controller.format, notify: true)
+
+    #expect(vm.isValid)
+    #expect(vm.hasMovedFromSavedPosition)
+
+    let current = try #require(vm.currentCoordinate)
+    #expect(abs(current.latitude - 47.25) < 1e-9)
+    #expect(current.longitude == original.coordinate.longitude)
+
+    let preview = try #require(service.editPreview)
+    #expect(abs(preview.coordinate.latitude - 47.25) < 1e-9)
+    #expect(preview.coordinate.longitude == original.coordinate.longitude)
+  }
 }
