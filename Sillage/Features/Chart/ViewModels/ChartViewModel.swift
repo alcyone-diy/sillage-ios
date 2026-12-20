@@ -34,6 +34,9 @@ protocol ChartCameraControlling: AnyObject {
     animated: Bool
   )
   func dismissTransientTools()
+  /// Synchronizes offline region selection mode so chart camera rules (auto-follow suspension,
+  /// Course-Up inset clearing, and one-shot Locate recentering) apply without coupling to `OfflineSelectionViewModel`.
+  func setOfflineSelectionActive(_ isActive: Bool)
 }
 
 /// Owns the interactive chart viewport state, camera commands, 100 ms trailing-edge gesture throttling,
@@ -114,14 +117,18 @@ final class ChartViewModel: ChartCameraControlling {
   /// reading `interactionState` invalidate on mode transitions without tracking radius changes or 1 Hz GPS fixes.
   private var observedAnchorInteractionPhase: AnchorInteractionPhase = .none
 
-  /// Active chart interaction mode derived from chart-owned sessions and anchor setup preview
-  /// (excluding offline selection, which is supplied by callers that observe `OfflineSelectionViewModel`).
+  /// Mirrors `OfflineSelectionViewModel.isSelectionModeActive` through `ChartCameraControlling` so chart camera
+  /// commands (`toggleTrackingMode`, GPS auto-follow, stale stream filtering) respect offline region selection.
+  private var isOfflineSelectionActive: Bool = false
+
+  /// Active chart interaction mode derived from chart-owned sessions, anchor setup preview,
+  /// and offline selection state synchronized through `ChartCameraControlling`.
   var interactionState: ChartInteractionState {
-    interactionState(isOfflineSelectionActive: false)
+    interactionState(isOfflineSelectionActive: isOfflineSelectionActive)
   }
 
-  /// Resolves the complete chart interaction mode, folding in `OfflineSelectionViewModel.isSelectionModeActive`
-  /// without SwiftUI `.onAppear` / `.onDisappear` side-effects or ViewModel-to-ViewModel coupling.
+  /// Resolves the chart interaction mode for an explicit offline-selection flag (used internally by
+  /// `interactionState` and directly by unit tests exercising priority resolution).
   func interactionState(isOfflineSelectionActive: Bool) -> ChartInteractionState {
     _ = observedAnchorInteractionPhase
     let preview = anchorService.setupPreview
@@ -434,8 +441,8 @@ final class ChartViewModel: ChartCameraControlling {
   private func handleInstrumentStateForAutoFollow(_ state: InstrumentState) {
     guard !isPausedForBackground else { return }
     // Auto-centering on incoming GPS updates is suspended in two cases:
-    // 1. While a fixed screen-centered crosshair mode is active (`interactionState.suspendsCameraAutoFollow`),
-    //    to avoid pulling the camera while aiming with the crosshair.
+    // 1. While a centered crosshair aiming or north-up offline-selection mode is active (`interactionState.suspendsCameraAutoFollow`),
+    //    so incoming fixes never pull or rotate the chart away from the active tool.
     // 2. While the user is actively touching/panning the map (`isMapMoving`), preventing GPS fixes from fighting
     //    the user's touch within the tolerance margin. Once the gesture finishes, centering resumes deterministically.
     if trackingMode != .free, !isMapMoving, !interactionState.suspendsCameraAutoFollow, let coordinate = state.coordinate {
@@ -564,10 +571,9 @@ final class ChartViewModel: ChartCameraControlling {
 
   /// Cycles through available camera tracking modes (Free -> North Up <-> Course Up).
   ///
-  /// While a centered aiming crosshair is active (`interactionState.suspendsCameraAutoFollow`), tracking stays `.free`
-  /// and tapping Locate performs a one-shot recenter on the vessel instead of engaging Course Up (whose top look-ahead
-  /// `contentInset` shifts `mapView.centerCoordinate` below the crosshair and stays stuck because panning does not
-  /// break tracking in aiming modes).
+  /// While an aiming crosshair or north-up offline-selection mode is active (`interactionState.suspendsCameraAutoFollow`),
+  /// tracking stays `.free` and tapping Locate performs a one-shot recenter on the vessel instead of engaging Course Up
+  /// (whose top look-ahead `contentInset` and heading rotation conflict with crosshair alignment and north-up projections).
   func toggleTrackingMode() {
     if interactionState.suspendsCameraAutoFollow {
       if trackingMode != .free {
@@ -603,7 +609,9 @@ final class ChartViewModel: ChartCameraControlling {
       return
     }
 
-    let heading = (trackingMode == .courseUp) ? instrumentDampingService.state?.smoothedCOG : nil
+    let heading = (trackingMode == .courseUp && !interactionState.suspendsCameraAutoFollow)
+      ? instrumentDampingService.state?.smoothedCOG
+      : nil
     emitCameraMove(.center(coordinate: coordinate, zoom: nil, heading: heading))
   }
 
@@ -699,6 +707,17 @@ final class ChartViewModel: ChartCameraControlling {
     calloutViewModel.dismissIfNeeded()
     if measureToolViewModel.isActive {
       measureToolViewModel.stop()
+    }
+  }
+
+  /// Synchronizes offline region selection mode into `ChartViewModel`, forcing `.free` on entry
+  /// (without overwriting `savedTrackingMode`) so Course Up cannot rotate the chart or apply look-ahead insets.
+  func setOfflineSelectionActive(_ isActive: Bool) {
+    if isOfflineSelectionActive != isActive {
+      isOfflineSelectionActive = isActive
+    }
+    if isActive, trackingMode != .free {
+      trackingMode = .free
     }
   }
 

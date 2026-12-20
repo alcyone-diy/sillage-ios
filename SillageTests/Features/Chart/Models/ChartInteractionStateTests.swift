@@ -49,7 +49,7 @@ struct ChartInteractionStateTests {
     #expect(state.isMagneticPlacementActive == false)
   }
 
-  @Test("Offline region selection activates confirmation card focus mode without crosshair or auto-follow lock")
+  @Test("Offline region selection activates confirmation card focus mode and suspends auto-follow without crosshair")
   func offlineSelectionRules() {
     let state = ChartInteractionState.resolve(
       isOfflineSelectionActive: true,
@@ -58,8 +58,8 @@ struct ChartInteractionStateTests {
     #expect(state == .selectingOfflineRegion)
     #expect(state.isActionConfirmationCardActive == true)
     #expect(state.activeCrosshair == nil)
-    #expect(state.suspendsCameraAutoFollow == false)
-    #expect(state.suspendsTrackingSnapBack == false)
+    #expect(state.suspendsCameraAutoFollow == true)
+    #expect(state.suspendsTrackingSnapBack == true)
     #expect(state.isMagneticPlacementActive == false)
   }
 

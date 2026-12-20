@@ -36,9 +36,7 @@ struct MapLibreView: UIViewRepresentable {
   var onAnchorTapped: @MainActor () -> Void
 
   var interactionState: ChartInteractionState {
-    chartViewModel.interactionState(
-      isOfflineSelectionActive: offlineSelectionViewModel.isSelectionModeActive
-    )
+    chartViewModel.interactionState
   }
 
   private var resolvedUserInterfaceStyle: UIUserInterfaceStyle {
@@ -214,7 +212,7 @@ struct MapLibreView: UIViewRepresentable {
 
     offlineSelectionViewModel.defaultSelectionBoundsProvider = { [weak coordinator, weak mapView, weak offlineVM = offlineSelectionViewModel] in
       guard let coordinator, let mapView, let offlineVM else { return nil }
-      coordinator.cameraController.resetToNorthUpLevelIfNeeded(in: mapView)
+      coordinator.cameraController.prepareForNorthUpProjection(in: mapView)
       return coordinator.offlineSelectionController.makeDefaultBounds(
         in: mapView,
         cropBoxWidthRatio: offlineVM.cropBoxWidthRatio,

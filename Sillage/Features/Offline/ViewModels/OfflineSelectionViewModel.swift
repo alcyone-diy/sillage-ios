@@ -39,6 +39,9 @@ final class OfflineSelectionViewModel {
   /// Indicates whether the user is currently actively selecting an offline region.
   var isSelectionModeActive: Bool = false {
     didSet {
+      if isSelectionModeActive != oldValue {
+        chartCamera.setOfflineSelectionActive(isSelectionModeActive)
+      }
       refreshOfflineMask()
     }
   }
@@ -288,15 +291,20 @@ final class OfflineSelectionViewModel {
       self.estimatedArea = bounds.estimatedArea
       self.isValidSize = bounds.estimatedArea.converted(to: .squareNauticalMiles).value <= maxArea.value
       self.cropRect = nil
-
-      chartCamera.fitBounds(bounds, padding: padding, animated: false)
     } else {
       self.initialBounds = nil
       self.selectedBounds = nil
       self.cropRect = nil
     }
 
+    // Activate selection mode after `chartToModify`/`selectedBounds` are populated (so `didSet`'s mask refresh
+    // sees the new zone) and before `fitBounds` (so `applyCameraMoveEvent` already sees `.selectingOfflineRegion`
+    // and resets North-Up + `contentInset` synchronously before framing).
     self.isSelectionModeActive = true
+
+    if let bounds = download.geographicBounds {
+      chartCamera.fitBounds(bounds, padding: padding, animated: false)
+    }
   }
 
   /// Resolves the target GeoGarage layer identifier to download according to priority:

@@ -656,7 +656,7 @@ final class ChartViewModelTests: XCTestCase {
     XCTAssertEqual(offlineState, .selectingOfflineRegion)
     XCTAssertTrue(offlineState.isActionConfirmationCardActive)
     XCTAssertNil(offlineState.activeCrosshair)
-    XCTAssertFalse(offlineState.suspendsCameraAutoFollow)
+    XCTAssertTrue(offlineState.suspendsCameraAutoFollow)
   }
 
   func testCenterOnUserLocation_PreservesZoom() async {
@@ -1265,6 +1265,113 @@ final class ChartViewModelTests: XCTestCase {
     XCTAssertNil(anchorZoom)
     XCTAssertNil(anchorHeading, "Resetting trackingMode to .free must happen before centering so COG is not emitted")
     XCTAssertFalse(anchorAutoFollow)
+  }
+
+  func testToggleTrackingMode_duringOfflineSelection_staysFreeAndRecentersWithoutHeading() async throws {
+    let positioningService = MockPositioningService()
+    let preferencesService = MockPreferencesService()
+    preferencesService.savedTrackingMode = .courseUp
+    preferencesService.lastMapTrackingMode = .courseUp
+    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
+    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
+    let anchorService = AnchorService(
+      positioningService: positioningService,
+      preferencesService: preferencesService,
+      notificationService: LocalNotificationService(),
+      permissionService: permissionService,
+      backgroundMonitoringService: backgroundMonitoringService,
+      stateStore: MockAnchorStateStore()
+    )
+    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
+    instrumentDampingService.start()
+    defer { instrumentDampingService.stop() }
+
+    let viewModel = ChartViewModel(
+      instrumentDampingService: instrumentDampingService,
+      preferencesService: preferencesService,
+      anchorService: anchorService
+    )
+    viewModel.start()
+    defer { viewModel.stop() }
+    XCTAssertEqual(viewModel.trackingMode, .courseUp)
+
+    let vesselCoord = CLLocationCoordinate2D(latitude: 47.3, longitude: -2.7)
+    let fix = NavigationFix(
+      coordinate: vesselCoord,
+      horizontalAccuracy: Measurement(value: 5.0, unit: .meters),
+      courseOverGround: Measurement(value: 135.0, unit: .degrees),
+      courseOverGroundAccuracy: nil,
+      speedOverGround: Measurement(value: 6.0, unit: .knots),
+      speedOverGroundAccuracy: nil,
+      timestamp: Date()
+    )
+    positioningService.locationContinuation?.yield(.active(fix))
+    try await waitFor {
+      instrumentDampingService.state?.coordinate != nil &&
+      instrumentDampingService.state?.smoothedCOG != nil
+    }
+
+    // Entering offline selection forces `.free` without altering the saved preference.
+    viewModel.setOfflineSelectionActive(true)
+    XCTAssertEqual(viewModel.interactionState, .selectingOfflineRegion)
+    XCTAssertEqual(viewModel.trackingMode, .free)
+    XCTAssertEqual(preferencesService.savedTrackingMode, .courseUp)
+
+    // Tapping Locate during offline selection stays `.free` and performs a north-up one-shot recenter (no heading).
+    let collector = nextCameraMoveEventTask(from: viewModel.cameraMoveStream)
+    await Task.yield()
+
+    viewModel.toggleTrackingMode()
+    XCTAssertEqual(viewModel.trackingMode, .free)
+    XCTAssertEqual(preferencesService.savedTrackingMode, .courseUp)
+
+    let event = await collector.value
+    guard case .center(let coordinate, let zoom, let heading, let isAutoFollow) = event else {
+      XCTFail("Expected one-shot .center event during offline selection, got \(String(describing: event))")
+      return
+    }
+    XCTAssertEqual(coordinate.latitude, vesselCoord.latitude, accuracy: 0.0001)
+    XCTAssertEqual(coordinate.longitude, vesselCoord.longitude, accuracy: 0.0001)
+    XCTAssertNil(zoom)
+    XCTAssertNil(heading, "Offline selection locks North-Up and must not rotate to COG")
+    XCTAssertFalse(isAutoFollow)
+
+    // Direct `centerOnUserLocation()` and incoming GPS auto-follow must also suppress COG rotation / camera pull
+    // even if `trackingMode` were defensively set back to `.courseUp` while offline selection is active.
+    viewModel.trackingMode = .courseUp
+
+    let directCenterCollector = nextCameraMoveEventTask(from: viewModel.cameraMoveStream)
+    await Task.yield()
+    viewModel.centerOnUserLocation()
+    let directEvent = await directCenterCollector.value
+    guard case .center(_, _, let directHeading, let directAutoFollow) = directEvent else {
+      XCTFail("Expected .center from direct centerOnUserLocation(), got \(String(describing: directEvent))")
+      return
+    }
+    XCTAssertNil(directHeading, "centerOnUserLocation() must suppress heading while suspendsCameraAutoFollow is true")
+    XCTAssertFalse(directAutoFollow)
+
+    let autoFollowCollector = nextCameraMoveEventTask(from: viewModel.cameraMoveStream, timeout: .milliseconds(200))
+    await Task.yield()
+    let nextFix = NavigationFix(
+      coordinate: CLLocationCoordinate2D(latitude: 47.35, longitude: -2.65),
+      horizontalAccuracy: Measurement(value: 5.0, unit: .meters),
+      courseOverGround: Measurement(value: 140.0, unit: .degrees),
+      courseOverGroundAccuracy: nil,
+      speedOverGround: Measurement(value: 6.0, unit: .knots),
+      speedOverGroundAccuracy: nil,
+      timestamp: Date().addingTimeInterval(1)
+    )
+    positioningService.locationContinuation?.yield(.active(nextFix))
+    let autoFollowEvent = await autoFollowCollector.value
+    XCTAssertNil(autoFollowEvent, "Incoming GPS fixes must not trigger auto-follow while offline selection is active")
+
+    // Exiting offline selection restores normal Locate tracking toggle behavior.
+    viewModel.trackingMode = .free
+    viewModel.setOfflineSelectionActive(false)
+    XCTAssertEqual(viewModel.interactionState, .browsing)
+    viewModel.toggleTrackingMode()
+    XCTAssertEqual(viewModel.trackingMode, .courseUp)
   }
 
   func testAutoCenteringOnGPS_SuspendedWhileMapIsMoving() async throws {

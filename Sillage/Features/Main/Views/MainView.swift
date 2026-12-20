@@ -186,9 +186,7 @@ struct ContentView: View {
   }
 
   private var interactionState: ChartInteractionState {
-    chartViewModel.interactionState(
-      isOfflineSelectionActive: offlineSelectionViewModel.isSelectionModeActive
-    )
+    chartViewModel.interactionState
   }
 
   var body: some View {

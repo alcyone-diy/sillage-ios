@@ -150,8 +150,8 @@ final class MapCameraController {
   }
 
   /// Returns `true` when a buffered `.center(..., isAutoFollow: true)` camera event has gone stale
-  /// before consumption (tracking broke to `.free`, a user gesture is active, or a centered aiming
-  /// crosshair suspended auto-follow) and must be dropped instead of pulling or rotating the chart.
+  /// before consumption (tracking broke to `.free`, a user gesture is active, or an aiming / offline
+  /// selection mode suspended auto-follow) and must be dropped instead of pulling or rotating the chart.
   nonisolated static func shouldDropStaleAutoFollowCenter(
     trackingMode: ChartTrackingMode,
     isMapMoving: Bool,
@@ -161,7 +161,7 @@ final class MapCameraController {
   }
 
   /// Computes the look-ahead top `contentInset` for `.courseUp` tracking, returning `.zero` in all other modes,
-  /// whenever a centered aiming crosshair suspends auto-follow, or on empty bounds.
+  /// whenever an aiming or offline-selection mode suspends auto-follow, or on empty bounds.
   nonisolated static func courseUpContentInset(
     for bounds: CGRect,
     trackingMode: ChartTrackingMode,
@@ -326,6 +326,16 @@ final class MapCameraController {
     mapView.setCamera(camera, animated: false)
   }
 
+  /// Resets any Course-Up look-ahead `contentInset`, heading (`0°`), and pitch (`0°`) synchronously
+  /// before North-Up screen-to-coordinate projections (such as computing the default offline crop box)
+  /// so projected bounds match the final un-insetted viewport without shifting on the next `updateUIView`.
+  func prepareForNorthUpProjection(in mapView: MLNMapView) {
+    if mapView.contentInset != .zero {
+      mapView.contentInset = .zero
+    }
+    resetToNorthUpLevelIfNeeded(in: mapView)
+  }
+
   func syncOfflineSelectionRotationLock(isSelectionModeActive: Bool, in mapView: MLNMapView) {
     if isSelectionModeActive {
       mapView.isRotateEnabled = false
@@ -364,8 +374,8 @@ final class MapCameraController {
       suspendsCameraAutoFollow: suspendsCameraAutoFollow
     )
     if mapView.contentInset != newInset {
-      // Clear look-ahead inset without animation in centered-crosshair aiming modes so `mapView.centerCoordinate`
-      // aligns with the crosshair immediately and cannot race an in-flight `.center` camera move.
+      // Clear look-ahead inset without animation when auto-follow is suspended (crosshair aiming or offline
+      // selection) so `mapView.centerCoordinate` and viewport projections align immediately without racing camera moves.
       mapView.setContentInset(newInset, animated: !suspendsCameraAutoFollow, completionHandler: nil)
     }
 
@@ -505,6 +515,14 @@ final class MapCameraController {
   ) {
     switch event {
     case .fitBounds(let bounds, let padding, let animated):
+      // Synchronously reset North-Up and/or Course-Up `contentInset` before framing so `setVisibleCoordinateBounds`
+      // never computes zoom/center against a rotated or top-insetted viewport when the stream runs ahead of `updateUIView`.
+      if viewModel.interactionState == .selectingOfflineRegion {
+        prepareForNorthUpProjection(in: mapView)
+      } else if viewModel.trackingMode != .courseUp || viewModel.interactionState.suspendsCameraAutoFollow,
+                mapView.contentInset != .zero {
+        mapView.contentInset = .zero
+      }
       let mlnBounds = MLNCoordinateBounds(sw: bounds.southWest, ne: bounds.northEast)
       mapView.setVisibleCoordinateBounds(mlnBounds, edgePadding: padding, animated: animated, completionHandler: nil)
     case .center(let coordinate, let zoom, let heading, let isAutoFollow):
@@ -516,8 +534,8 @@ final class MapCameraController {
          ) {
         break
       }
-      // Synchronously clear any leftover Course-Up inset before centering in a crosshair aiming mode
-      // so `setCenter` never animates against a stale top inset when the stream runs ahead of `updateUIView`.
+      // Synchronously clear any leftover Course-Up inset before centering when auto-follow is suspended
+      // (crosshair aiming or offline selection) so `setCenter` never animates against a stale top inset.
       if viewModel.interactionState.suspendsCameraAutoFollow, mapView.contentInset != .zero {
         mapView.contentInset = .zero
       }

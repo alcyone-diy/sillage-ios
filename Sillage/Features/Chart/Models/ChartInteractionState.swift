@@ -109,13 +109,14 @@ public enum ChartInteractionState: Equatable, Sendable {
     }
   }
 
-  /// Whether incoming GPS fixes and rough-sea pan tolerance tracking must be suspended
-  /// so the camera never pulls the chart away from a fixed screen-centered aiming crosshair.
+  /// Whether incoming GPS fixes, Course-Up look-ahead inset, and rough-sea pan tolerance tracking
+  /// must be suspended so the camera never pulls or rotates the chart away from a fixed
+  /// screen-centered aiming crosshair or north-up offline region selection.
   public var suspendsCameraAutoFollow: Bool {
     switch self {
-    case .adjustingAnchor, .pickingPosition, .buildingRoute:
+    case .adjustingAnchor, .pickingPosition, .buildingRoute, .selectingOfflineRegion:
       return true
-    case .browsing, .callout, .measuring, .preparingDropAnchor, .selectingOfflineRegion:
+    case .browsing, .callout, .measuring, .preparingDropAnchor:
       return false
     }
   }

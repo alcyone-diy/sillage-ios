@@ -2097,13 +2097,21 @@ final class OfflineSelectionViewModelTests: XCTestCase {
       var hudBottomEdge: CGFloat?
       var fittedBounds: [(bounds: GeographicBoundingBox, padding: UIEdgeInsets?, animated: Bool)] = []
       var dismissTransientToolsCallCount = 0
+      var offlineSelectionActiveHistory: [Bool] = []
+      var cameraEventOrder: [String] = []
 
       func fitBounds(_ bounds: GeographicBoundingBox, padding: UIEdgeInsets?, animated: Bool) {
         fittedBounds.append((bounds, padding, animated))
+        cameraEventOrder.append("fitBounds")
       }
 
       func dismissTransientTools() {
         dismissTransientToolsCallCount += 1
+      }
+
+      func setOfflineSelectionActive(_ isActive: Bool) {
+        offlineSelectionActiveHistory.append(isActive)
+        cameraEventOrder.append("setOfflineSelectionActive(\(isActive))")
       }
     }
 
@@ -2159,6 +2167,17 @@ final class OfflineSelectionViewModelTests: XCTestCase {
     sut.startModifyingZone(for: download, padding: padding)
 
     XCTAssertEqual(spyCamera.dismissTransientToolsCallCount, 2)
+    XCTAssertEqual(spyCamera.offlineSelectionActiveHistory, [true, false, true])
+    XCTAssertEqual(
+      spyCamera.cameraEventOrder,
+      [
+        "setOfflineSelectionActive(true)",
+        "setOfflineSelectionActive(false)",
+        "setOfflineSelectionActive(true)",
+        "fitBounds"
+      ],
+      "startModifyingZone must activate offline selection before emitting fitBounds so camera framing runs North-Up"
+    )
     XCTAssertEqual(spyCamera.fittedBounds.count, 1)
     XCTAssertEqual(spyCamera.fittedBounds.first?.bounds, download.geographicBounds)
     XCTAssertEqual(spyCamera.fittedBounds.first?.padding, padding)
@@ -2236,6 +2255,19 @@ final class OfflineSelectionViewModelTests: XCTestCase {
     sut.resetSelection()
     XCTAssertFalse(chartViewModel.measureToolViewModel.isActive)
     XCTAssertEqual(chartViewModel.interactionState(isOfflineSelectionActive: sut.isSelectionModeActive), .browsing)
+    XCTAssertEqual(chartViewModel.interactionState, .browsing)
+
+    // 3. Entering offline selection from Course Up forces `.free` without overwriting `savedTrackingMode`,
+    //    and syncs `chartViewModel.interactionState` directly.
+    prefs.savedTrackingMode = .courseUp
+    chartViewModel.trackingMode = .courseUp
+    sut.startNewSelection(initialBounds: bounds)
+    XCTAssertEqual(chartViewModel.interactionState, .selectingOfflineRegion)
+    XCTAssertEqual(chartViewModel.trackingMode, .free)
+    XCTAssertEqual(prefs.savedTrackingMode, .courseUp)
+
+    sut.resetSelection()
+    XCTAssertEqual(chartViewModel.interactionState, .browsing)
   }
 }
 
