@@ -44,15 +44,21 @@ struct MapCalloutViewTests {
     let sheetHeight: CGFloat
     let navBarMaxYInSheet: CGFloat
     let rootSafeAreaTop: CGFloat
+    let frameInWindow: CGRect
+    let windowBounds: CGRect
 
     func isApproximatelyEqual(to other: SheetSnapshot, tolerance: CGFloat = 0.5) -> Bool {
       abs(sheetHeight - other.sheetHeight) <= tolerance
         && abs(navBarMaxYInSheet - other.navBarMaxYInSheet) <= tolerance
         && abs(rootSafeAreaTop - other.rootSafeAreaTop) <= tolerance
+        && abs(frameInWindow.origin.x - other.frameInWindow.origin.x) <= tolerance
+        && abs(frameInWindow.origin.y - other.frameInWindow.origin.y) <= tolerance
+        && abs(frameInWindow.width - other.frameInWindow.width) <= tolerance
+        && abs(frameInWindow.height - other.frameInWindow.height) <= tolerance
     }
 
     var description: String {
-      "sheetHeight=\(sheetHeight) navBarMaxY=\(navBarMaxYInSheet) rootSafeTop=\(rootSafeAreaTop)"
+      "sheetHeight=\(sheetHeight) navBarMaxY=\(navBarMaxYInSheet) rootSafeTop=\(rootSafeAreaTop) frame=\(frameInWindow) window=\(windowBounds) bottomGap=\(windowBounds.height - frameInWindow.maxY)"
     }
   }
 
@@ -166,12 +172,21 @@ struct MapCalloutViewTests {
     let navBarFrame = navBar.map { $0.convert($0.bounds, to: sheetView) } ?? .zero
     let rootVCInNav = navController?.topViewController
     let rootSafeTop = rootVCInNav?.view.safeAreaInsets.top ?? sheetView.safeAreaInsets.top
-    guard sheetView.bounds.height > 0, navBarFrame.maxY > 0, rootSafeTop > 0 else { return nil }
+    guard sheetView.bounds.height > 0,
+          navBarFrame.maxY > 0,
+          rootSafeTop > 0,
+          let window = rootVC.view.window,
+          window.bounds.height > 0 else { return nil }
+
+    let frameInWindow = sheetView.convert(sheetView.bounds, to: window)
+    guard frameInWindow.width > 0, frameInWindow.height > 0 else { return nil }
 
     return SheetSnapshot(
       sheetHeight: sheetView.bounds.height,
       navBarMaxYInSheet: navBarFrame.maxY,
-      rootSafeAreaTop: rootSafeTop
+      rootSafeAreaTop: rootSafeTop,
+      frameInWindow: frameInWindow,
+      windowBounds: window.bounds
     )
   }
 
@@ -369,6 +384,8 @@ struct MapCalloutViewTests {
       sheetController.animateChanges {
         sheetController.selectedDetentIdentifier = .large
       }
+      // Mirror a user drag so SwiftUI's `selection` binding synchronizes with the programmatic detent change on iPad.
+      sheetController.delegate?.sheetPresentationControllerDidChangeSelectedDetentIdentifier?(sheetController)
     }
     let expandedPointInfo = try await waitForSettledSheet(from: harness.hostVC, context: "point info expanded")
 
@@ -391,6 +408,90 @@ struct MapCalloutViewTests {
     #expect(
       abs(afterPointInfoPop.rootSafeAreaTop - baseline.rootSafeAreaTop) <= 1.0,
       "Expected safeAreaTop after popping Point Information (\(afterPointInfoPop)) to match baseline (\(baseline))"
+    )
+  }
+
+  @Test("Callout and Measure sheets stay anchored near the bottom edge with consistent form width")
+  func calloutAndMeasureSheetsStayNearBottomEdge() async throws {
+    let harness = try await makeHarness()
+    defer { harness.tearDown() }
+
+    let coord = CLLocationCoordinate2D(latitude: 46.15, longitude: -1.15)
+    let isRegularWidth = harness.hostVC.traitCollection.horizontalSizeClass == .regular
+    let maxBottomGap: CGFloat = 48.0
+    // `.form` is ~580 pt on iPad while `.page` is ~704-804 pt; capping at 640 pt catches a `.form` -> `.page` regression.
+    let maxRegularFormWidth: CGFloat = 640.0
+
+    func expectBottomAnchored(_ snapshot: SheetSnapshot, context: String) {
+      let bottomGap = snapshot.windowBounds.height - snapshot.frameInWindow.maxY
+      #expect(
+        (-1.0...maxBottomGap).contains(bottomGap),
+        "\(context): expected sheet near bottom edge within [-1, \(maxBottomGap)] (got gap \(bottomGap) in \(snapshot))"
+      )
+      if isRegularWidth {
+        #expect(
+          snapshot.frameInWindow.width <= maxRegularFormWidth,
+          "\(context): expected .form width <= \(maxRegularFormWidth) in regular width (got \(snapshot.frameInWindow.width))"
+        )
+      }
+    }
+
+    harness.appViewModel.isGloveModeEnabled = false
+
+    // 1. Standard callout sheet
+    harness.chartViewModel.calloutViewModel.beginAiming(at: coord, needsCentering: false)
+    let callout = try await waitForSettledSheet(from: harness.hostVC, context: "callout bottom placement")
+    expectBottomAnchored(callout, context: "callout")
+
+    // 2. Point Information pushed on the same sheet, then popped back to callout
+    harness.chartViewModel.calloutViewModel.presentPointInfo()
+    let pointInfo = try await waitForSettledSheet(from: harness.hostVC, context: "point info bottom placement")
+    expectBottomAnchored(pointInfo, context: "point info")
+
+    harness.chartViewModel.calloutViewModel.dismissPointInfo()
+    let afterPointInfoPop = try await waitForSettledSheet(from: harness.hostVC, context: "callout after point info pop")
+    expectBottomAnchored(afterPointInfoPop, context: "callout after point info pop")
+
+    // 3. Measure Tool pushed from callout
+    harness.chartViewModel.startMeasuring(from: coord)
+    let pushedMeasure = try await waitForSettledSheet(from: harness.hostVC, context: "pushed measure bottom placement")
+    expectBottomAnchored(pushedMeasure, context: "pushed measure")
+
+    harness.chartViewModel.dismissTransientTools()
+    try await waitForDismissal(from: harness.hostVC)
+
+    // 4. Standalone Measure Tool sheet
+    harness.chartViewModel.startMeasuring(from: coord)
+    let standaloneMeasure = try await waitForSettledSheet(from: harness.hostVC, context: "standalone measure bottom placement")
+    expectBottomAnchored(standaloneMeasure, context: "standalone measure")
+
+    harness.chartViewModel.dismissTransientTools()
+    try await waitForDismissal(from: harness.hostVC)
+
+    // 5. Callout in Glove Mode (taller buttons still anchored at the bottom)
+    harness.appViewModel.isGloveModeEnabled = true
+    harness.chartViewModel.calloutViewModel.beginAiming(at: coord, needsCentering: false)
+    let gloveCallout = try await waitForSettledSheet(from: harness.hostVC, context: "glove mode callout bottom placement")
+    expectBottomAnchored(gloveCallout, context: "glove mode callout")
+
+    harness.chartViewModel.calloutViewModel.dismiss()
+    try await waitForDismissal(from: harness.hostVC)
+
+    #expect(
+      abs(callout.frameInWindow.width - pointInfo.frameInWindow.width) <= 1.0,
+      "Expected callout width (\(callout.frameInWindow.width)) to match Point Information width (\(pointInfo.frameInWindow.width))"
+    )
+    #expect(
+      abs(pushedMeasure.frameInWindow.width - callout.frameInWindow.width) <= 1.0,
+      "Expected pushed Measure Tool width (\(pushedMeasure.frameInWindow.width)) to match callout width (\(callout.frameInWindow.width))"
+    )
+    #expect(
+      abs(standaloneMeasure.frameInWindow.width - callout.frameInWindow.width) <= 1.0,
+      "Expected standalone Measure Tool width (\(standaloneMeasure.frameInWindow.width)) to match callout width (\(callout.frameInWindow.width))"
+    )
+    #expect(
+      abs(gloveCallout.frameInWindow.width - callout.frameInWindow.width) <= 1.0,
+      "Expected Glove Mode callout width (\(gloveCallout.frameInWindow.width)) to match standard callout width (\(callout.frameInWindow.width))"
     )
   }
 }

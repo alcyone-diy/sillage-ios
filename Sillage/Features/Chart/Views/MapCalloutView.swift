@@ -192,6 +192,7 @@ struct MapCalloutView: View {
       calloutSheetContent
         .environment(instrumentDampingService)
         .environment(\.marineTheme, marineTheme)
+        .presentationSizing(CalloutSheetPresentationSizing())
         .presentationDetents(activeDetents, selection: $selectedDetent)
         .presentationDragIndicator(.visible)
         .presentationBackground(marineTheme.colors.panelBackground)
@@ -530,6 +531,23 @@ struct MapCalloutView: View {
       calloutViewModel.dismiss()
       appViewModel.waypointDraft = draftCoord
     }
+  }
+}
+
+// MARK: - Sheet Presentation Sizing
+
+/// Sizes the callout sheet to `.form` width and `.page` height in regular-width windows (iPad).
+///
+/// Why: SwiftUI's default `.form` sizing centers a single-detent sheet (`.height(measuredHeight)`) inside a short
+/// vertically centered container, leaving the callout and measure sheets floating ~250 pt above the bottom edge on
+/// iPad while multi-detent Point Information docks near the bottom. Combining `.form` width with `.page` height
+/// anchors single-detent sheets near the bottom margin while keeping the compact `.form` width (~580 pt, matching
+/// Point Information and avoiding the wide `.page` footprint over corner controls on full-screen iPads).
+private struct CalloutSheetPresentationSizing: PresentationSizing {
+  func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize {
+    let formSize = FormPresentationSizing.form.proposedSize(for: root, context: context)
+    let pageSize = PagePresentationSizing.page.proposedSize(for: root, context: context)
+    return ProposedViewSize(width: formSize.width, height: pageSize.height)
   }
 }
 
