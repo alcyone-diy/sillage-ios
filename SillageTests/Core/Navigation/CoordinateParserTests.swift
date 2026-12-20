@@ -481,4 +481,29 @@ struct CoordinateParserTests {
       #expect(CoordinateParser.parseFreeform(input) == nil, "Expected nil for invalid input: \(input)")
     }
   }
+
+  @Test("CoordinateHemisphere.opposite toggles paired hemispheres on the same axis")
+  func hemisphereOpposite() {
+    #expect(CoordinateHemisphere.north.opposite == .south)
+    #expect(CoordinateHemisphere.south.opposite == .north)
+    #expect(CoordinateHemisphere.east.opposite == .west)
+    #expect(CoordinateHemisphere.west.opposite == .east)
+
+    for hemisphere in CoordinateHemisphere.allCases {
+      #expect(hemisphere.opposite.axis == hemisphere.axis)
+      #expect(hemisphere.opposite.opposite == hemisphere)
+      #expect(hemisphere.opposite.sign == -hemisphere.sign)
+    }
+  }
+
+  @Test("French localization keeps SHOM/IHO 'W' symbol for West cardinal point")
+  func frenchWestSymbolUsesMarineWConvention() throws {
+    let frBundlePath = try #require(Bundle.main.path(forResource: "fr", ofType: "lproj"))
+    let frBundle = try #require(Bundle(path: frBundlePath))
+
+    #expect(frBundle.localizedString(forKey: "W", value: nil, table: nil) == "W")
+    #expect(frBundle.localizedString(forKey: "N", value: nil, table: nil) == "N")
+    #expect(frBundle.localizedString(forKey: "S", value: nil, table: nil) == "S")
+    #expect(frBundle.localizedString(forKey: "E", value: nil, table: nil) == "E")
+  }
 }

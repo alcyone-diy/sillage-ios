@@ -120,11 +120,21 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     let handleSize: CGFloat
     /// Visual size for contextual callout header icon badges, dynamically scaled for Glove Mode.
     let calloutHeaderBadgeSize: CGFloat
+    /// Key height for the coordinate mask keypad (`50 pt` standard, `66 pt` in Glove Mode).
+    let keypadKeyHeight: CGFloat
+    /// Visual height of a digit tile inside the coordinate mask strip (`46 pt` standard, `54 pt` in Glove Mode).
+    /// Why `54 pt` rather than `66 pt` in Glove Mode: 8 longitude tiles on a 375 pt iPhone SE cannot be 66 pt wide
+    /// anyway, and taller tiles would crowd out the active card above the 4×66 pt keypad. Like `grabHandleHeight` vs
+    /// `grabHandleMinHitHeight`, the enclosing strip provides a `>= minTouchTarget` (66 pt) hit zone with continuous
+    /// selection, backed by 66 pt `◀`/`▶` cursor keys.
+    let maskDigitTileVisualHeight: CGFloat
     
     static let cornerRadius: CGFloat = 12.0
     /// Width of a system navigation bar button, used to balance a centered title against it.
     static let systemBarButtonWidth: CGFloat = 44.0
     static let borderWidth: CGFloat = 1.0
+    /// Border width for focused or actively selected controls (e.g. coordinate mask tiles and active axis card).
+    static let activeBorderWidth: CGFloat = 1.5
     static let heroIconSize: CGFloat = 56.0
     static let largeHeroIconSize: CGFloat = 80.0
     /// Comfortable reading and primary-CTA width for centered modal prompt sheets on iPad / wide displays.
@@ -197,6 +207,10 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     static let spotlightCardMaxWidth: CGFloat = 460.0
     /// Height of the auto-dismiss countdown progress bar on the spotlight card
     static let spotlightProgressHeight: CGFloat = 3.0
+
+    // MARK: - Coordinate Mask Editor Metrics
+    /// Corner radius for individual digit tiles in the coordinate mask strip.
+    static let maskDigitTileCornerRadius: CGFloat = 8.0
   }
 
   var metrics: Metrics {
@@ -204,7 +218,9 @@ struct MarineTheme: Equatable, Hashable, Sendable {
       touchTarget: minTouchTarget,
       mapHandleHitRadius: isGloveMode ? 48.0 : 36.0,
       handleSize: isGloveMode ? 36.0 : 24.0,
-      calloutHeaderBadgeSize: isGloveMode ? 44.0 : 36.0
+      calloutHeaderBadgeSize: isGloveMode ? 44.0 : 36.0,
+      keypadKeyHeight: isGloveMode ? minTouchTarget : 50.0,
+      maskDigitTileVisualHeight: isGloveMode ? 54.0 : 46.0
     )
   }
 

@@ -127,6 +127,16 @@ public enum CoordinateHemisphere: String, CaseIterable, Identifiable, Hashable, 
     }
   }
 
+  /// Opposite cardinal hemisphere on the same axis (`N` ↔ `S`, `E` ↔ `W`).
+  public var opposite: CoordinateHemisphere {
+    switch self {
+    case .north: return .south
+    case .south: return .north
+    case .east: return .west
+    case .west: return .east
+    }
+  }
+
   /// Signed multiplier applied when recomposing decimal degrees (`+1` for N/E, `-1` for S/W).
   public var sign: Double {
     switch self {
@@ -135,7 +145,8 @@ public enum CoordinateHemisphere: String, CaseIterable, Identifiable, Hashable, 
     }
   }
 
-  /// Localized single-letter cardinal symbol matching `CoordinateFormatStyle` (`W` -> `O` in French).
+  /// Localized single-letter cardinal symbol matching `CoordinateFormatStyle`.
+  /// Why `W` in French: follows SHOM/IHO nautical charting convention to avoid visual confusion between `O` and zero (`0`).
   public var localizedSymbol: String {
     switch self {
     case .north: return String(localized: "N", comment: "North cardinal point")

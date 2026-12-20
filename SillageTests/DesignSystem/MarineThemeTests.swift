@@ -98,10 +98,14 @@ final class MarineThemeTests: XCTestCase {
     XCTAssertFalse(MarineTheme.standard.isGloveMode)
     XCTAssertEqual(MarineTheme.standard.minTouchTarget, 44)
     XCTAssertEqual(MarineTheme.standard.metrics.mapHandleHitRadius, 36.0)
+    XCTAssertEqual(MarineTheme.standard.metrics.keypadKeyHeight, 50.0)
+    XCTAssertEqual(MarineTheme.standard.metrics.maskDigitTileVisualHeight, 46.0)
 
     XCTAssertTrue(MarineTheme.gloveMode.isGloveMode)
     XCTAssertEqual(MarineTheme.gloveMode.minTouchTarget, 66)
     XCTAssertEqual(MarineTheme.gloveMode.metrics.mapHandleHitRadius, 48.0)
+    XCTAssertEqual(MarineTheme.gloveMode.metrics.keypadKeyHeight, 66.0)
+    XCTAssertEqual(MarineTheme.gloveMode.metrics.maskDigitTileVisualHeight, 54.0)
   }
 
   func testEquatableAndHashable_DifferentiatesGloveModeWithPresetIdentity() {
