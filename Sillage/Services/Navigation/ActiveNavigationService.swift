@@ -648,9 +648,9 @@ public final class ActiveNavigationService {
     databaseObservationTask = TaskCancellable(Task { [weak self] in
       guard let dbReader = self?.databaseManager.reader else { return }
       do {
-        for try await observedLeg in observation.values(in: dbReader) {
+        for try await _ in observation.values(in: dbReader) {
           guard !Task.isCancelled, let self else { break }
-          self.handleObservedGoToLegChange(observedLeg)
+          await self.reconcileGoToLegWithDatabase()
         }
       } catch is CancellationError {
         return
@@ -660,17 +660,36 @@ public final class ActiveNavigationService {
     })
   }
 
-  private func handleObservedGoToLegChange(_ observedLeg: ActiveNavigationLeg?) {
-    // Never let a stale Go To DB snapshot overwrite or clear an active route.
+  /// Treats an observation delivery only as a "the Go To row changed" signal and re-reads the row behind every queued
+  /// write. Why: GRDB can read a snapshot before one of this service's own transitions commits and deliver it after;
+  /// applying it would clear a fresh Go To (transiently releasing the unfiltered GNSS heartbeat the stale-fix watchdog
+  /// relies on) or resurrect a stopped one. Reading inside the serialized chain sees every write queued here, plus
+  /// external edits (waypoint renamed, moved or deleted).
+  func reconcileGoToLegWithDatabase() async {
+    do {
+      try await enqueueSerializedOperation { [weak self] in
+        guard let self else { return }
+        let currentLeg = try await self.databaseManager.reader.read { db in
+          try Self.readActiveGoToLeg(in: db)
+        }
+        self.applyPersistedGoToLeg(currentLeg)
+      }
+    } catch {
+      Logger.database.error("Failed to re-read the active Go To leg: \(error.localizedDescription, privacy: .public)")
+    }
+  }
+
+  private func applyPersistedGoToLeg(_ persistedLeg: ActiveNavigationLeg?) {
+    // An active route owns navigation; the Go To row is cleared atomically when a route starts.
     if case .route = activeNavigation { return }
 
-    guard var leg = observedLeg else {
+    guard var leg = persistedLeg else {
       guard case .goTo = activeNavigation else { return }
       setActiveNavigation(nil)
       return
     }
 
-    // Preserve an already-locked in-memory origin if the DB snapshot raced just ahead of `persistenceTask`.
+    // Preserve an in-memory origin locked after this read was queued (its write is still pending in `persistenceTask`).
     if leg.originCoordinate == nil,
        let inMemoryLeg = self.activeLeg,
        inMemoryLeg.waypoint.id == leg.waypoint.id,

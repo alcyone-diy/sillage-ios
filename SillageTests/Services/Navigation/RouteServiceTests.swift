@@ -8,6 +8,7 @@
 //  See LICENSE file in the project root for full license information.
 //
 
+import Clocks
 import CoreLocation
 import Foundation
 import GRDB
@@ -329,12 +330,18 @@ struct RouteServiceTests {
     #expect(service.route(id: route.id) != nil)
   }
 
-  @Test("Stopping the service while a write is in flight releases the caller well before the 2 s timeout")
+  // The synchronization timeout runs on a swift-clocks TestClock that is never advanced: if the caller were only released by the
+  // timeout, the write would never return (time limit). Measuring wall time instead failed under full-suite load.
+  @Test(
+    "Stopping the service while a write is in flight releases the caller without waiting for the timeout",
+    .timeLimit(.minutes(1))
+  )
   func stopDuringWriteReleasesCaller() async throws {
-    let (service, _, _) = try await makeSUT()
+    let db = try DatabaseManager.inMemory()
+    let clock = Clocks.TestClock<Duration>()
+    let service = RouteService(databaseManager: db, clock: clock)
+    await service.start()
     let points = threePoints()
-    let clock = ContinuousClock()
-    let start = clock.now
 
     let write = Task { try await service.createRoute(points: points) }
     // Depending on scheduling, stop() lands before or while the write waits for its delivery; either way the caller
@@ -343,7 +350,6 @@ struct RouteServiceTests {
     service.stop()
     let route = try await write.value
 
-    #expect(clock.now - start < .seconds(1.5))
     #expect(service.route(id: route.id) != nil)
   }
 

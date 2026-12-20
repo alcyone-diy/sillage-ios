@@ -34,6 +34,8 @@ public final class RouteService {
 
   private let databaseManager: DatabaseManager
   @ObservationIgnored private let dateProvider: @Sendable () -> Date
+  /// Drives the write synchronization timeout; injected so tests control it instead of depending on wall time.
+  @ObservationIgnored private let clock: any Clock<Duration>
   @ObservationIgnored private var observationTask: TaskCancellable?
   @ObservationIgnored private var isStarted = false
   /// `true` while the GRDB observation is alive; writes only wait for it in that case.
@@ -48,13 +50,17 @@ public final class RouteService {
   /// Callers waiting for the next observation delivery, keyed so that a delivery and a timeout racing each other can
   /// never resume the same continuation twice (whoever removes the entry first is the only one allowed to resume it).
   @ObservationIgnored private var deliveryWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+  /// Synchronizations whose timeout fired; checked by `synchronize` after each wake-up.
+  @ObservationIgnored private var expiredSynchronizations: Set<UUID> = []
 
   public init(
     databaseManager: DatabaseManager,
-    dateProvider: @escaping @Sendable () -> Date = { Date() }
+    dateProvider: @escaping @Sendable () -> Date = { Date() },
+    clock: any Clock<Duration> = ContinuousClock()
   ) {
     self.databaseManager = databaseManager
     self.dateProvider = dateProvider
+    self.clock = clock
   }
 
   // MARK: - Lifecycle
@@ -303,15 +309,25 @@ public final class RouteService {
       await reloadFromDatabase()
       return
     }
-    let deadline = ContinuousClock.now + timeout
+    // One timeout for the whole synchronization: it marks the wait expired and wakes the pending waiter.
+    let id = UUID()
+    let clock = self.clock
+    let timeoutTask = Task { [weak self] in
+      try? await clock.sleep(for: timeout)
+      guard !Task.isCancelled else { return }
+      self?.expireSynchronization(id)
+    }
+    defer {
+      timeoutTask.cancel()
+      expiredSynchronizations.remove(id)
+    }
     while !condition() {
-      let remaining = deadline - ContinuousClock.now
-      guard remaining > .zero else {
+      guard !expiredSynchronizations.contains(id) else {
         Logger.database.warning("Route observation did not reflect a write in time; re-reading the database.")
         await reloadFromDatabase()
         return
       }
-      await waitForNextDelivery(timeout: remaining)
+      await waitForNextDelivery(id)
       guard isObserving else {
         await reloadFromDatabase()
         return
@@ -322,21 +338,20 @@ public final class RouteService {
     }
   }
 
-  /// Suspends until the next observation delivery, the timeout, or the end of the observation — whichever comes first.
-  /// Caller cancellation is deliberately not handled: the write is already committed, so a cancelled caller merely
-  /// waits out the (bounded, 2 s) timeout, and a correct cancellation handler would need to cover the
-  /// cancelled-before-registration race for no functional gain.
-  private func waitForNextDelivery(timeout: Duration) async {
-    let id = UUID()
-    let timeoutTask = Task { [weak self] in
-      try? await Task.sleep(for: timeout)
-      guard !Task.isCancelled else { return }
-      self?.resumeWaiter(id)
-    }
+  /// Suspends until the next observation delivery, the synchronization timeout, or the end of the observation —
+  /// whichever comes first. Caller cancellation is deliberately not handled: the write is already committed, so a
+  /// cancelled caller merely waits out the (bounded, 2 s) timeout, and a correct cancellation handler would need to
+  /// cover the cancelled-before-registration race for no functional gain.
+  private func waitForNextDelivery(_ id: UUID) async {
+    guard !expiredSynchronizations.contains(id) else { return }
     await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
       deliveryWaiters[id] = continuation
     }
-    timeoutTask.cancel()
+  }
+
+  private func expireSynchronization(_ id: UUID) {
+    expiredSynchronizations.insert(id)
+    resumeWaiter(id)
   }
 
   /// Removing the entry *before* resuming is what makes a simultaneous timeout and delivery safe: only the one that

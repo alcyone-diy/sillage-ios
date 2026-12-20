@@ -647,6 +647,65 @@ struct ActiveNavigationServiceTests {
     await harness.tearDown()
   }
 
+  @Test("A stale empty Go To snapshot delivered after setDestination never clears the leg nor drops the heartbeat")
+  func staleEmptyGoToSnapshotKeepsHeartbeat() async throws {
+    let harness = await Harness(db: try DatabaseManager.inMemory())
+    let waypointService = WaypointService(databaseManager: harness.db)
+    let waypoint = Self.makeWaypoint(id: "wpt-stale-nil")
+    try await waypointService.saveWaypoint(waypoint)
+
+    try await harness.service.setDestination(waypointID: waypoint.id)
+    #expect(harness.heartbeatRequests == [true])
+
+    // GRDB can read its initial (empty) snapshot before the Go To write commits and deliver it afterwards:
+    // that late delivery used to clear the fresh leg and release the heartbeat ([true, false, true]).
+    await harness.service.reconcileGoToLegWithDatabase()
+
+    #expect(harness.service.goToWaypointID == waypoint.id)
+    #expect(harness.heartbeatRequests == [true])
+
+    await harness.tearDown()
+  }
+
+  @Test("A stale Go To snapshot delivered after stopGoTo never resurrects the leg nor re-requests the heartbeat")
+  func staleGoToSnapshotAfterStopDoesNotResurrect() async throws {
+    let harness = await Harness(db: try DatabaseManager.inMemory())
+    let waypointService = WaypointService(databaseManager: harness.db)
+    let waypoint = Self.makeWaypoint(id: "wpt-stale-leg")
+    try await waypointService.saveWaypoint(waypoint)
+
+    try await harness.service.setDestination(waypointID: waypoint.id)
+    try await harness.service.stopGoTo()
+    #expect(harness.heartbeatRequests == [true, false])
+
+    // Late delivery of the snapshot that still held the Go To row.
+    await harness.service.reconcileGoToLegWithDatabase()
+
+    #expect(!harness.service.isActive)
+    #expect(harness.heartbeatRequests == [true, false])
+
+    await harness.tearDown()
+  }
+
+  @Test("A Go To row deleted outside the service still ends the leg and releases the heartbeat")
+  func externallyDeletedGoToEndsLeg() async throws {
+    let harness = await Harness(db: try DatabaseManager.inMemory())
+    let waypointService = WaypointService(databaseManager: harness.db)
+    let waypoint = Self.makeWaypoint(id: "wpt-external")
+    try await waypointService.saveWaypoint(waypoint)
+
+    try await harness.service.setDestination(waypointID: waypoint.id)
+    try await harness.db.write { db in
+      _ = try ActiveNavigationRecord.deleteOne(db, key: ActiveNavigationRecord.singletonID)
+    }
+    await harness.service.reconcileGoToLegWithDatabase()
+
+    #expect(!harness.service.isActive)
+    #expect(harness.heartbeatRequests == [true, false])
+
+    await harness.tearDown()
+  }
+
   @Test("A cached fix inside the arrival radius flags GPS stale and never advances the route")
   func cachedFixInsideRadiusDoesNotArrive() async throws {
     let db = try DatabaseManager.inMemory()
