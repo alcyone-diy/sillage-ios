@@ -706,6 +706,68 @@ struct ActiveNavigationServiceTests {
     await harness.tearDown()
   }
 
+  @Test("Concurrent Go To reconciliation alongside setDestination or stopGoTo converges and keeps the heartbeat steady")
+  func concurrentReconcileAlongsideGoToTransitions() async throws {
+    let harness = await Harness(db: try DatabaseManager.inMemory())
+    let waypointService = WaypointService(databaseManager: harness.db)
+    let waypoint = Self.makeWaypoint(id: "wpt-interleaved")
+    try await waypointService.saveWaypoint(waypoint)
+
+    // Launch setDestination and a reconciliation concurrently without awaiting between them.
+    let startTask = Task { @MainActor in
+      try await harness.service.setDestination(waypointID: waypoint.id)
+    }
+    let startReconcile = Task { @MainActor in
+      await harness.service.reconcileGoToLegWithDatabase()
+    }
+    try await startTask.value
+    await startReconcile.value
+
+    #expect(harness.service.goToWaypointID == waypoint.id)
+    #expect(harness.heartbeatRequests == [true])
+
+    // Same while stopping: the leg stays cleared and the heartbeat is never re-requested.
+    let stopTask = Task { @MainActor in
+      try await harness.service.stopGoTo()
+    }
+    let stopReconcile = Task { @MainActor in
+      await harness.service.reconcileGoToLegWithDatabase()
+    }
+    try await stopTask.value
+    await stopReconcile.value
+
+    #expect(!harness.service.isActive)
+    #expect(harness.heartbeatRequests == [true, false])
+
+    await harness.tearDown()
+  }
+
+  @Test("A late Go To reconciliation after stop() never mutates state nor re-requests the positioning heartbeat")
+  func reconcileAfterStopDoesNotMutateOrRequestHeartbeat() async throws {
+    let harness = await Harness(db: try DatabaseManager.inMemory())
+    let waypointService = WaypointService(databaseManager: harness.db)
+    let original = Self.makeWaypoint(id: "wpt-stop-reconcile", name: "Original")
+    try await waypointService.saveWaypoint(original)
+
+    try await harness.service.setDestination(waypointID: original.id)
+    #expect(harness.heartbeatRequests == [true])
+
+    harness.service.stop()
+    #expect(harness.heartbeatRequests == [true, false])
+
+    // Mutate the waypoint in SQLite so the persisted leg differs from the cached in-memory leg; a late reconcile
+    // completing after stop() must ignore it instead of re-enabling the unfiltered GNSS heartbeat.
+    let renamed = Self.makeWaypoint(id: original.id, name: "Renamed")
+    try await waypointService.saveWaypoint(renamed)
+
+    await harness.service.reconcileGoToLegWithDatabase()
+
+    #expect(harness.service.activeLeg?.waypoint.name == "Original")
+    #expect(harness.heartbeatRequests == [true, false])
+
+    await harness.tearDown()
+  }
+
   @Test("A cached fix inside the arrival radius flags GPS stale and never advances the route")
   func cachedFixInsideRadiusDoesNotArrive() async throws {
     let db = try DatabaseManager.inMemory()

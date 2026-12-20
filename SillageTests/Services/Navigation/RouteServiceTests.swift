@@ -353,6 +353,59 @@ struct RouteServiceTests {
     #expect(service.route(id: route.id) != nil)
   }
 
+  @Test(
+    "Stopping the service releases a waiter actively suspended in synchronize without advancing the timeout clock",
+    .timeLimit(.minutes(1))
+  )
+  func stopReleasesSuspendedSynchronizeWaiter() async throws {
+    let db = try DatabaseManager.inMemory()
+    let clock = Clocks.TestClock<Duration>()
+    let service = RouteService(databaseManager: db, clock: clock)
+    await service.start()
+
+    let sync = Task {
+      await service.synchronize(timeout: .seconds(2)) { false }
+    }
+    try await waitUntil { service.pendingDeliveryWaiterCount == 1 }
+    try await clock.waitForSuspension()
+
+    service.stop()
+    await sync.value
+
+    #expect(service.pendingDeliveryWaiterCount == 0)
+    try await clock.waitForNoSuspension()
+  }
+
+  @Test(
+    "Synchronize stays suspended until the injected clock reaches the timeout, then wakes and cleans up",
+    .timeLimit(.minutes(1))
+  )
+  func synchronizeExpiresOnInjectedClockTimeout() async throws {
+    let db = try DatabaseManager.inMemory()
+    let clock = Clocks.TestClock<Duration>()
+    let service = RouteService(databaseManager: db, clock: clock)
+    await service.start()
+    defer { service.stop() }
+
+    let sync = Task {
+      await service.synchronize(timeout: .seconds(2)) { false }
+    }
+    try await waitUntil { service.pendingDeliveryWaiterCount == 1 }
+    try await clock.waitForSuspension()
+
+    // Advancing strictly less than the timeout must leave the waiter suspended.
+    await clock.advance(by: .milliseconds(1_900))
+    await Task.yield()
+    #expect(service.pendingDeliveryWaiterCount == 1)
+
+    // Reaching the timeout wakes the waiter and cancels the timeout task.
+    await clock.advance(by: .milliseconds(100))
+    await sync.value
+
+    #expect(service.pendingDeliveryWaiterCount == 0)
+    try await clock.waitForNoSuspension()
+  }
+
   // MARK: - Duplicate & usage
 
   @Test("Duplicating creates an independent copy: new ids, same positions and links, own name")

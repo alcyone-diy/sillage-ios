@@ -668,10 +668,12 @@ public final class ActiveNavigationService {
   func reconcileGoToLegWithDatabase() async {
     do {
       try await enqueueSerializedOperation { [weak self] in
-        guard let self else { return }
+        guard let self, self.isStarted else { return }
         let currentLeg = try await self.databaseManager.reader.read { db in
           try Self.readActiveGoToLeg(in: db)
         }
+        // Re-check after the async read so a stop() interleaved with SQLite never mutates state or re-requests the heartbeat.
+        guard self.isStarted else { return }
         self.applyPersistedGoToLeg(currentLeg)
       }
     } catch {

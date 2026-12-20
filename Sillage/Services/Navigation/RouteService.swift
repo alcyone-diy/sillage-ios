@@ -294,6 +294,9 @@ public final class RouteService {
 
   // MARK: - Observation Synchronization
 
+  /// Number of callers currently suspended waiting for an observation delivery (internal for deterministic tests).
+  var pendingDeliveryWaiterCount: Int { deliveryWaiters.count }
+
   /// Makes `currentRoutes` reflect a write that just committed, without ever applying a local snapshot: the
   /// database (through the observation) stays the single source of truth.
   ///
@@ -304,11 +307,13 @@ public final class RouteService {
   /// - the timeout expires, in which case the database is re-read.
   ///
   /// Event-driven (no polling): waiters are resumed by `receive(_:)`, by the timeout, or when the observation ends.
-  private func synchronize(timeout: Duration = .seconds(2), until condition: () -> Bool) async {
+  /// Internal so tests can drive timeout expiration and waiter release deterministically via the injected clock.
+  func synchronize(timeout: Duration = .seconds(2), until condition: () -> Bool) async {
     guard isObserving else {
       await reloadFromDatabase()
       return
     }
+    if condition() { return }
     // One timeout for the whole synchronization: it marks the wait expired and wakes the pending waiter.
     let id = UUID()
     let clock = self.clock
@@ -322,7 +327,11 @@ public final class RouteService {
       expiredSynchronizations.remove(id)
     }
     while !condition() {
-      guard !expiredSynchronizations.contains(id) else {
+      guard isObserving else {
+        await reloadFromDatabase()
+        return
+      }
+      if expiredSynchronizations.contains(id) {
         Logger.database.warning("Route observation did not reflect a write in time; re-reading the database.")
         await reloadFromDatabase()
         return
@@ -333,6 +342,8 @@ public final class RouteService {
         return
       }
       if condition() { return }
+      // On timeout, skip the caught-up check and let the top of the loop log and reload once instead of reading twice.
+      if expiredSynchronizations.contains(id) { continue }
       // The delivery may predate our write (keep waiting) or a later write may have superseded ours (stop waiting).
       if await isObservationCaughtUp() { return }
     }
@@ -343,7 +354,7 @@ public final class RouteService {
   /// cancelled caller merely waits out the (bounded, 2 s) timeout, and a correct cancellation handler would need to
   /// cover the cancelled-before-registration race for no functional gain.
   private func waitForNextDelivery(_ id: UUID) async {
-    guard !expiredSynchronizations.contains(id) else { return }
+    guard isObserving, !expiredSynchronizations.contains(id) else { return }
     await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
       deliveryWaiters[id] = continuation
     }
