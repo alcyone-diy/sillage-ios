@@ -527,6 +527,9 @@ final class ChartViewModel: ChartCameraControlling {
       if interactionPhase != .none {
         dismissTransientTools()
       }
+      if interactionPhase == .adjusting, trackingMode != .free {
+        trackingMode = .free
+      }
     }
   }
 

@@ -72,7 +72,7 @@ struct MapCameraControllerTests {
 
   // MARK: - Course-Up Look-Ahead Content Inset
 
-  @Test("courseUpContentInset offsets top by 1/3 height only in .courseUp on non-empty bounds")
+  @Test("courseUpContentInset offsets top by 1/3 height only in .courseUp on non-empty bounds and clears when auto-follow is suspended")
   func courseUpContentInsetCalculation() {
     let viewport = CGRect(x: 0, y: 0, width: 390, height: 840)
 
@@ -80,9 +80,55 @@ struct MapCameraControllerTests {
       MapCameraController.courseUpContentInset(for: viewport, trackingMode: .courseUp) ==
       UIEdgeInsets(top: 280, left: 0, bottom: 0, right: 0)
     )
+    #expect(
+      MapCameraController.courseUpContentInset(
+        for: viewport,
+        trackingMode: .courseUp,
+        suspendsCameraAutoFollow: true
+      ) == .zero
+    )
     #expect(MapCameraController.courseUpContentInset(for: viewport, trackingMode: .northUp) == .zero)
     #expect(MapCameraController.courseUpContentInset(for: viewport, trackingMode: .free) == .zero)
     #expect(MapCameraController.courseUpContentInset(for: .zero, trackingMode: .courseUp) == .zero)
+  }
+
+  @Test("shouldDropStaleAutoFollowCenter drops buffered auto-follow moves when free, moving, or suspended")
+  func staleAutoFollowCenterDropPolicy() {
+    #expect(
+      MapCameraController.shouldDropStaleAutoFollowCenter(
+        trackingMode: .courseUp,
+        isMapMoving: false,
+        suspendsCameraAutoFollow: false
+      ) == false
+    )
+    #expect(
+      MapCameraController.shouldDropStaleAutoFollowCenter(
+        trackingMode: .northUp,
+        isMapMoving: false,
+        suspendsCameraAutoFollow: false
+      ) == false
+    )
+    #expect(
+      MapCameraController.shouldDropStaleAutoFollowCenter(
+        trackingMode: .free,
+        isMapMoving: false,
+        suspendsCameraAutoFollow: false
+      ) == true
+    )
+    #expect(
+      MapCameraController.shouldDropStaleAutoFollowCenter(
+        trackingMode: .courseUp,
+        isMapMoving: true,
+        suspendsCameraAutoFollow: false
+      ) == true
+    )
+    #expect(
+      MapCameraController.shouldDropStaleAutoFollowCenter(
+        trackingMode: .courseUp,
+        isMapMoving: false,
+        suspendsCameraAutoFollow: true
+      ) == true
+    )
   }
 
   // MARK: - Screen-Space Center Offset & Vertical Range Framing

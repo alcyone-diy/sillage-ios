@@ -149,12 +149,25 @@ final class MapCameraController {
     return displacement >= threshold
   }
 
-  /// Computes the look-ahead top `contentInset` for `.courseUp` tracking, returning `.zero` in all other modes or on empty bounds.
+  /// Returns `true` when a buffered `.center(..., isAutoFollow: true)` camera event has gone stale
+  /// before consumption (tracking broke to `.free`, a user gesture is active, or a centered aiming
+  /// crosshair suspended auto-follow) and must be dropped instead of pulling or rotating the chart.
+  nonisolated static func shouldDropStaleAutoFollowCenter(
+    trackingMode: ChartTrackingMode,
+    isMapMoving: Bool,
+    suspendsCameraAutoFollow: Bool
+  ) -> Bool {
+    trackingMode == .free || isMapMoving || suspendsCameraAutoFollow
+  }
+
+  /// Computes the look-ahead top `contentInset` for `.courseUp` tracking, returning `.zero` in all other modes,
+  /// whenever a centered aiming crosshair suspends auto-follow, or on empty bounds.
   nonisolated static func courseUpContentInset(
     for bounds: CGRect,
-    trackingMode: ChartTrackingMode
+    trackingMode: ChartTrackingMode,
+    suspendsCameraAutoFollow: Bool = false
   ) -> UIEdgeInsets {
-    guard trackingMode == .courseUp, bounds.height > 0 else {
+    guard trackingMode == .courseUp, !suspendsCameraAutoFollow, bounds.height > 0 else {
       return .zero
     }
     return UIEdgeInsets(top: bounds.height / 3.0, left: 0, bottom: 0, right: 0)
@@ -327,6 +340,7 @@ final class MapCameraController {
 
   func syncTrackingModeAndContentInset(
     trackingMode: ChartTrackingMode,
+    suspendsCameraAutoFollow: Bool,
     in mapView: MLNMapView,
     delegate: MLNMapViewDelegate
   ) {
@@ -344,12 +358,18 @@ final class MapCameraController {
       mapView.userTrackingMode = .none
     }
 
-    let newInset = Self.courseUpContentInset(for: mapView.bounds, trackingMode: trackingMode)
+    let newInset = Self.courseUpContentInset(
+      for: mapView.bounds,
+      trackingMode: trackingMode,
+      suspendsCameraAutoFollow: suspendsCameraAutoFollow
+    )
     if mapView.contentInset != newInset {
-      mapView.setContentInset(newInset, animated: true, completionHandler: nil)
+      // Clear look-ahead inset without animation in centered-crosshair aiming modes so `mapView.centerCoordinate`
+      // aligns with the crosshair immediately and cannot race an in-flight `.center` camera move.
+      mapView.setContentInset(newInset, animated: !suspendsCameraAutoFollow, completionHandler: nil)
     }
 
-    mapView.compassView.isUserInteractionEnabled = (trackingMode != .courseUp)
+    mapView.compassView.isUserInteractionEnabled = (trackingMode != .courseUp || suspendsCameraAutoFollow)
   }
 
   func enforceDisabledNativeUserTracking(on mapView: MLNMapView, mode: MLNUserTrackingMode) {
@@ -488,6 +508,19 @@ final class MapCameraController {
       let mlnBounds = MLNCoordinateBounds(sw: bounds.southWest, ne: bounds.northEast)
       mapView.setVisibleCoordinateBounds(mlnBounds, edgePadding: padding, animated: animated, completionHandler: nil)
     case .center(let coordinate, let zoom, let heading, let isAutoFollow):
+      if isAutoFollow,
+         Self.shouldDropStaleAutoFollowCenter(
+           trackingMode: viewModel.trackingMode,
+           isMapMoving: viewModel.isMapMoving,
+           suspendsCameraAutoFollow: viewModel.interactionState.suspendsCameraAutoFollow
+         ) {
+        break
+      }
+      // Synchronously clear any leftover Course-Up inset before centering in a crosshair aiming mode
+      // so `setCenter` never animates against a stale top inset when the stream runs ahead of `updateUIView`.
+      if viewModel.interactionState.suspendsCameraAutoFollow, mapView.contentInset != .zero {
+        mapView.contentInset = .zero
+      }
       let targetZoom = zoom ?? mapView.zoomLevel
       if isAutoFollow, mapView.bounds.width > 0, mapView.bounds.height > 0 {
         let currentCenterPoint = mapView.convert(mapView.centerCoordinate, toPointTo: mapView)
@@ -527,7 +560,7 @@ final class MapCameraController {
         coordinate,
         atScreenPoint: targetPoint,
         in: mapView,
-        resetContentInset: viewModel.trackingMode != .courseUp,
+        resetContentInset: viewModel.trackingMode != .courseUp || viewModel.interactionState.suspendsCameraAutoFollow,
         animated: true
       )
     }

@@ -319,6 +319,7 @@ struct MapLibreView: UIViewRepresentable {
     )
     coordinator.cameraController.syncTrackingModeAndContentInset(
       trackingMode: trackingMode,
+      suspendsCameraAutoFollow: interactionState.suspendsCameraAutoFollow,
       in: uiView,
       delegate: coordinator
     )

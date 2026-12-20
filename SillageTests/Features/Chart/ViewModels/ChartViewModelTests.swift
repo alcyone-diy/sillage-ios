@@ -1695,6 +1695,55 @@ final class ChartViewModelTests: XCTestCase {
     XCTAssertEqual(viewModel.interactionState, .adjustingAnchor)
   }
 
+  func testAnchorAdjustmentPhase_forcesFreeTrackingWhileDropPreparationPreservesCourseUp() async throws {
+    let positioningService = MockPositioningService()
+    let preferencesService = MockPreferencesService()
+    preferencesService.savedTrackingMode = .courseUp
+    preferencesService.lastMapTrackingMode = .courseUp
+    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
+    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
+    let anchorService = AnchorService(
+      positioningService: positioningService,
+      preferencesService: preferencesService,
+      notificationService: LocalNotificationService(),
+      permissionService: permissionService,
+      backgroundMonitoringService: backgroundMonitoringService,
+      stateStore: MockAnchorStateStore()
+    )
+    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
+    let viewModel = ChartViewModel(
+      instrumentDampingService: instrumentDampingService,
+      preferencesService: preferencesService,
+      anchorService: anchorService
+    )
+    viewModel.start()
+    defer { viewModel.stop() }
+
+    let radius = Measurement(value: 30.0, unit: UnitLength.meters)
+    XCTAssertEqual(viewModel.trackingMode, .courseUp)
+
+    // Drop-anchor preparation keeps vessel tracking active (no crosshair).
+    // Open a transient callout and wait for its dismissal so we prove `anchorObservationTask` actually ran
+    // `syncAnchorInteractionPhase` for `.preparingDrop` (reading `interactionState` alone observes `setupPreview` synchronously).
+    viewModel.calloutViewModel.beginAiming(at: CLLocationCoordinate2D(latitude: 47.2, longitude: -2.8), needsCentering: false)
+    XCTAssertTrue(viewModel.calloutViewModel.isCalloutVisible)
+
+    anchorService.setSetupPreview(
+      AnchorSetupPreview(radius: radius, isAdjustingAnchor: false, isPreparingDropAnchor: true)
+    )
+    try await waitFor { !viewModel.calloutViewModel.isCalloutVisible }
+    XCTAssertEqual(viewModel.interactionState, .preparingDropAnchor)
+    XCTAssertEqual(viewModel.trackingMode, .courseUp)
+
+    // Entering anchor adjustment must force `.free` defensively even without going through AnchorAlarmView.
+    anchorService.setSetupPreview(
+      AnchorSetupPreview(radius: radius, isAdjustingAnchor: true, isPreparingDropAnchor: false)
+    )
+    try await waitFor { viewModel.interactionState == .adjustingAnchor && viewModel.trackingMode == .free }
+    XCTAssertEqual(viewModel.trackingMode, .free)
+    XCTAssertEqual(preferencesService.savedTrackingMode, .courseUp, "Defensive free-mode transition must not overwrite saved preference")
+  }
+
   // MARK: - Test Factory Helpers
 
   @MainActor
