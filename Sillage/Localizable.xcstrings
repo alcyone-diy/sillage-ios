@@ -1548,6 +1548,36 @@
         }
       }
     },
+    "Clear" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Effacer"
+          }
+        }
+      }
+    },
+    "Clear latitude" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Effacer la latitude"
+          }
+        }
+      }
+    },
+    "Clear longitude" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Effacer la longitude"
+          }
+        }
+      }
+    },
     "Clear text" : {
       "localizations" : {
         "fr" : {
@@ -3829,6 +3859,16 @@
         }
       }
     },
+    "LAT" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LAT"
+          }
+        }
+      }
+    },
     "Latitude" : {
       "localizations" : {
         "fr" : {
@@ -3978,6 +4018,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Connexion à GeoGarage"
+          }
+        }
+      }
+    },
+    "LON" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LON"
           }
         }
       }
@@ -4496,6 +4546,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nouveau waypoint"
+          }
+        }
+      }
+    },
+    "Next digit" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiffre suivant"
           }
         }
       }
@@ -5216,6 +5276,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pression"
+          }
+        }
+      }
+    },
+    "Previous digit" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiffre précédent"
           }
         }
       }
@@ -6518,6 +6588,26 @@
         }
       }
     },
+    "Switch to Latitude" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passer à la latitude"
+          }
+        }
+      }
+    },
+    "Switch to Longitude" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passer à la longitude"
+          }
+        }
+      }
+    },
     "System" : {
       "localizations" : {
         "fr" : {
@@ -6874,6 +6964,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aujourd'hui"
+          }
+        }
+      }
+    },
+    "Toggle hemisphere" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inverser l'hémisphère"
           }
         }
       }

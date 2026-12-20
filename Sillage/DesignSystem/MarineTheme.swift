@@ -42,6 +42,9 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     let destructive: Color
     let destructiveBackground: Color
     let disabledBackground: Color
+    /// Neutral elevated keycap background for active utility keys on custom marine keypads,
+    /// kept distinct from `disabledBackground` so future Night/Red palettes can style disabled states independently.
+    let keypadUtilityBackground: Color
     let border: Color
 
     // Marine Navigation Vectors
@@ -95,6 +98,7 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     destructive: Color(uiColor: .systemRed),
     destructiveBackground: Color(uiColor: .systemRed).opacity(0.15),
     disabledBackground: Color.gray.opacity(0.15),
+    keypadUtilityBackground: Color(uiColor: .tertiarySystemFill),
     border: Color(uiColor: .separator),
     vectorCOG: Color(red: 1.0, green: 0.0, blue: 1.0), // Magenta
     vectorHDG: Color(UIColor { traitCollection in
@@ -227,6 +231,11 @@ struct MarineTheme: Equatable, Hashable, Sendable {
   struct Spacing: Sendable {
     nonisolated static let tiny: CGFloat = 4
     nonisolated static let small: CGFloat = 8
+    /// Tight intra-group spacing between adjacent digit tiles in the coordinate mask strip
+    /// so 8 longitude tiles fit comfortably on a 375 pt iPhone SE while staying visually grouped.
+    nonisolated static let maskTileSpacing: CGFloat = 3
+    /// Minimal spacing attaching punctuation (`.`, `°`, `'`, `"`) to its neighboring digit tile.
+    nonisolated static let maskPunctuationSpacing: CGFloat = 2
     nonisolated static let actionRowHorizontal: CGFloat = 14.0
     nonisolated static let medium: CGFloat = 16
     nonisolated static let large: CGFloat = 24
