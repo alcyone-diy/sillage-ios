@@ -67,10 +67,12 @@ struct FloatingPanelCard<Content: View>: View {
     .frame(height: geometry.height, alignment: .top)
     .clipShape(shape)
     // Shadow cast by the shape alone, behind the clipped content: on the whole hierarchy it would render the panel
-    // offscreen on every frame of a drag.
+    // offscreen on every frame of a drag. Filled with the panel's own opaque background, not a material: the grab
+    // strip shows this fill while the content paints `panelBackground`, so a translucent material made a visible seam
+    // (and let the chart tint the strip).
     .background {
       shape
-        .fill(Material.thickMaterial)
+        .fill(marineTheme.colors.panelBackground)
         .shadow(radius: MarineTheme.Metrics.shadowRadius)
     }
     // After the clip: the grab zone reaches above the card, over the chart, to meet the touch target size.
