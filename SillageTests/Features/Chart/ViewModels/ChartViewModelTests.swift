@@ -1086,6 +1086,187 @@ final class ChartViewModelTests: XCTestCase {
     XCTAssertEqual(preferencesService.lastMapTrackingMode, .northUp)
   }
 
+  private func nextCameraMoveEventTask(
+    from stream: AsyncStream<CameraMoveEvent>,
+    timeout: Duration = .seconds(2)
+  ) -> Task<CameraMoveEvent?, Never> {
+    Task<CameraMoveEvent?, Never> {
+      await withTaskGroup(of: CameraMoveEvent?.self) { group in
+        group.addTask {
+          var iterator = stream.makeAsyncIterator()
+          return await iterator.next()
+        }
+        group.addTask {
+          try? await Task.sleep(for: timeout)
+          return nil
+        }
+        let firstResult = await group.next()
+        group.cancelAll()
+        return firstResult.flatMap { $0 }
+      }
+    }
+  }
+
+  func testToggleTrackingMode_duringRouteBuilding_staysFreeAndRecentersOnVesselOnce() async throws {
+    let positioningService = MockPositioningService()
+    let preferencesService = MockPreferencesService()
+    preferencesService.savedTrackingMode = .courseUp
+    preferencesService.lastMapTrackingMode = .free
+    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
+    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
+    let anchorService = AnchorService(
+      positioningService: positioningService,
+      preferencesService: preferencesService,
+      notificationService: LocalNotificationService(),
+      permissionService: permissionService,
+      backgroundMonitoringService: backgroundMonitoringService,
+      stateStore: MockAnchorStateStore()
+    )
+    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
+    instrumentDampingService.start()
+    defer { instrumentDampingService.stop() }
+
+    let viewModel = ChartViewModel(
+      instrumentDampingService: instrumentDampingService,
+      preferencesService: preferencesService,
+      anchorService: anchorService
+    )
+    let routeService = RouteService(databaseManager: try DatabaseManager.inMemory())
+
+    let vesselCoord = CLLocationCoordinate2D(latitude: 47.2, longitude: -2.8)
+    let fix = NavigationFix(
+      coordinate: vesselCoord,
+      horizontalAccuracy: Measurement(value: 5.0, unit: .meters),
+      courseOverGround: Measurement(value: 135.0, unit: .degrees),
+      courseOverGroundAccuracy: nil,
+      speedOverGround: Measurement(value: 6.0, unit: .knots),
+      speedOverGroundAccuracy: nil,
+      timestamp: Date()
+    )
+    positioningService.locationContinuation?.yield(.active(fix))
+    try await waitFor {
+      instrumentDampingService.state?.coordinate != nil &&
+      instrumentDampingService.state?.smoothedCOG != nil
+    }
+
+    viewModel.startRouteBuilding(routeService: routeService, onCancel: {}, onSaved: { _ in })
+    XCTAssertEqual(viewModel.interactionState, .buildingRoute)
+
+    let collector = nextCameraMoveEventTask(from: viewModel.cameraMoveStream)
+    await Task.yield()
+
+    viewModel.toggleTrackingMode()
+
+    XCTAssertEqual(viewModel.trackingMode, .free, "Locate during route building must never engage Course Up or North Up")
+    XCTAssertEqual(preferencesService.savedTrackingMode, .courseUp, "Saved tracking preference must remain untouched")
+    XCTAssertEqual(preferencesService.lastMapTrackingMode, .free)
+
+    let event = await collector.value
+    guard case .center(let coordinate, let zoom, let heading, let isAutoFollow) = event else {
+      XCTFail("Expected one-shot .center event on vessel, got \(String(describing: event))")
+      return
+    }
+    XCTAssertEqual(coordinate.latitude, vesselCoord.latitude, accuracy: 0.0001)
+    XCTAssertEqual(coordinate.longitude, vesselCoord.longitude, accuracy: 0.0001)
+    XCTAssertNil(zoom)
+    XCTAssertNil(heading, "One-shot recenter in aiming mode must not rotate to COG")
+    XCTAssertFalse(isAutoFollow)
+  }
+
+  func testToggleTrackingMode_duringPositionPickingAndAnchorAdjustment_staysFree() async throws {
+    let positioningService = MockPositioningService()
+    let preferencesService = MockPreferencesService()
+    preferencesService.savedTrackingMode = .courseUp
+    preferencesService.lastMapTrackingMode = .free
+    let permissionService = PermissionService(positioningService: positioningService, notificationService: LocalNotificationService())
+    let backgroundMonitoringService = DefaultBackgroundMonitoringService(positioningService: positioningService)
+    let anchorService = AnchorService(
+      positioningService: positioningService,
+      preferencesService: preferencesService,
+      notificationService: LocalNotificationService(),
+      permissionService: permissionService,
+      backgroundMonitoringService: backgroundMonitoringService,
+      stateStore: MockAnchorStateStore()
+    )
+    let anchorViewModel = AnchorViewModel(anchorService: anchorService)
+    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
+    instrumentDampingService.start()
+    defer { instrumentDampingService.stop() }
+
+    let viewModel = ChartViewModel(
+      instrumentDampingService: instrumentDampingService,
+      preferencesService: preferencesService,
+      anchorService: anchorService
+    )
+
+    let vesselCoord = CLLocationCoordinate2D(latitude: 47.4, longitude: -2.6)
+    let fix = NavigationFix(
+      coordinate: vesselCoord,
+      horizontalAccuracy: Measurement(value: 5.0, unit: .meters),
+      courseOverGround: Measurement(value: 135.0, unit: .degrees),
+      courseOverGroundAccuracy: nil,
+      speedOverGround: Measurement(value: 6.0, unit: .knots),
+      speedOverGroundAccuracy: nil,
+      timestamp: Date()
+    )
+    positioningService.locationContinuation?.yield(.active(fix))
+    try await waitFor {
+      instrumentDampingService.state?.coordinate != nil &&
+      instrumentDampingService.state?.smoothedCOG != nil
+    }
+
+    viewModel.startWaypointPositionAdjustment(
+      initialCoordinate: CLLocationCoordinate2D(latitude: 47.2, longitude: -2.8),
+      onCancel: {},
+      onConfirm: { _ in }
+    )
+    XCTAssertEqual(viewModel.interactionState, .pickingPosition(snapsToWaypoints: false))
+
+    let pickingCollector = nextCameraMoveEventTask(from: viewModel.cameraMoveStream)
+    await Task.yield()
+
+    viewModel.toggleTrackingMode()
+    XCTAssertEqual(viewModel.trackingMode, .free)
+    XCTAssertEqual(preferencesService.savedTrackingMode, .courseUp)
+
+    let pickingEvent = await pickingCollector.value
+    guard case .center(let pickingCoord, let pickingZoom, let pickingHeading, let pickingAutoFollow) = pickingEvent else {
+      XCTFail("Expected one-shot .center event in position picking, got \(String(describing: pickingEvent))")
+      return
+    }
+    XCTAssertEqual(pickingCoord.latitude, vesselCoord.latitude, accuracy: 0.0001)
+    XCTAssertEqual(pickingCoord.longitude, vesselCoord.longitude, accuracy: 0.0001)
+    XCTAssertNil(pickingZoom)
+    XCTAssertNil(pickingHeading)
+    XCTAssertFalse(pickingAutoFollow)
+
+    viewModel.cancelWaypointPositionAdjustment()
+
+    anchorViewModel.isAdjustingAnchor = true
+    viewModel.trackingMode = .courseUp
+    XCTAssertEqual(viewModel.interactionState, .adjustingAnchor)
+
+    let anchorCollector = nextCameraMoveEventTask(from: viewModel.cameraMoveStream)
+    await Task.yield()
+
+    viewModel.toggleTrackingMode()
+    XCTAssertEqual(viewModel.trackingMode, .free)
+    XCTAssertEqual(preferencesService.savedTrackingMode, .courseUp)
+
+    // Locks the ordering invariant: `trackingMode` must be reset to `.free` before `centerOnUserLocation()`
+    // runs, otherwise `centerOnUserLocation()` would still emit `smoothedCOG` as `heading`.
+    let anchorEvent = await anchorCollector.value
+    guard case .center(let anchorCoord, let anchorZoom, let anchorHeading, let anchorAutoFollow) = anchorEvent else {
+      XCTFail("Expected one-shot .center event in anchor adjustment, got \(String(describing: anchorEvent))")
+      return
+    }
+    XCTAssertEqual(anchorCoord.latitude, vesselCoord.latitude, accuracy: 0.0001)
+    XCTAssertEqual(anchorCoord.longitude, vesselCoord.longitude, accuracy: 0.0001)
+    XCTAssertNil(anchorZoom)
+    XCTAssertNil(anchorHeading, "Resetting trackingMode to .free must happen before centering so COG is not emitted")
+    XCTAssertFalse(anchorAutoFollow)
+  }
+
   func testAutoCenteringOnGPS_SuspendedWhileMapIsMoving() async throws {
     let positioningService = MockPositioningService()
     let preferencesService = MockPreferencesService()

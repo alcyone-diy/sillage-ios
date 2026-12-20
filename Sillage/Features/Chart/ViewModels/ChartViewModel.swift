@@ -560,7 +560,20 @@ final class ChartViewModel: ChartCameraControlling {
   }
 
   /// Cycles through available camera tracking modes (Free -> North Up <-> Course Up).
+  ///
+  /// While a centered aiming crosshair is active (`interactionState.suspendsCameraAutoFollow`), tracking stays `.free`
+  /// and tapping Locate performs a one-shot recenter on the vessel instead of engaging Course Up (whose top look-ahead
+  /// `contentInset` shifts `mapView.centerCoordinate` below the crosshair and stays stuck because panning does not
+  /// break tracking in aiming modes).
   func toggleTrackingMode() {
+    if interactionState.suspendsCameraAutoFollow {
+      if trackingMode != .free {
+        trackingMode = .free
+      }
+      centerOnUserLocation()
+      return
+    }
+
     switch trackingMode {
     case .free:
       trackingMode = preferencesService.savedTrackingMode ?? .northUp
