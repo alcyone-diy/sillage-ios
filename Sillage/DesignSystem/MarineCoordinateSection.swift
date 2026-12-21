@@ -15,10 +15,11 @@ import UIKit
 /// Reusable coordinate display and modal-editor trigger section for `List` / `Form` screens.
 ///
 /// - Read-only (`isEditing == false`): displays Latitude and Longitude in `displayFormat` (DDM by default)
-///   with a borderless copy button and `.contextMenu`.
+///   with a borderless 1-tap copy button (`Menu` with `primaryAction` for instant `displayFormat` copy and
+///   long-press multi-format picker) plus a matching multi-format `.contextMenu`.
 /// - Editing (`isEditing == true`): renders a compact editable row displaying Latitude and Longitude in the
 ///   active `editorState.format` (opening `MarineCoordinateMaskEditorSheet` via `onEditCoordinatesRequested`)
-///   alongside an optional native chart-adjustment action row.
+///   alongside an optional native chart-adjustment action row and multi-format `.contextMenu`.
 struct MarineCoordinateSection: View {
   @Environment(\.marineTheme) private var marineTheme
 
@@ -67,7 +68,6 @@ struct MarineCoordinateSection: View {
   private var editableSummaryRow: some View {
     let style = CoordinateFormatStyle(format: editorState.format)
     let validCoordinate = editorState.coordinate.flatMap { CLLocationCoordinate2DIsValid($0) ? $0 : nil }
-    let formattedPair = validCoordinate.map { style.format($0) }
     let formattedLat = validCoordinate.map { style.formatLatitude($0.latitude) } ?? style.formatLatitude(.nan)
     let formattedLon = validCoordinate.map { style.formatLongitude($0.longitude) } ?? style.formatLongitude(.nan)
 
@@ -98,12 +98,8 @@ struct MarineCoordinateSection: View {
     .disabled(onEditCoordinatesRequested == nil)
     .marineListCell()
     .contextMenu {
-      if let formattedPair {
-        Button {
-          copyCoordinateToClipboard(formattedPair)
-        } label: {
-          Label("Copy Coordinates", marineIcon: .copy)
-        }
+      if let validCoordinate {
+        MarineCoordinateCopyMenuItems(coordinate: validCoordinate, onCopy: copyCoordinateToClipboard)
       }
     }
   }
@@ -126,9 +122,9 @@ struct MarineCoordinateSection: View {
 
       Spacer(minLength: MarineTheme.Spacing.small)
 
-      if let formattedPair {
-        Button {
-          copyCoordinateToClipboard(formattedPair)
+      if let validCoordinate, let formattedPair {
+        Menu {
+          MarineCoordinateCopyMenuItems(coordinate: validCoordinate, onCopy: copyCoordinateToClipboard)
         } label: {
           Image(marineIcon: isCopied ? .save : .copy)
             .marineFont(.body)
@@ -141,8 +137,10 @@ struct MarineCoordinateSection: View {
               in: RoundedRectangle(cornerRadius: MarineTheme.Metrics.cornerRadius, style: .continuous)
             )
             .contentShape(Rectangle())
+        } primaryAction: {
+          copyCoordinateToClipboard(formattedPair)
         }
-        // Borderless keeps the tap target scoped to the copy button inside a List row without swallowing .contextMenu.
+        // Borderless keeps the tap target scoped to the copy control inside a List row without swallowing .contextMenu.
         .buttonStyle(.borderless)
         .accessibilityLabel(isCopied ? Text("Coordinates copied") : Text("Copy coordinates"))
       }
@@ -150,12 +148,8 @@ struct MarineCoordinateSection: View {
     .frame(minHeight: marineTheme.minTouchTarget)
     .marineListCell()
     .contextMenu {
-      if let formattedPair {
-        Button {
-          copyCoordinateToClipboard(formattedPair)
-        } label: {
-          Label("Copy Coordinates", marineIcon: .copy)
-        }
+      if let validCoordinate {
+        MarineCoordinateCopyMenuItems(coordinate: validCoordinate, onCopy: copyCoordinateToClipboard)
       }
     }
   }
@@ -192,5 +186,30 @@ struct MarineCoordinateSection: View {
       isCopied = true
     }
     copyActionCount &+= 1
+  }
+}
+
+/// Reusable multi-format (`DDM`, `DMS`, `DD`) copy menu items with formatted coordinate previews.
+///
+/// Uses a single `"Copy Coordinates"` section header and omits repeated trailing icons so long DMS strings
+/// have maximum horizontal width inside `UIMenu` / `.contextMenu`.
+struct MarineCoordinateCopyMenuItems: View {
+  let coordinate: CLLocationCoordinate2D
+  let onCopy: (String) -> Void
+
+  var body: some View {
+    if CLLocationCoordinate2DIsValid(coordinate) {
+      Section("Copy Coordinates") {
+        ForEach(CoordinateFormat.allCases) { format in
+          let formatted = CoordinateFormatStyle(format: format).format(coordinate)
+          Button {
+            onCopy(formatted)
+          } label: {
+            Text(verbatim: format.shortPattern)
+            Text(verbatim: formatted)
+          }
+        }
+      }
+    }
   }
 }

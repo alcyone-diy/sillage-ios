@@ -63,6 +63,7 @@ private struct PointInfoGPSSection: View {
   @State private var copyActionCount: Int = 0
 
   var body: some View {
+    let validCoordinate = CLLocationCoordinate2DIsValid(coordinate) ? coordinate : nil
     let formattedText = coordinate.formatted(.marineCoordinate)
 
     VStack(alignment: .leading, spacing: MarineTheme.Spacing.tiny) {
@@ -81,22 +82,27 @@ private struct PointInfoGPSSection: View {
 
         Spacer(minLength: MarineTheme.Spacing.small)
 
-        Button {
-          copyCoordinateToClipboard(formattedText)
-        } label: {
-          Image(marineIcon: isCopied ? .save : .copy)
-            .marineFont(.body)
-            .bold(isCopied)
-            .foregroundColor(isCopied ? marineTheme.colors.primary : marineTheme.colors.textSecondary)
-            .contentTransition(.symbolEffect(.replace))
-            .frame(minWidth: marineTheme.minTouchTarget, minHeight: marineTheme.minTouchTarget)
-            .background(
-              marineTheme.colors.panelBackground,
-              in: RoundedRectangle(cornerRadius: MarineTheme.Metrics.cornerRadius, style: .continuous)
-            )
+        if let validCoordinate {
+          Menu {
+            MarineCoordinateCopyMenuItems(coordinate: validCoordinate, onCopy: copyCoordinateToClipboard)
+          } label: {
+            Image(marineIcon: isCopied ? .save : .copy)
+              .marineFont(.body)
+              .bold(isCopied)
+              .foregroundColor(isCopied ? marineTheme.colors.primary : marineTheme.colors.textSecondary)
+              .contentTransition(.symbolEffect(.replace))
+              .frame(minWidth: marineTheme.minTouchTarget, minHeight: marineTheme.minTouchTarget)
+              .background(
+                marineTheme.colors.panelBackground,
+                in: RoundedRectangle(cornerRadius: MarineTheme.Metrics.cornerRadius, style: .continuous)
+              )
+              .contentShape(Rectangle())
+          } primaryAction: {
+            copyCoordinateToClipboard(formattedText)
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel(isCopied ? Text("Coordinates copied") : Text("Copy coordinates"))
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(isCopied ? Text("Coordinates copied") : Text("Copy coordinates"))
       }
       .padding(MarineTheme.Spacing.small)
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -107,12 +113,11 @@ private struct PointInfoGPSSection: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .contextMenu {
-      Button {
-        copyCoordinateToClipboard(formattedText)
-      } label: {
-        Label("Copy Coordinates", marineIcon: .copy)
+      if let validCoordinate {
+        MarineCoordinateCopyMenuItems(coordinate: validCoordinate, onCopy: copyCoordinateToClipboard)
       }
     }
+    .sensoryFeedback(.impact(weight: .medium), trigger: copyActionCount)
     .task(id: copyActionCount) {
       guard copyActionCount > 0 else { return }
       try? await Task.sleep(for: .seconds(2))
@@ -120,18 +125,15 @@ private struct PointInfoGPSSection: View {
       withAnimation(.easeInOut(duration: 0.2)) {
         isCopied = false
       }
-      copyActionCount = 0
     }
   }
 
   private func copyCoordinateToClipboard(_ text: String) {
     UIPasteboard.general.string = text
-    let feedback = UIImpactFeedbackGenerator(style: .medium)
-    feedback.impactOccurred()
     withAnimation(.easeInOut(duration: 0.2)) {
       isCopied = true
     }
-    copyActionCount += 1
+    copyActionCount &+= 1
   }
 }
 
