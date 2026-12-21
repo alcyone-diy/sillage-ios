@@ -198,88 +198,105 @@ public struct AnchorAlarmView: View {
   @ViewBuilder
   private var primaryHeaderAlert: some View {
     if case .droppedPendingPosition = viewModel.state {
-      HStack(spacing: 6) {
+      warningBanner {
         ProgressView()
           .tint(marineTheme.colors.warning)
         Text("Anchor dropped. Position will lock automatically on first GPS fix.")
-          .font(.caption.bold())
           .multilineTextAlignment(.center)
       }
-      .foregroundColor(marineTheme.colors.warning)
-      .padding(MarineTheme.Spacing.small)
-      .background(marineTheme.colors.warning.opacity(0.2))
-      .cornerRadius(MarineTheme.Metrics.cornerRadius)
     } else if isDragging, let reasonDesc = viewModel.triggerReasonDescription {
-      HStack(spacing: 6) {
+      destructiveBanner {
         Image(systemName: "exclamationmark.triangle.fill")
         Text(reasonDesc)
-          .font(.subheadline.bold())
           .multilineTextAlignment(.center)
       }
-      .foregroundColor(marineTheme.colors.destructive)
-      .padding(MarineTheme.Spacing.small)
-      .background(marineTheme.colors.destructiveBackground)
-      .cornerRadius(MarineTheme.Metrics.cornerRadius)
     } else if viewModel.isSignalUncertain {
       // Discreet pre-alarm hint: the silence alarm is still pending, so no siren and no destructive colors.
-      HStack(spacing: MarineTheme.Spacing.small) {
+      warningBanner {
         ProgressView()
           .tint(marineTheme.colors.warning)
         Text("Waiting for GPS fix. Alarm will sound if the signal is not restored.")
-          .marineFont(.caption)
-          .bold()
           .multilineTextAlignment(.center)
       }
-      .foregroundStyle(marineTheme.colors.warning)
-      .padding(MarineTheme.Spacing.small)
-      .background(marineTheme.colors.warning.opacity(0.2))
-      .cornerRadius(MarineTheme.Metrics.cornerRadius)
     } else if let initialAcc = viewModel.initialAccuracy, initialAcc.converted(to: .meters).value > 15.0 {
-      HStack(spacing: 4) {
+      warningBanner {
         Image(systemName: "info.circle.fill")
+          .foregroundStyle(marineTheme.colors.warning)
         Text("Anchor dropped with degraded accuracy (±\(initialAcc.marineAnchorDistanceFormatted(locale: locale)))")
+          .multilineTextAlignment(.center)
       }
-      .font(.caption.bold())
-      .foregroundColor(marineTheme.colors.warning)
-      .padding(MarineTheme.Spacing.small)
-      .background(marineTheme.colors.warning.opacity(0.2))
-      .cornerRadius(MarineTheme.Metrics.cornerRadius)
     } else if viewModel.isGPSAccuracyDegraded, let accuracy = viewModel.gpsAccuracy {
-      HStack(spacing: 4) {
+      warningBanner {
         Image(systemName: "exclamationmark.triangle.fill")
+          .foregroundStyle(marineTheme.colors.warning)
         Text("GPS: \(accuracy.marineAnchorDistanceFormatted(locale: locale))")
       }
-      .font(.caption.bold())
-      .foregroundColor(marineTheme.colors.warning)
-      .padding(MarineTheme.Spacing.small)
-      .background(marineTheme.colors.warning.opacity(0.2))
-      .cornerRadius(MarineTheme.Metrics.cornerRadius)
     } else if let error = viewModel.anchorDropError {
-      HStack(spacing: 6) {
+      destructiveBanner {
         Image(systemName: "exclamationmark.triangle.fill")
         Text(error)
-          .font(.subheadline.bold())
+          .multilineTextAlignment(.center)
       }
-      .foregroundColor(marineTheme.colors.destructive)
-      .padding(MarineTheme.Spacing.small)
-      .background(marineTheme.colors.destructiveBackground)
-      .cornerRadius(MarineTheme.Metrics.cornerRadius)
     }
+  }
+
+  /// High-contrast warning container: primary label text stays legible in direct sunlight and dark mode
+  /// while the amber icon, soft amber wash, and subtle border communicate caution.
+  @ViewBuilder
+  private func warningBanner<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+    HStack(spacing: MarineTheme.Spacing.small) {
+      content()
+    }
+    .marineFont(.caption)
+    .bold()
+    .foregroundStyle(marineTheme.colors.textPrimary)
+    .padding(MarineTheme.Spacing.small)
+    .frame(maxWidth: .infinity)
+    .background(
+      marineTheme.colors.warningBackground,
+      in: RoundedRectangle(cornerRadius: MarineTheme.Metrics.cornerRadius, style: .continuous)
+    )
+    .overlay(
+      RoundedRectangle(cornerRadius: MarineTheme.Metrics.cornerRadius, style: .continuous)
+        .strokeBorder(marineTheme.colors.warningBorder, lineWidth: MarineTheme.Metrics.borderWidth)
+    )
+  }
+
+  @ViewBuilder
+  private func destructiveBanner<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+    HStack(spacing: MarineTheme.Spacing.small) {
+      content()
+    }
+    .marineFont(.subheadline)
+    .bold()
+    .foregroundStyle(marineTheme.colors.destructive)
+    .padding(MarineTheme.Spacing.small)
+    .frame(maxWidth: .infinity)
+    .background(
+      marineTheme.colors.destructiveBackground,
+      in: RoundedRectangle(cornerRadius: MarineTheme.Metrics.cornerRadius, style: .continuous)
+    )
   }
 
   @ViewBuilder
   private func notificationCapabilityBanner(for warning: NotificationCapabilityWarning) -> some View {
-    let tintColor = warning.isDestructive ? marineTheme.colors.destructive : marineTheme.colors.warning
-    let bgColor = warning.isDestructive ? marineTheme.colors.destructiveBackground : marineTheme.colors.warning.opacity(0.2)
+    let iconColor = warning.isDestructive ? marineTheme.colors.destructive : marineTheme.colors.warning
+    let textColor = warning.isDestructive ? marineTheme.colors.destructive : marineTheme.colors.textPrimary
+    let bgColor = warning.isDestructive ? marineTheme.colors.destructiveBackground : marineTheme.colors.warningBackground
+    let borderColor = warning.isDestructive ? Color.clear : marineTheme.colors.warningBorder
+    let buttonBackground = warning.isDestructive ? marineTheme.colors.destructive : marineTheme.colors.warning
+    let buttonForeground = warning.isDestructive ? marineTheme.colors.onPrimary : marineTheme.colors.onWarning
 
     VStack(spacing: MarineTheme.Spacing.small) {
-      HStack(spacing: 6) {
+      HStack(spacing: MarineTheme.Spacing.small) {
         Image(systemName: "bell.slash.fill")
+          .foregroundStyle(iconColor)
         Text(warning.message)
-          .font(.caption.bold())
+          .foregroundStyle(textColor)
           .multilineTextAlignment(.leading)
       }
-      .foregroundColor(tintColor)
+      .marineFont(.caption)
+      .bold()
 
       Button(action: {
         switch warning.settingsDestination {
@@ -290,18 +307,25 @@ public struct AnchorAlarmView: View {
         }
       }) {
         Text("Open Settings")
-          .font(.caption.bold())
+          .marineFont(.caption)
+          .bold()
           .frame(maxWidth: .infinity, minHeight: marineTheme.minTouchTarget)
-          .background(tintColor)
-          .foregroundColor(marineTheme.colors.onPrimary)
+          .background(buttonBackground)
+          .foregroundStyle(buttonForeground)
           .clipShape(RoundedRectangle(cornerRadius: MarineTheme.Metrics.cornerRadius, style: .continuous))
       }
       .buttonStyle(MarineButtonStyle(.custom))
     }
     .padding(MarineTheme.Spacing.small)
     .frame(maxWidth: .infinity)
-    .background(bgColor)
-    .cornerRadius(MarineTheme.Metrics.cornerRadius)
+    .background(
+      bgColor,
+      in: RoundedRectangle(cornerRadius: MarineTheme.Metrics.cornerRadius, style: .continuous)
+    )
+    .overlay(
+      RoundedRectangle(cornerRadius: MarineTheme.Metrics.cornerRadius, style: .continuous)
+        .strokeBorder(borderColor, lineWidth: MarineTheme.Metrics.borderWidth)
+    )
   }
   
   // MARK: - 2. BODY (Telemetry)
@@ -419,7 +443,7 @@ public struct AnchorAlarmView: View {
           Label("Arm Alarm", systemImage: "bell.fill")
             .font(.title3.bold())
             .frame(maxWidth: .infinity, minHeight: marineTheme.minTouchTarget)
-            .background(marineTheme.colors.vectorHDG)
+            .background(marineTheme.colors.primary)
             .foregroundColor(marineTheme.colors.onPrimary)
             .clipShape(RoundedRectangle(cornerRadius: MarineTheme.Metrics.cornerRadius, style: .continuous))
         }
@@ -446,7 +470,7 @@ public struct AnchorAlarmView: View {
           Label("Arm Alarm", systemImage: "bell.fill")
             .font(.title3.bold())
             .frame(maxWidth: .infinity, minHeight: marineTheme.minTouchTarget)
-            .background(marineTheme.colors.vectorHDG)
+            .background(marineTheme.colors.primary)
             .foregroundColor(marineTheme.colors.onPrimary)
             .clipShape(RoundedRectangle(cornerRadius: MarineTheme.Metrics.cornerRadius, style: .continuous))
         }

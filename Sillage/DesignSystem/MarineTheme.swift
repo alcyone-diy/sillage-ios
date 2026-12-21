@@ -25,6 +25,8 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     let primary: Color
     let inactive: Color
     let warning: Color
+    let warningBackground: Color
+    let onWarning: Color
     let cancelAction: Color
     let background: Color
     let overlay: Color
@@ -76,6 +78,7 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     var accent: Color { primary }
     var error: Color { destructive }
     var caution: Color { cancelAction }
+    var warningBorder: Color { warning.opacity(0.35) }
     var primaryFaded: Color { primary.opacity(0.4) }
     var secondaryActionBackground: Color { primary.opacity(0.15) }
     var planningLine: Color { primary.opacity(0.5) }
@@ -88,7 +91,21 @@ struct MarineTheme: Equatable, Hashable, Sendable {
   static let dayColors = Colors(
     primary: .blue,
     inactive: .gray,
-    warning: .yellow,
+    // Raw `.yellow` yields ~1.5:1 contrast on light surfaces and disappears in marine glare;
+    // adaptive amber maintains WCAG AA (>= 4.5:1) in both Light and Dark Mode.
+    warning: Color(UIColor { traitCollection in
+      traitCollection.userInterfaceStyle == .dark
+        ? UIColor(red: 1.0, green: 179.0 / 255.0, blue: 64.0 / 255.0, alpha: 1.0)
+        : UIColor(red: 154.0 / 255.0, green: 77.0 / 255.0, blue: 0.0, alpha: 1.0)
+    }),
+    warningBackground: Color(UIColor { traitCollection in
+      UIColor.systemOrange
+        .resolvedColor(with: traitCollection)
+        .withAlphaComponent(traitCollection.userInterfaceStyle == .dark ? 0.18 : 0.12)
+    }),
+    onWarning: Color(UIColor { traitCollection in
+      traitCollection.userInterfaceStyle == .dark ? .black : .white
+    }),
     cancelAction: .orange,
     background: .black,
     overlay: Color.black.opacity(0.3),
