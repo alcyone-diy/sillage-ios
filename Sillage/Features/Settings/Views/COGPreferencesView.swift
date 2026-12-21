@@ -9,7 +9,6 @@
 //
 
 import SwiftUI
-import Foundation
 
 struct COGPreferencesView: View {
   @Environment(\.marineTheme) private var marineTheme
@@ -27,13 +26,12 @@ struct COGPreferencesView: View {
 
         if preferences.isCOGVectorEnabled {
           Picker("Time Horizon", selection: $preferences.cogVectorTimeHorizon) {
-            Text("10 min").tag(Measurement(value: 600, unit: UnitDuration.seconds))
-            Text("30 min").tag(Measurement(value: 1800, unit: UnitDuration.seconds))
-            Text("1 hr").tag(Measurement(value: 3600, unit: UnitDuration.seconds))
-            Text("3 hr").tag(Measurement(value: 10800, unit: UnitDuration.seconds))
-            Text("6 hr").tag(Measurement(value: 21600, unit: UnitDuration.seconds))
+            ForEach(COGVectorTimeHorizon.allCases) { horizon in
+              Text(horizon.localizedTitle).tag(horizon)
+            }
           }
           .pickerStyle(.segmented)
+          .controlSize(marineTheme.isGloveMode ? .large : .regular)
           .marineListCell()
 
           Toggle(isOn: $preferences.isCOGVectorTicksEnabled) {

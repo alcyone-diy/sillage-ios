@@ -109,7 +109,7 @@ protocol PreferencesServiceProtocol: AnyObject {
   var pendingCAASDownloads: [PendingCAASDownload] { get set }
 
   var isCOGVectorEnabled: Bool { get set }
-  var cogVectorTimeHorizon: Measurement<UnitDuration> { get set }
+  var cogVectorTimeHorizon: COGVectorTimeHorizon { get set }
   var isCOGVectorTicksEnabled: Bool { get set }
 
   func saveCameraState(coordinate: CLLocationCoordinate2D, zoom: Double, direction: Double)
@@ -312,16 +312,13 @@ class PreferencesService: PreferencesServiceProtocol {
     didSet { defaults.set(displayedTrackSessionID, forKey: displayedTrackSessionIDKey) }
   }
 
-  private var rawCogVectorTimeHorizonSeconds: Double {
-    didSet { defaults.set(rawCogVectorTimeHorizonSeconds, forKey: cogVectorTimeHorizonSecondsKey) }
-  }
-
-  var cogVectorTimeHorizon: Measurement<UnitDuration> {
-    get {
-      Measurement(value: rawCogVectorTimeHorizonSeconds, unit: .seconds)
-    }
+  private var storedCOGVectorTimeHorizon: COGVectorTimeHorizon
+  var cogVectorTimeHorizon: COGVectorTimeHorizon {
+    get { storedCOGVectorTimeHorizon }
     set {
-      rawCogVectorTimeHorizonSeconds = newValue.converted(to: .seconds).value
+      guard storedCOGVectorTimeHorizon != newValue else { return }
+      storedCOGVectorTimeHorizon = newValue
+      defaults.set(newValue.duration.value, forKey: cogVectorTimeHorizonSecondsKey)
     }
   }
 
@@ -439,7 +436,9 @@ class PreferencesService: PreferencesServiceProtocol {
 
     self.isCOGVectorEnabled = defaults.object(forKey: isCOGVectorEnabledKey) as? Bool ?? true
     self.isCOGVectorTicksEnabled = defaults.object(forKey: isCOGVectorTicksEnabledKey) as? Bool ?? true
-    self.rawCogVectorTimeHorizonSeconds = defaults.object(forKey: cogVectorTimeHorizonSecondsKey) as? Double ?? 3600.0
+    let savedCOGHorizon = (defaults.object(forKey: cogVectorTimeHorizonSecondsKey) as? Double)
+      .map { Measurement<UnitDuration>(value: $0, unit: .seconds) }
+    self.storedCOGVectorTimeHorizon = COGVectorTimeHorizon.nearest(to: savedCOGHorizon)
     self.activeTrackSessionID = defaults.string(forKey: activeTrackSessionIDKey)
     self.displayedTrackSessionID = defaults.string(forKey: displayedTrackSessionIDKey)
 
@@ -520,7 +519,8 @@ class PreferencesService: PreferencesServiceProtocol {
     defaults.removeObject(forKey: pendingCAASDownloadsKey)
     isCOGVectorEnabled = true
     isCOGVectorTicksEnabled = true
-    cogVectorTimeHorizon = Measurement(value: 3600, unit: .seconds)
+    cogVectorTimeHorizon = .default
+    defaults.removeObject(forKey: cogVectorTimeHorizonSecondsKey)
     activeTrackSessionID = nil
     displayedTrackSessionID = nil
     isBaroAlarmEnabled = false

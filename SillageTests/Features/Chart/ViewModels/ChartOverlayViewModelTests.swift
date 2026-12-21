@@ -160,7 +160,7 @@ final class ChartOverlayViewModelTests: XCTestCase {
   func testHeadingVectorReactsToAllCOGVectorPreferences() async throws {
     let fixture = try makeFixture()
     fixture.preferencesService.isCOGVectorEnabled = false
-    fixture.preferencesService.cogVectorTimeHorizon = Measurement(value: 10, unit: .minutes)
+    fixture.preferencesService.cogVectorTimeHorizon = .oneHour
     fixture.preferencesService.isCOGVectorTicksEnabled = false
     fixture.instrumentDampingService.start()
     defer { fixture.instrumentDampingService.stop() }
@@ -185,7 +185,7 @@ final class ChartOverlayViewModelTests: XCTestCase {
     XCTAssertTrue(initialVector.minorTickCoordinates.isEmpty)
 
     // 2. Change time horizon -> endpoint moves further
-    fixture.preferencesService.cogVectorTimeHorizon = Measurement(value: 20, unit: .minutes)
+    fixture.preferencesService.cogVectorTimeHorizon = .sixHours
     try await waitFor { fixture.sut.headingVectorData != initialVector }
     let longerVector = try XCTUnwrap(fixture.sut.headingVectorData)
     XCTAssertNotEqual(longerVector.lineCoordinates.last, initialVector.lineCoordinates.last)

@@ -472,6 +472,16 @@
         }
       }
     },
+    "2 hr" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2 h"
+          }
+        }
+      }
+    },
     "2-min Moving Avg. (800–1100 hPa)" : {
       "localizations" : {
         "fr" : {
@@ -512,22 +522,12 @@
         }
       }
     },
-    "10 min" : {
+    "12 hr" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "10 min"
-          }
-        }
-      }
-    },
-    "30 min" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "30 min"
+            "value" : "12 h"
           }
         }
       }

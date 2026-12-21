@@ -132,6 +132,7 @@ final class PreferencesServiceTests: XCTestCase {
     service.isOpenSeaMapOverlayEnabled = true
     service.geoGarageCustomerID = "cust123"
     service.hudEditOpenCount = 5
+    service.cogVectorTimeHorizon = .twelveHours
     service.isBaroAlarmEnabled = true
     service.barometerOffset = Measurement(value: 2.5, unit: .hectopascals)
     service.pendingCAASDownloads = [
@@ -149,6 +150,7 @@ final class PreferencesServiceTests: XCTestCase {
     XCTAssertFalse(service.isOpenSeaMapOverlayEnabled)
     XCTAssertNil(service.geoGarageCustomerID)
     XCTAssertEqual(service.hudEditOpenCount, 0)
+    XCTAssertEqual(service.cogVectorTimeHorizon, .default)
     XCTAssertFalse(service.isBaroAlarmEnabled)
     XCTAssertEqual(service.barometerOffset.value, 0.0)
     XCTAssertTrue(service.pendingCAASDownloads.isEmpty)
@@ -163,6 +165,7 @@ final class PreferencesServiceTests: XCTestCase {
     XCTAssertFalse(reloaded.isOpenSeaMapOverlayEnabled)
     XCTAssertNil(reloaded.geoGarageCustomerID)
     XCTAssertEqual(reloaded.hudEditOpenCount, 0)
+    XCTAssertEqual(reloaded.cogVectorTimeHorizon, .default)
     XCTAssertFalse(reloaded.isBaroAlarmEnabled)
     XCTAssertEqual(reloaded.barometerOffset.value, 0.0)
     XCTAssertTrue(reloaded.pendingCAASDownloads.isEmpty)

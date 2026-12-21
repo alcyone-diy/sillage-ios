@@ -163,8 +163,8 @@ struct NavigationMathOptimizationParityTests {
     let sog = Measurement<UnitSpeed>(value: 6.5, unit: .knots).converted(to: .metersPerSecond)
     let cog = Measurement<UnitAngle>(value: 237.4, unit: .degrees)
 
-    // Short horizon (<= 3600s: 10m intervals, 30m major) and multi-hour horizon (> 3600s: 30m intervals, 60m major)
-    for horizon in [3600.0, 21600.0] {
+    // Short horizon (<= 3600s: 10m intervals, 30m major) and multi-hour horizons (> 3600s: 30m intervals, 60m major)
+    for horizon in [3600.0, 21600.0, 43200.0] {
       let result = try #require(
         HeadingVectorPredictor.predict(
           startCoordinate: start,

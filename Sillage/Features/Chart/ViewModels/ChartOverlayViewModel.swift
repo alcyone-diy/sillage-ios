@@ -488,7 +488,7 @@ final class ChartOverlayViewModel {
        let sog = state?.smoothedSOG,
        let cog = state?.smoothedCOG,
        let startCoordinate = state?.coordinate {
-      let timeHorizonSeconds = preferencesService.cogVectorTimeHorizon.converted(to: .seconds).value
+      let timeHorizonSeconds = preferencesService.cogVectorTimeHorizon.duration.value
       let generateTicks = preferencesService.isCOGVectorTicksEnabled
       nextData = HeadingVectorPredictor.predict(
         startCoordinate: startCoordinate,

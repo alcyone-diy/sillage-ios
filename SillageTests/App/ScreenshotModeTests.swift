@@ -60,7 +60,7 @@ struct ScreenshotModeTests {
       ).insert(db)
     }
     isolatedDefaults.defaults.set(false, forKey: "isCOGVectorEnabled")
-    isolatedDefaults.defaults.set(1800.0, forKey: "cogVectorTimeHorizonSeconds")
+    isolatedDefaults.defaults.set(21600.0, forKey: "cogVectorTimeHorizonSeconds")
 
     var scenario = ScreenshotScenario.default
     scenario.legOriginSettleDelay = .milliseconds(50)
@@ -86,7 +86,7 @@ struct ScreenshotModeTests {
     // 0. User preferences (predictor vector, HUD metrics, disclaimer) and persisted active Go To must remain untouched.
     #expect(container.activeNavigationService.goToWaypointID == "user-wpt-chauveau")
     #expect(container.preferencesService.isCOGVectorEnabled == false)
-    #expect(container.preferencesService.cogVectorTimeHorizon == Measurement(value: 1800.0, unit: .seconds))
+    #expect(container.preferencesService.cogVectorTimeHorizon == .sixHours)
     #expect(isolatedDefaults.defaults.object(forKey: "hasAcceptedDisclaimer") == nil)
     #expect(isolatedDefaults.defaults.object(forKey: "sillage.telemetry.activeMetrics") == nil)
 

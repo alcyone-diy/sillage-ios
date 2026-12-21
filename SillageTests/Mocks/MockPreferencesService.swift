@@ -34,7 +34,7 @@ final class MockPreferencesService: PreferencesServiceProtocol {
   var hasAcceptedDisclaimer: Bool = false
   var isOpenSeaMapOverlayEnabled: Bool = false
   var isCOGVectorEnabled: Bool = false
-  var cogVectorTimeHorizon: Measurement<UnitDuration> = Measurement(value: 3600, unit: .seconds)
+  var cogVectorTimeHorizon: COGVectorTimeHorizon = .default
   var isCOGVectorTicksEnabled: Bool = false
 
   var savedCameraCoordinate: CLLocationCoordinate2D?
@@ -95,7 +95,7 @@ final class MockPreferencesService: PreferencesServiceProtocol {
     hasAcceptedDisclaimer = false
     isOpenSeaMapOverlayEnabled = false
     isCOGVectorEnabled = true
-    cogVectorTimeHorizon = Measurement(value: 3600, unit: .seconds)
+    cogVectorTimeHorizon = .default
     isCOGVectorTicksEnabled = true
     savedCameraCoordinate = nil
     savedCameraZoom = nil
