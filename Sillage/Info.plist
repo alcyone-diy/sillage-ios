@@ -60,12 +60,6 @@
 	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>
-	<!-- Navigation and anchor watch need a real GNSS fix: hides the app from Wi-Fi-only iPads.
-	     Must ship with the first iPad-enabled build: Apple refuses new requirements that drop already supported devices. -->
-	<key>UIRequiredDeviceCapabilities</key>
-	<array>
-		<string>gps</string>
-	</array>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>
