@@ -1,67 +1,122 @@
 #!/bin/bash
-set -e
+set -euo pipefail
 
-# Only execute when dSYM is being generated / archived
-if [ -z "$DWARF_DSYM_FOLDER_PATH" ]; then
+# Only execute when generating dSYMs for iOS device builds:
+# MapLibre's separate dSYM archive contains arm64 device symbols only, and Debug/Simulator
+# builds do not need it (Xcode still sets DWARF_DSYM_FOLDER_PATH during those builds).
+if [ -z "${DWARF_DSYM_FOLDER_PATH:-}" ] \
+  || [ "${DEBUG_INFORMATION_FORMAT:-}" != "dwarf-with-dsym" ] \
+  || [ "${PLATFORM_NAME:-}" != "iphoneos" ]; then
   exit 0
 fi
 
-# Detect MapLibre version from Package.resolved if available, otherwise default to 6.24.0
+# Detect tagged MapLibre version from Package.resolved via JSON parsing
 RESOLVED_FILE="${SRCROOT}/Sillage.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
-VERSION="6.24.0"
-if [ -f "$RESOLVED_FILE" ]; then
-  DETECTED_VERSION=$(sed -n '/maplibre-gl-native-distribution/,/"version"/p' "$RESOLVED_FILE" | grep '"version"' | head -n 1 | sed -E 's/.*"version" : "([^"]+)".*/\1/')
-  if [ -n "$DETECTED_VERSION" ]; then
-    VERSION="$DETECTED_VERSION"
-  fi
+if [ ! -f "$RESOLVED_FILE" ]; then
+  echo "warning: Package.resolved not found at ${RESOLVED_FILE}. Continuing without MapLibre dSYM."
+  exit 0
+fi
+
+VERSION=$(/usr/bin/python3 - "$RESOLVED_FILE" <<'PY' || true
+import json
+import sys
+
+try:
+    with open(sys.argv[1], "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    for pin in data.get("pins", []):
+        if pin.get("identity") == "maplibre-gl-native-distribution":
+            version = pin.get("state", {}).get("version")
+            if isinstance(version, str) and version:
+                print(version)
+            break
+except Exception:
+    pass
+PY
+)
+
+if [ -z "$VERSION" ]; then
+  echo "warning: Could not determine a tagged MapLibre version from Package.resolved. Continuing without MapLibre dSYM."
+  exit 0
 fi
 
 CACHE_DIR="${SRCROOT}/Frameworks/dSYMs/${VERSION}"
 mkdir -p "$CACHE_DIR"
 
-DSYM_ZIP="${CACHE_DIR}/MapLibre_ios_device.framework.dSYM.zip"
 DSYM_BUNDLE="${CACHE_DIR}/MapLibre.framework.dSYM"
+DEVICE_DSYM_BUNDLE="${CACHE_DIR}/MapLibre_ios_device.framework.dSYM"
+DWARF_BINARY="${DSYM_BUNDLE}/Contents/Resources/DWARF/MapLibre"
+LEGACY_DWARF_BINARY="${DSYM_BUNDLE}/Contents/Resources/DWARF/MapLibre_ios_device"
 
-# Download and extract if not already cached
-if [ ! -d "$DSYM_BUNDLE" ]; then
-  echo "Downloading MapLibre v${VERSION} dSYM..."
-  DOWNLOAD_URL="https://github.com/maplibre/maplibre-native/releases/download/ios-v${VERSION}/MapLibre_ios_device.framework.dSYM.zip"
-  curl -sSL -o "$DSYM_ZIP" "$DOWNLOAD_URL"
-  
-  if [ -f "$DSYM_ZIP" ]; then
-    unzip -q -o "$DSYM_ZIP" -d "$CACHE_DIR"
-    rm -f "$DSYM_ZIP"
-    
-    # Standardize bundle structure as MapLibre.framework.dSYM
-    if [ -d "${CACHE_DIR}/MapLibre_ios_device.framework.dSYM" ]; then
-      rm -rf "$DSYM_BUNDLE"
-      cp -R "${CACHE_DIR}/MapLibre_ios_device.framework.dSYM" "$DSYM_BUNDLE"
-      if [ -f "${DSYM_BUNDLE}/Contents/Resources/DWARF/MapLibre_ios_device" ]; then
-        ln -sf "MapLibre_ios_device" "${DSYM_BUNDLE}/Contents/Resources/DWARF/MapLibre"
-      fi
-    fi
-  fi
+# Make sure cached files are user-writable and migrate any legacy cache layout
+chmod -R u+w "$CACHE_DIR" 2>/dev/null || true
+rm -rf "$DEVICE_DSYM_BUNDLE"
+if [ -f "$LEGACY_DWARF_BINARY" ] && { [ -L "$DWARF_BINARY" ] || [ ! -e "$DWARF_BINARY" ]; }; then
+  rm -f "$DWARF_BINARY"
+  mv "$LEGACY_DWARF_BINARY" "$DWARF_BINARY"
 fi
 
-# Make sure cached files are user-writable
-chmod -R u+w "$CACHE_DIR" 2>/dev/null || true
+# Download and extract into a same-filesystem temp dir if not validly cached; fail open when offline
+WORK_DIR=""
+cleanup() {
+  if [ -n "$WORK_DIR" ]; then
+    chmod -R u+w "$WORK_DIR" 2>/dev/null || true
+    rm -rf "$WORK_DIR"
+  fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-# Copy dSYM to the archive/build dSYM directory
-if [ -d "$DSYM_BUNDLE" ]; then
+if [ ! -f "$DWARF_BINARY" ] || [ -L "$DWARF_BINARY" ]; then
+  WORK_DIR=$(mktemp -d "${CACHE_DIR}/.tmp.XXXXXX")
+  DSYM_ZIP="${WORK_DIR}/MapLibre_ios_device.framework.dSYM.zip"
+  DOWNLOAD_URL="https://github.com/maplibre/maplibre-native/releases/download/ios-v${VERSION}/MapLibre_ios_device.framework.dSYM.zip"
+
+  echo "Downloading MapLibre v${VERSION} dSYM..."
+  if ! curl -fsSL --connect-timeout 10 --speed-limit 1024 --speed-time 30 -o "$DSYM_ZIP" "$DOWNLOAD_URL"; then
+    echo "warning: Could not download MapLibre v${VERSION} dSYM (offline or unavailable). Continuing without MapLibre dSYM."
+    exit 0
+  fi
+
+  if ! unzip -q -o "$DSYM_ZIP" -d "$WORK_DIR"; then
+    echo "warning: Failed to extract MapLibre v${VERSION} dSYM archive. Continuing without MapLibre dSYM."
+    exit 0
+  fi
+  chmod -R u+w "$WORK_DIR" 2>/dev/null || true
+
+  STAGED_BUNDLE="${WORK_DIR}/MapLibre.framework.dSYM"
+  if [ -d "${WORK_DIR}/MapLibre_ios_device.framework.dSYM" ]; then
+    mv "${WORK_DIR}/MapLibre_ios_device.framework.dSYM" "$STAGED_BUNDLE"
+  fi
+
+  STAGED_DWARF_DIR="${STAGED_BUNDLE}/Contents/Resources/DWARF"
+  if [ -f "${STAGED_DWARF_DIR}/MapLibre_ios_device" ] && [ ! -e "${STAGED_DWARF_DIR}/MapLibre" ]; then
+    mv "${STAGED_DWARF_DIR}/MapLibre_ios_device" "${STAGED_DWARF_DIR}/MapLibre"
+  fi
+
+  if [ ! -f "${STAGED_DWARF_DIR}/MapLibre" ]; then
+    echo "warning: Extracted MapLibre v${VERSION} dSYM is missing its DWARF binary. Continuing without MapLibre dSYM."
+    exit 0
+  fi
+
+  rm -rf "$DSYM_BUNDLE"
+  mv "$STAGED_BUNDLE" "$DSYM_BUNDLE"
+fi
+
+# Copy a single MapLibre.framework.dSYM bundle to the archive/build dSYM directory
+if [ -f "$DWARF_BINARY" ]; then
   echo "Copying MapLibre dSYM (v${VERSION}) to ${DWARF_DSYM_FOLDER_PATH}..."
   mkdir -p "$DWARF_DSYM_FOLDER_PATH"
-  
-  # Remove any existing destination dSYM bundles to avoid "Permission denied" when overwriting read-only files
+
+  # Remove any existing destination dSYM bundles to avoid "Permission denied" and stale duplicates
   rm -rf "${DWARF_DSYM_FOLDER_PATH}/MapLibre.framework.dSYM"
   rm -rf "${DWARF_DSYM_FOLDER_PATH}/MapLibre_ios_device.framework.dSYM"
-  
+
   cp -R "$DSYM_BUNDLE" "${DWARF_DSYM_FOLDER_PATH}/"
-  if [ -d "${CACHE_DIR}/MapLibre_ios_device.framework.dSYM" ]; then
-    cp -R "${CACHE_DIR}/MapLibre_ios_device.framework.dSYM" "${DWARF_DSYM_FOLDER_PATH}/"
-  fi
-  chmod -R u+w "${DWARF_DSYM_FOLDER_PATH}/MapLibre.framework.dSYM" "${DWARF_DSYM_FOLDER_PATH}/MapLibre_ios_device.framework.dSYM" 2>/dev/null || true
+  chmod -R u+w "${DWARF_DSYM_FOLDER_PATH}/MapLibre.framework.dSYM" 2>/dev/null || true
   echo "Successfully copied MapLibre dSYM."
 else
-  echo "Warning: MapLibre dSYM could not be prepared."
+  echo "warning: MapLibre dSYM could not be prepared."
 fi
 
