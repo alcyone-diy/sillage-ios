@@ -13,9 +13,9 @@ import ActivityKit
 import AlarmKit
 import AppIntents
 import Foundation
-import os
 import OSLog
 import SillageLiveActivityShared
+import Synchronization
 import UIKit
 
 /// Metadata attached to AlarmKit hardware PoC alarms (Section 2.1).
@@ -55,7 +55,7 @@ nonisolated enum AlarmKitPoCStopBridge {
   }
 
   private static let maxBufferedEvents = 20
-  private static let stateLock = OSAllocatedUnfairLock<State>(initialState: State())
+  private static let stateLock = Mutex<State>(State())
 
   static func setObserver(_ observer: (@MainActor @Sendable (AlarmKitPoCStopIntentEvent) -> Void)?) {
     stateLock.withLock { $0.observer = observer }

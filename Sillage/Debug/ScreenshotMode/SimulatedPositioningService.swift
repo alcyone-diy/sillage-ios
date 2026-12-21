@@ -12,7 +12,7 @@
 import Foundation
 import CoreLocation
 import OSLog
-import os
+import Synchronization
 
 /// Deterministic positioning service used exclusively in `-screenshot-mode`.
 /// Emits synthetic `NavigationFix` states without touching hardware CoreLocation sensors.
@@ -81,7 +81,7 @@ final class SimulatedPositioningService: PositioningService {
     Logger.telemetry.info("📸 SimulatedPositioningService initialized for screenshot mode.")
   }
 
-  deinit {
+  isolated deinit {
     emissionTask?.cancel()
   }
 
@@ -95,7 +95,7 @@ final class SimulatedPositioningService: PositioningService {
   private final class SimulatedToken: LocationUpdateToken, BackgroundLocationToken {
     let id: UUID
     private let onInvalidate: @Sendable (UUID) -> Void
-    private let isInvalidated = OSAllocatedUnfairLock(initialState: false)
+    private let isInvalidated = Mutex(false)
 
     init(id: UUID, onInvalidate: @escaping @Sendable (UUID) -> Void) {
       self.id = id

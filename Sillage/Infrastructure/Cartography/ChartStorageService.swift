@@ -9,8 +9,8 @@
 //
 
 import Foundation
-import os
 import OSLog
+import Synchronization
 
 public enum ChartStorageError: Error, LocalizedError, Sendable {
   case documentsDirectoryNotFound
@@ -46,10 +46,14 @@ public actor ChartStorageService: ChartStorageServiceProtocol {
     var hasEmittedDebouncedUpdate = false
   }
 
+  private final class DirectoryObserverStateBox: Sendable {
+    let lock = Mutex(DirectoryObserverState())
+  }
+
   private let documentsDirectoryOverride: URL?
   private let debounceInterval: Duration
   private var headerValidationCache: [HeaderValidationKey: Bool] = [:]
-  private let activeObserverFinishers = OSAllocatedUnfairLock<[UUID: @Sendable () -> Void]>(initialState: [:])
+  private let activeObserverFinishers = Mutex<[UUID: @Sendable () -> Void]>([:])
 
   var cachedHeaderValidationCount: Int {
     headerValidationCache.count
@@ -189,19 +193,18 @@ public actor ChartStorageService: ChartStorageServiceProtocol {
   nonisolated public func observeMBTilesDirectory() -> AsyncStream<[MBTileFile]> {
     let debounceInterval = self.debounceInterval
     let observerID = UUID()
-    let finishersLock = self.activeObserverFinishers
     return AsyncStream { continuation in
-      let stateLock = OSAllocatedUnfairLock(initialState: DirectoryObserverState())
+      let stateBox = DirectoryObserverStateBox()
 
-      finishersLock.withLock {
+      self.activeObserverFinishers.withLock {
         $0[observerID] = { continuation.finish() }
       }
 
-      continuation.onTermination = { @Sendable _ in
-        finishersLock.withLock {
+      continuation.onTermination = { @Sendable [weak self] _ in
+        self?.activeObserverFinishers.withLock {
           _ = $0.removeValue(forKey: observerID)
         }
-        let (setupTask, debounceTask, dispatchSource) = stateLock.withLock { state -> (Task<Void, Never>?, Task<Void, Never>?, (any DispatchSourceFileSystemObject)?) in
+        let (setupTask, debounceTask, dispatchSource) = stateBox.lock.withLock { state -> (Task<Void, Never>?, Task<Void, Never>?, (any DispatchSourceFileSystemObject)?) in
           state.isTerminated = true
           let setup = state.setupTask
           let debounce = state.debounceTask?.task
@@ -219,10 +222,10 @@ public actor ChartStorageService: ChartStorageServiceProtocol {
       // Open directory and `O_EVTONLY` descriptor off `@MainActor`.
       let setupTask = Task.detached(priority: .utility) { [weak self] in
         defer {
-          stateLock.withLock { $0.setupTask = nil }
+          stateBox.lock.withLock { $0.setupTask = nil }
         }
         guard !Task.isCancelled else { return }
-        guard !stateLock.withLock({ $0.isTerminated }) else { return }
+        guard !stateBox.lock.withLock({ $0.isTerminated }) else { return }
 
         guard let documentsDirectory = self?.resolveDocumentsDirectory() else {
           continuation.finish()
@@ -239,7 +242,7 @@ public actor ChartStorageService: ChartStorageServiceProtocol {
           return
         }
 
-        if Task.isCancelled || stateLock.withLock({ $0.isTerminated }) {
+        if Task.isCancelled || stateBox.lock.withLock({ $0.isTerminated }) {
           close(fileDescriptor)
           return
         }
@@ -263,7 +266,7 @@ public actor ChartStorageService: ChartStorageServiceProtocol {
           let debounceID = UUID()
           let nextDebounceTask = Task.detached(priority: .utility) { [weak self] in
             defer {
-              stateLock.withLock { state in
+              stateBox.lock.withLock { state in
                 if state.debounceTask?.id == debounceID {
                   state.debounceTask = nil
                 }
@@ -275,11 +278,11 @@ public actor ChartStorageService: ChartStorageServiceProtocol {
               continuation.finish()
               return
             }
-            guard !stateLock.withLock({ $0.isTerminated }) else { return }
+            guard !stateBox.lock.withLock({ $0.isTerminated }) else { return }
             do {
               let updatedFiles = try await service.discoverMBTiles()
               guard !Task.isCancelled else { return }
-              stateLock.withLock { state in
+              stateBox.lock.withLock { state in
                 guard !state.isTerminated else { return }
                 state.hasEmittedDebouncedUpdate = true
                 continuation.yield(updatedFiles)
@@ -288,7 +291,7 @@ public actor ChartStorageService: ChartStorageServiceProtocol {
               Logger.storage.error("Error reading files during observation: \(error.localizedDescription, privacy: .public)")
             }
           }
-          let taskToCancel = stateLock.withLock { state -> Task<Void, Never>? in
+          let taskToCancel = stateBox.lock.withLock { state -> Task<Void, Never>? in
             guard !state.isTerminated else { return nextDebounceTask }
             let previous = state.debounceTask?.task
             state.debounceTask = (id: debounceID, task: nextDebounceTask)
@@ -297,7 +300,7 @@ public actor ChartStorageService: ChartStorageServiceProtocol {
           taskToCancel?.cancel()
         }
 
-        let shouldResume = stateLock.withLock { state -> Bool in
+        let shouldResume = stateBox.lock.withLock { state -> Bool in
           guard !state.isTerminated else { return false }
           state.dispatchSource = dispatchSource
           return true
@@ -313,21 +316,21 @@ public actor ChartStorageService: ChartStorageServiceProtocol {
         dispatchSource.resume()
 
         // Emit the initial state immediately unless a newer debounced directory event already yielded.
-        guard !Task.isCancelled, !stateLock.withLock({ $0.isTerminated }) else { return }
+        guard !Task.isCancelled, !stateBox.lock.withLock({ $0.isTerminated }) else { return }
         guard let service = self else {
           continuation.finish()
           return
         }
         if let initialFiles = try? await service.discoverMBTiles() {
           guard !Task.isCancelled else { return }
-          stateLock.withLock { state in
+          stateBox.lock.withLock { state in
             guard !state.isTerminated, !state.hasEmittedDebouncedUpdate else { return }
             continuation.yield(initialFiles)
           }
         }
       }
 
-      let shouldCancelSetup = stateLock.withLock { state -> Bool in
+      let shouldCancelSetup = stateBox.lock.withLock { state -> Bool in
         if state.isTerminated {
           return true
         }

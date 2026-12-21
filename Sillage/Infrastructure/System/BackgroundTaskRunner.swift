@@ -10,7 +10,7 @@
 
 import UIKit
 import OSLog
-import os
+import Synchronization
 
 // MARK: - BackgroundTaskToken
 
@@ -20,14 +20,14 @@ import os
 /// operations (e.g., a map download) where you need to hold the background
 /// assertion open-endedly and release it yourself via `invalidate()`.
 ///
-/// `deinit` acts as a guaranteed safety net using `OSAllocatedUnfairLock`
+/// `deinit` acts as a guaranteed safety net using `Mutex`
 /// to avoid leaking the background assertion if the token is dropped
 /// without an explicit `invalidate()` call.
 @MainActor
 public final class BackgroundTaskToken {
-  // OSAllocatedUnfairLock lets deinit (nonisolated) safely read and clear
-  // the task ID without a MainActor hop, per AGENTS.md rules.
-  private let lock = OSAllocatedUnfairLock(initialState: UIBackgroundTaskIdentifier.invalid)
+  // Mutex lets nonisolated deinit atomically claim and clear the task ID
+  // before dispatching `endBackgroundTask(_:)` to `@MainActor`.
+  private let lock = Mutex(UIBackgroundTaskIdentifier.invalid)
 
   fileprivate init(name: String) {
     let id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in

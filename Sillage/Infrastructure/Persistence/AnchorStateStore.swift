@@ -9,7 +9,8 @@
 //
 
 import Foundation
-import os
+import OSLog
+import Synchronization
 
 nonisolated public final class AnchorStateStore: AnchorStateStoreProtocol, Sendable {
   private enum PersistenceCommand: Sendable {
@@ -17,7 +18,7 @@ nonisolated public final class AnchorStateStore: AnchorStateStoreProtocol, Senda
     case flush(CheckedContinuation<Void, Never>)
   }
 
-  private let stateLock: OSAllocatedUnfairLock<AnchorSessionData>
+  private let stateLock: Mutex<AnchorSessionData>
   private let continuation: AsyncStream<PersistenceCommand>.Continuation
   private let persistenceTask: Task<Void, Never>
 
@@ -62,7 +63,7 @@ nonisolated public final class AnchorStateStore: AnchorStateStoreProtocol, Senda
     } catch {
       Logger.anchor.error("Failed to load persisted anchor session state: \(error.localizedDescription, privacy: .public)")
     }
-    self.stateLock = OSAllocatedUnfairLock(initialState: initialData)
+    self.stateLock = Mutex(initialData)
 
     let (stream, continuation) = AsyncStream.makeStream(of: PersistenceCommand.self)
     self.continuation = continuation

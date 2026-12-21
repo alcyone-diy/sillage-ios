@@ -9,8 +9,8 @@
 //
 
 import Foundation
-import os
 import OSLog
+import Synchronization
 
 /// Coordinates GeoGarage offline chart credentials, reactive tile-reader synchronization,
 /// `TileProxyURLProtocol` configuration, and startup package-secret recovery.
@@ -125,13 +125,27 @@ final class GeoGarageOfflineCoordinator {
     }
   }
 
+  private final class AuthRefreshThrottle: Sendable {
+    private let lastAttempt = Mutex<ContinuousClock.Instant?>(nil)
+
+    func shouldAttemptRefresh(now: ContinuousClock.Instant = ContinuousClock.now) -> Bool {
+      lastAttempt.withLock { last in
+        if let last, now - last < .seconds(10) {
+          return false
+        }
+        last = now
+        return true
+      }
+    }
+  }
+
   /// Configures `TileProxyURLProtocol` with the offline tile provider and a rate-limited
   /// `nonisolated` 401/403 authentication failure callback.
   func configureTileProxy(tileProxyManager: any TileProxyManagerProtocol) {
-    let lastAuthRefreshAttempt = OSAllocatedUnfairLock<ContinuousClock.Instant?>(initialState: nil)
+    let authRefreshThrottle = AuthRefreshThrottle()
     let authFailureHandler = Self.makeRateLimitedAuthFailureHandler(
       authService: authService,
-      lastAuthRefreshAttempt: lastAuthRefreshAttempt
+      throttle: authRefreshThrottle
     )
     TileProxyURLProtocol.configure(
       offlineTileProvider: offlineTileProvider,
@@ -146,18 +160,10 @@ final class GeoGarageOfflineCoordinator {
   /// `URLProtocol` network threads never inherits `@MainActor` isolation before the lock check.
   private nonisolated static func makeRateLimitedAuthFailureHandler(
     authService: GeoGarageAuthService,
-    lastAuthRefreshAttempt: OSAllocatedUnfairLock<ContinuousClock.Instant?>
+    throttle: AuthRefreshThrottle
   ) -> @Sendable () -> Void {
     { [weak authService] in
-      let shouldAttempt = lastAuthRefreshAttempt.withLock { lastAttempt in
-        let now = ContinuousClock.now
-        if let lastAttempt, now - lastAttempt < .seconds(10) {
-          return false
-        }
-        lastAttempt = now
-        return true
-      }
-      guard shouldAttempt else { return }
+      guard throttle.shouldAttemptRefresh() else { return }
       Task { @MainActor in
         guard let authService else { return }
         do {

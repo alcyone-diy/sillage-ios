@@ -13,7 +13,7 @@ import Foundation
 import CoreLocation
 import GRDB
 import OSLog
-import os
+import Synchronization
 
 /// Prepares an isolated SQLite database for synthetic 7-day barometric pressure history (`--simulate-baro`)
 /// and optionally seeds demo tracks and waypoints (`--simulate-tracks`), without modifying `UserDefaults`.
@@ -519,10 +519,10 @@ enum ScreenshotBootstrapper {
 /// Strictly in-memory `AnchorStateStoreProtocol` used during config-driven screenshot automation
 /// so anchor sessions never read or overwrite the user's real simulator anchor state.
 private nonisolated final class ScreenshotAnchorStateStore: AnchorStateStoreProtocol, Sendable {
-  private let lock: OSAllocatedUnfairLock<AnchorSessionData>
+  private let lock: Mutex<AnchorSessionData>
 
   init(initialData: AnchorSessionData) {
-    self.lock = OSAllocatedUnfairLock(initialState: initialData)
+    self.lock = Mutex(initialData)
   }
 
   func loadSession() -> AnchorSessionData {

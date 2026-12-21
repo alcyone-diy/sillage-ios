@@ -9,8 +9,8 @@
 //
 
 import Foundation
-import os
 import OSLog
+import Synchronization
 
 /// A thread-safe, persistent service responsible for downloading generated MBTiles archives via
 /// iOS native background `URLSession` (`URLSessionDownloadTask`), performing chunk-based streaming MD5
@@ -19,7 +19,7 @@ final class GeoGarageChartDownloader: NSObject, GeoGarageChartDownloaderProtocol
 
   static let backgroundSessionIdentifier = "com.alcyone.sillage.geogaragedownloads"
 
-  private struct ActiveTaskContext {
+  private struct ActiveTaskContext: Sendable {
     let progressHandler: (@Sendable (Int64, Int64) -> Void)?
     var continuation: CheckedContinuation<URL, Error>?
   }
@@ -30,9 +30,9 @@ final class GeoGarageChartDownloader: NSObject, GeoGarageChartDownloaderProtocol
   private let delegateRelay: SessionDelegateRelay
   private let session: URLSession
 
-  private let tasksLock = OSAllocatedUnfairLock<[Int: ActiveTaskContext]>(initialState: [:])
-  private let activePackageIDsLock = OSAllocatedUnfairLock<[String: Int]>(initialState: [:])
-  private let backgroundCompletionHandlerLock = OSAllocatedUnfairLock<(@MainActor () -> Void)?>(initialState: nil)
+  private let tasksLock = Mutex<[Int: ActiveTaskContext]>([:])
+  private let activePackageIDsLock = Mutex<[String: Int]>([:])
+  private let backgroundCompletionHandlerLock = Mutex<(@MainActor () -> Void)?>(nil)
 
   private var stagingDirectoryURL: URL {
     let baseDir = chartsDirectoryURL
@@ -105,7 +105,7 @@ final class GeoGarageChartDownloader: NSObject, GeoGarageChartDownloaderProtocol
   @concurrent
   func cleanupOrphanedDownloads(retainingPackageIDs: Set<UUID>) async {
     let retainedLowercased = Set(retainingPackageIDs.map { $0.uuidString.lowercased() })
-    let isProtectedPackage: (String) -> Bool = { [activePackageIDsLock] normalizedID in
+    func isProtectedPackage(_ normalizedID: String) -> Bool {
       if retainedLowercased.contains(normalizedID) { return true }
       return activePackageIDsLock.withLock { $0[normalizedID] != nil }
     }
@@ -459,11 +459,11 @@ final class GeoGarageChartDownloader: NSObject, GeoGarageChartDownloaderProtocol
 /// can be initialized as a non-optional `let` before `super.init()` without forced unwrapping (`!`)
 /// and without creating a strong retain cycle between `URLSession` and `GeoGarageChartDownloader`.
 private final class SessionDelegateRelay: NSObject, URLSessionDownloadDelegate, Sendable {
-  private struct WeakOwner {
+  private struct WeakOwner: @unchecked Sendable {
     weak var value: GeoGarageChartDownloader?
   }
 
-  private let ownerLock = OSAllocatedUnfairLock<WeakOwner>(initialState: WeakOwner(value: nil))
+  private let ownerLock = Mutex<WeakOwner>(WeakOwner(value: nil))
 
   func setOwner(_ owner: GeoGarageChartDownloader) {
     ownerLock.withLock {

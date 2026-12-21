@@ -11,7 +11,7 @@
 import Foundation
 import CoreLocation
 import OSLog
-import os
+import Synchronization
 
 /// Hardware positioning service bridging Apple CoreLocation with the Sillage positioning domain.
 ///
@@ -120,8 +120,8 @@ class CoreLocationPositioningService: NSObject, PositioningService, CLLocationMa
   }
   
   private let rawLocationContinuation: AsyncStream<[CLLocation]>.Continuation
-  // Guarded by an unfair lock rather than @MainActor isolation so nonisolated deinit can cancel deterministically.
-  private let funnelTaskLock = OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
+  // Guarded by a Mutex rather than @MainActor isolation so nonisolated deinit can cancel deterministically.
+  private let funnelTaskLock = Mutex<Task<Void, Never>?>(nil)
   private var isUpdatingLocations = false
   private var requestedFilters: [String: PositioningDistanceFilter] = [:]
 
@@ -222,7 +222,7 @@ class CoreLocationPositioningService: NSObject, PositioningService, CLLocationMa
   private final class ManagedLocationToken: LocationUpdateToken, BackgroundLocationToken {
     private let id: UUID
     private let onInvalidate: @MainActor @Sendable (UUID) -> Void
-    private let invalidatedLock = OSAllocatedUnfairLock(initialState: false)
+    private let invalidatedLock = Mutex(false)
 
     init(id: UUID, onInvalidate: @escaping @MainActor @Sendable (UUID) -> Void) {
       self.id = id
@@ -239,8 +239,7 @@ class CoreLocationPositioningService: NSObject, PositioningService, CLLocationMa
       onInvalidate(id)
     }
 
-    // Swift 6: deinit on an actor-isolated class is always nonisolated.
-    // The lock ensures deterministic single-shot cleanup across invalidate() and deinit.
+    // The Mutex ensures deterministic single-shot cleanup across invalidate() and nonisolated deinit.
     nonisolated deinit {
       let shouldInvalidate = invalidatedLock.withLock { isInvalidated -> Bool in
         guard !isInvalidated else { return false }

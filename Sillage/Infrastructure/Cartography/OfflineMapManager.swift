@@ -11,8 +11,8 @@
 import Foundation
 @preconcurrency import MapLibre
 import OSLog
-import os
 import Observation
+import Synchronization
 
 
 enum MapConstants {
@@ -43,7 +43,7 @@ public final class OfflineMapManager: OfflineMapManagerProtocol, @unchecked Send
   var downloadError: Error? = nil
 
   @ObservationIgnored
-  private let progressContinuationsLock = OSAllocatedUnfairLock<[UUID: AsyncStream<Double?>.Continuation]>(initialState: [:])
+  private let progressContinuationsLock = Mutex<[UUID: AsyncStream<Double?>.Continuation]>([:])
 
   @ObservationIgnored
   var onGlobalProgressChanged: ((Double?) -> Void)?
@@ -78,13 +78,17 @@ public final class OfflineMapManager: OfflineMapManagerProtocol, @unchecked Send
   func downloadProgressStream() -> AsyncStream<Double?> {
     let id = UUID()
     let initialProgress = self.globalDownloadProgress
-    return AsyncStream { [progressContinuationsLock] continuation in
+    return AsyncStream { [weak self] continuation in
       continuation.yield(initialProgress)
-      progressContinuationsLock.withLock {
+      guard let self else {
+        continuation.finish()
+        return
+      }
+      self.progressContinuationsLock.withLock {
         $0[id] = continuation
       }
-      continuation.onTermination = { [progressContinuationsLock] _ in
-        progressContinuationsLock.withLock {
+      continuation.onTermination = { [weak self] _ in
+        self?.progressContinuationsLock.withLock {
           _ = $0.removeValue(forKey: id)
         }
       }
@@ -123,7 +127,7 @@ public final class OfflineMapManager: OfflineMapManagerProtocol, @unchecked Send
   private(set) var isStarted: Bool = false
 
   @ObservationIgnored
-  private let globalProgressNotificationTaskLock = OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
+  private var globalProgressNotificationTask: Task<Void, Never>?
 
   /// Held while a download is active so iOS does not suspend the process
   /// when the user backgrounds the app.
@@ -219,23 +223,24 @@ public final class OfflineMapManager: OfflineMapManagerProtocol, @unchecked Send
       }
     }
 
-    let previousTask = globalProgressNotificationTaskLock.withLock {
-      let old = $0
-      $0 = notificationTask
-      return old
-    }
-    previousTask?.cancel()
+    globalProgressNotificationTask?.cancel()
+    globalProgressNotificationTask = notificationTask
   }
 
-  deinit {
+  isolated deinit {
     // NSKeyValueObservation (`packsObservation`) invalidates itself automatically on ARC deallocation.
-    // Extract the unstructured notification task outside the lock before cancelling in nonisolated deinit.
-    let task = globalProgressNotificationTaskLock.withLock {
-      let current = $0
-      $0 = nil
-      return current
+    globalProgressNotificationTask?.cancel()
+    progressObservationTask?.cancel()
+    errorObservationTask?.cancel()
+    activeWorkerTask?.cancel()
+    let continuations = progressContinuationsLock.withLock { state -> [AsyncStream<Double?>.Continuation] in
+      let all = Array(state.values)
+      state.removeAll()
+      return all
     }
-    task?.cancel()
+    for continuation in continuations {
+      continuation.finish()
+    }
   }
   
   @MainActor func loadExistingPacks() {

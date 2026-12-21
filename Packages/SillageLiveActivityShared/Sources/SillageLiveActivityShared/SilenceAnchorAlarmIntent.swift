@@ -10,8 +10,8 @@
 
 import AppIntents
 import Foundation
-import os
 import OSLog
+import Synchronization
 
 /// Command port registered by the host app so interactive Live Activity intents can
 /// silence the anchor alarm without importing app-layer types into the shared package.
@@ -21,14 +21,12 @@ public protocol AnchorLiveActivityCommandHandling: Sendable {
 
 /// Synchronous bridge connecting `SilenceAnchorAlarmIntent` to the host app's command handler.
 ///
-/// Uses `OSAllocatedUnfairLock` because `LiveActivityIntent` is instantiated directly by iOS
+/// Uses `Mutex` because `LiveActivityIntent` is instantiated directly by iOS
 /// without dependency injection, and `AppDelegate.application(_:didFinishLaunchingWithOptions:)`
 /// must register the handler synchronously before returning `true` to prevent any cold-launch
 /// race condition with `SilenceAnchorAlarmIntent.perform()`.
 public enum AnchorLiveActivityCommandBridge {
-  private static let handlerLock = OSAllocatedUnfairLock<(any AnchorLiveActivityCommandHandling)?>(
-    initialState: nil
-  )
+  private static let handlerLock = Mutex<(any AnchorLiveActivityCommandHandling)?>(nil)
 
   /// Registers the command handler synchronously. Call from `AppDelegate` before launch completes.
   public static func register(_ handler: any AnchorLiveActivityCommandHandling) {

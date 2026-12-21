@@ -12,8 +12,8 @@ import Foundation
 import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
-import os
 import OSLog
+import Synchronization
 
 private enum TilePayloadSource: Sendable {
   case localPackage
@@ -79,9 +79,9 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
     }
   }
 
-  private let taskLock = OSAllocatedUnfairLock<(task: Task<Void, Never>?, isStopped: Bool)>(initialState: (task: nil, isStopped: false))
+  private let taskLock = Mutex<(task: Task<Void, Never>?, isStopped: Bool)>((task: nil, isStopped: false))
 
-  private static let dependenciesLock = OSAllocatedUnfairLock<Dependencies>(initialState: Dependencies())
+  private static let dependenciesLock = Mutex<Dependencies>(Dependencies())
 
   static var offlineTileProvider: (any GeoGarageOfflineTileProviderProtocol)? {
     dependenciesLock.withLock { $0.offlineTileProvider }
@@ -140,7 +140,7 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
   }
 
   #if DEBUG
-  private static let debugInFlightLock = OSAllocatedUnfairLock<Int>(initialState: 0)
+  private static let debugInFlightLock = Mutex<Int>(0)
 
   /// Number of active GeoGarage tile requests currently in flight (used by `ScreenshotShotDriver`
   /// to wait until remote tiles finish downloading before signaling capture readiness).

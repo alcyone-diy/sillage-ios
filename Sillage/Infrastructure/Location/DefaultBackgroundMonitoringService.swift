@@ -9,7 +9,7 @@
 //
 
 import Foundation
-import os
+import Synchronization
 
 @MainActor
 final class DefaultBackgroundMonitoringService: BackgroundMonitoringService {
@@ -96,7 +96,7 @@ private final class MonitoringToken: BackgroundMonitoringToken {
   private let id: UUID
   private let onUpdate: @MainActor (UUID, PositioningDistanceFilter) -> Void
   private let onInvalidate: @MainActor @Sendable (UUID) -> Void
-  private let invalidatedLock = OSAllocatedUnfairLock(initialState: false)
+  private let invalidatedLock = Mutex(false)
 
   init(
     id: UUID,
@@ -126,8 +126,7 @@ private final class MonitoringToken: BackgroundMonitoringToken {
     onInvalidate(id)
   }
 
-  // Swift 6: deinit on an actor-isolated class is always nonisolated.
-  // The lock ensures deterministic single-shot cleanup across invalidate() and deinit.
+  // The Mutex ensures deterministic single-shot cleanup across invalidate() and nonisolated deinit.
   nonisolated deinit {
     let shouldInvalidate = invalidatedLock.withLock { isInvalidated -> Bool in
       guard !isInvalidated else { return false }

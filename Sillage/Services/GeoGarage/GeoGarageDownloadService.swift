@@ -10,11 +10,11 @@
 
 import Foundation
 import Observation
-import os
 import OSLog
+import Synchronization
 
 /// Thread-safe per-job progress throttling state evaluated synchronously on the downloader thread
-/// via `OSAllocatedUnfairLock` to prevent spawning unstructured `MainActor` tasks on every raw network chunk.
+/// via `Mutex` to prevent spawning unstructured `MainActor` tasks on every raw network chunk.
 nonisolated struct GeoGarageProgressThrottleState: Sendable {
   var lastUpdateTime: ContinuousClock.Instant?
   var lastReportedBytes: Int64 = 0
@@ -133,11 +133,15 @@ final class GeoGarageDownloadService: GeoGarageDownloadServiceProtocol {
     activeDownloads.first?.phase ?? lastTerminalPhase ?? .idle
   }
 
-  @ObservationIgnored
-  private let stateContinuationsLock = OSAllocatedUnfairLock<[UUID: AsyncStream<GeoGarageDownloadPhaseState>.Continuation]>(initialState: [:])
+  private final class ProgressThrottleGate: Sendable {
+    let state = Mutex(GeoGarageProgressThrottleState())
+  }
 
   @ObservationIgnored
-  private let progressContinuationsLock = OSAllocatedUnfairLock<[UUID: AsyncStream<Double?>.Continuation]>(initialState: [:])
+  private let stateContinuationsLock = Mutex<[UUID: AsyncStream<GeoGarageDownloadPhaseState>.Continuation]>([:])
+
+  @ObservationIgnored
+  private let progressContinuationsLock = Mutex<[UUID: AsyncStream<Double?>.Continuation]>([:])
 
   @ObservationIgnored
   private var downloadTasks: [UUID: (token: UUID, task: Task<Void, Never>)] = [:]
@@ -173,13 +177,17 @@ final class GeoGarageDownloadService: GeoGarageDownloadServiceProtocol {
   func downloadStateStream() -> AsyncStream<GeoGarageDownloadPhaseState> {
     let id = UUID()
     let initialPhase = self.downloadPhase
-    return AsyncStream { [stateContinuationsLock] continuation in
+    return AsyncStream { [weak self] continuation in
       continuation.yield(initialPhase)
-      stateContinuationsLock.withLock {
+      guard let self else {
+        continuation.finish()
+        return
+      }
+      self.stateContinuationsLock.withLock {
         $0[id] = continuation
       }
-      continuation.onTermination = { [stateContinuationsLock] _ in
-        stateContinuationsLock.withLock {
+      continuation.onTermination = { [weak self] _ in
+        self?.stateContinuationsLock.withLock {
           _ = $0.removeValue(forKey: id)
         }
       }
@@ -189,13 +197,17 @@ final class GeoGarageDownloadService: GeoGarageDownloadServiceProtocol {
   func downloadProgressStream() -> AsyncStream<Double?> {
     let id = UUID()
     let initialProgress = self.globalDownloadProgress
-    return AsyncStream { [progressContinuationsLock] continuation in
+    return AsyncStream { [weak self] continuation in
       continuation.yield(initialProgress)
-      progressContinuationsLock.withLock {
+      guard let self else {
+        continuation.finish()
+        return
+      }
+      self.progressContinuationsLock.withLock {
         $0[id] = continuation
       }
-      continuation.onTermination = { [progressContinuationsLock] _ in
-        progressContinuationsLock.withLock {
+      continuation.onTermination = { [weak self] _ in
+        self?.progressContinuationsLock.withLock {
           _ = $0.removeValue(forKey: id)
         }
       }
@@ -262,7 +274,7 @@ final class GeoGarageDownloadService: GeoGarageDownloadServiceProtocol {
     }
   }
 
-  deinit {
+  isolated deinit {
     networkObservationTask?.cancel()
     for entry in downloadTasks.values {
       entry.task.cancel()
@@ -577,10 +589,10 @@ final class GeoGarageDownloadService: GeoGarageDownloadServiceProtocol {
 
     // Per-job synchronous throttle gate: filters raw URLSession chunks at ~4 Hz (250 ms) or 1% delta
     // on the calling thread before hopping to MainActor, and seals immediately on exit via defer.
-    let progressGate = OSAllocatedUnfairLock(initialState: GeoGarageProgressThrottleState())
+    let progressGate = ProgressThrottleGate()
     let nowProvider = self.nowProvider
     defer {
-      progressGate.withLock { $0.isClosed = true }
+      progressGate.state.withLock { $0.isClosed = true }
     }
 
     do {
@@ -593,12 +605,12 @@ final class GeoGarageDownloadService: GeoGarageDownloadServiceProtocol {
         onProgress: { [weak self] received, total in
           guard self != nil else { return }
           let now = nowProvider()
-          let shouldUpdate = progressGate.withLock { state in
+          let shouldUpdate = progressGate.state.withLock { state in
             state.shouldEmit(received: received, total: total, now: now)
           }
           guard shouldUpdate else { return }
           Task { @MainActor [weak self] in
-            guard let self, !progressGate.withLock({ $0.isClosed }) else { return }
+            guard let self, !progressGate.state.withLock({ $0.isClosed }) else { return }
             self.applyThrottledDownloadProgress(id: localID, receivedBytes: received, totalBytes: total)
           }
         }

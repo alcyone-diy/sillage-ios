@@ -10,7 +10,7 @@
 
 import Foundation
 import OSLog
-import os
+import Synchronization
 
 /// High-throughput, concurrent provider for offline GeoGarage MBTiles packages.
 ///
@@ -20,7 +20,7 @@ import os
 /// - Package readers are opened **lazily** on the first tile request targeting their layer (`LazyReaderSlot`),
 ///   coalescing concurrent first-tile requests so SQLCipher PBKDF2 runs once per needed package and unused layers
 ///   consume zero launch time, file descriptors, or page-cache RAM.
-/// - Synchronization of active packages (`reloadDownloads`, `close`) is thread-safe using `OSAllocatedUnfairLock`
+/// - Synchronization of active packages (`reloadDownloads`, `close`) is thread-safe using `Mutex`
 ///   to atomically update the slot registry without blocking read operations.
 final class GeoGarageOfflineTileProvider: GeoGarageOfflineTileProviderProtocol, @unchecked Sendable {
 
@@ -59,7 +59,7 @@ final class GeoGarageOfflineTileProvider: GeoGarageOfflineTileProviderProtocol, 
     let expectedRequiresV3Compatibility: Bool
 
     private let readerFactory: ReaderFactory
-    private let stateLock = OSAllocatedUnfairLock<SlotState>(initialState: .unopened)
+    private let stateLock = Mutex<SlotState>(.unopened)
 
     init(
       instanceID: UUID = UUID(),
@@ -310,7 +310,7 @@ final class GeoGarageOfflineTileProvider: GeoGarageOfflineTileProviderProtocol, 
 
   /// Lock-protected registry mapping `layerID` to lazy package reader slots alongside a monotonic
   /// generation counter and startup sync gate.
-  private let registryLock = OSAllocatedUnfairLock<RegistryState>(initialState: RegistryState())
+  private let registryLock = Mutex<RegistryState>(RegistryState())
 
   /// Optional handler invoked when an opened package's resolved compatibility mode
   /// differs from its persisted metadata.
