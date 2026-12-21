@@ -1067,7 +1067,7 @@ private final class FallbackInAppAnchorAlertOrchestrator: AnchorAlertOrchestrati
   private let alarmAudioService: any AlarmAudioServiceProtocol
   private let notificationService: any NotificationService
   private var alertGeneration: UInt64 = 0
-  nonisolated(unsafe) private var notificationTask: Task<Void, Never>?
+  private var notificationTask: Task<Void, Never>?
 
   init(
     alarmAudioService: any AlarmAudioServiceProtocol,
@@ -1077,7 +1077,7 @@ private final class FallbackInAppAnchorAlertOrchestrator: AnchorAlertOrchestrati
     self.notificationService = notificationService
   }
 
-  deinit {
+  isolated deinit {
     notificationTask?.cancel()
   }
 

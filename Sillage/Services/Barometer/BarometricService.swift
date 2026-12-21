@@ -47,13 +47,13 @@ public final class BarometricService {
   private var offsetGeneration: UInt64 = 0
   
   @ObservationIgnored
-  nonisolated(unsafe) private var streamContinuation: AsyncStream<AltimeterUpdate>.Continuation?
+  private var streamContinuation: AsyncStream<AltimeterUpdate>.Continuation?
   
   @ObservationIgnored
-  nonisolated(unsafe) private var sessionControlTask: Task<Void, Never>?
+  private var sessionControlTask: Task<Void, Never>?
   
   @ObservationIgnored
-  nonisolated(unsafe) private var offsetSyncTask: Task<Void, Never>?
+  private var offsetSyncTask: Task<Void, Never>?
   
   init(
     historyStore: BarometricHistoryStore,
@@ -78,7 +78,7 @@ public final class BarometricService {
     observeBarometerOffset()
   }
   
-  deinit {
+  isolated deinit {
     streamContinuation?.finish()
     sessionControlTask?.cancel()
     offsetSyncTask?.cancel()

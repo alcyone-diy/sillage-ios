@@ -60,7 +60,7 @@ final class TrackDetailViewModel {
     self.trackRecordingService = trackRecordingService
   }
 
-  deinit {
+  isolated deinit {
     exportTask?.cancel()
   }
 

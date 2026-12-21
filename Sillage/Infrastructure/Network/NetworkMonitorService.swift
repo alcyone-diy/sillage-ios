@@ -17,9 +17,9 @@ import Observation
 @MainActor
 final class NetworkMonitorService: NetworkMonitorServiceProtocol, @unchecked Sendable {
   // Why: cancelling this task ends the `NWPathMonitor` AsyncSequence iteration, which cancels the
-  // monitor itself; `nonisolated(unsafe)` lets the nonisolated `deinit` cancel it.
+  // monitor itself on `isolated deinit`.
   @ObservationIgnored
-  nonisolated(unsafe) private var monitorTask: Task<Void, Never>?
+  private var monitorTask: Task<Void, Never>?
   
   private(set) var isConnected: Bool = true
   
@@ -64,7 +64,7 @@ final class NetworkMonitorService: NetworkMonitorServiceProtocol, @unchecked Sen
     }
   }
   
-  deinit {
+  isolated deinit {
     monitorTask?.cancel()
     for continuation in continuations.values {
       continuation.finish()

@@ -49,11 +49,11 @@ final class PermissionService: PermissionServiceProtocol {
     #endif
     
     @ObservationIgnored
-    nonisolated(unsafe) private var locationObservationTask: Task<Void, Never>?
+    private var locationObservationTask: Task<Void, Never>?
     @ObservationIgnored
-    nonisolated(unsafe) private var lifecycleObservationTask: Task<Void, Never>?
+    private var lifecycleObservationTask: Task<Void, Never>?
     @ObservationIgnored
-    nonisolated(unsafe) private var alarmObservationTask: Task<Void, Never>?
+    private var alarmObservationTask: Task<Void, Never>?
     
     init(
       positioningService: PositioningService,
@@ -84,7 +84,7 @@ final class PermissionService: PermissionServiceProtocol {
         observeAppLifecycle()
     }
     
-    deinit {
+    isolated deinit {
         locationObservationTask?.cancel()
         lifecycleObservationTask?.cancel()
         alarmObservationTask?.cancel()

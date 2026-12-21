@@ -254,7 +254,7 @@ class PreferencesService: PreferencesServiceProtocol {
   }
 
   @ObservationIgnored
-  nonisolated(unsafe) private var customerIDDidChangeContinuations: [UUID: AsyncStream<Void>.Continuation] = [:]
+  private var customerIDDidChangeContinuations: [UUID: AsyncStream<Void>.Continuation] = [:]
 
   /// Multicast stream emitting whenever `geoGarageCustomerID` changes.
   var geoGarageCustomerIDDidChangeStream: AsyncStream<Void> {
@@ -402,7 +402,7 @@ class PreferencesService: PreferencesServiceProtocol {
     set { rawGPSAccuracyMode = newValue.rawValue }
   }
 
-  deinit {
+  isolated deinit {
     for continuation in customerIDDidChangeContinuations.values {
       continuation.finish()
     }

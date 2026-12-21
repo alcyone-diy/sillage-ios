@@ -39,7 +39,7 @@ final class VesselKinematicsService: PositioningService {
   public private(set) var lastKnownLocation: NavigationFix?
 
   private var upstreamToken: (any LocationUpdateToken)?
-  nonisolated(unsafe) private var pipelineTask: Task<Void, Never>?
+  private var pipelineTask: Task<Void, Never>?
   private var activeUpdateTokens = Set<UUID>()
   private var locationContinuations: [UUID: AsyncStream<PositioningState>.Continuation] = [:]
   private var lastObservedSource: COGSOGCalculationSource?
@@ -83,7 +83,7 @@ final class VesselKinematicsService: PositioningService {
     self.calculator = calculator ?? PositionBasedVelocityCalculator()
   }
 
-  deinit {
+  isolated deinit {
     pipelineTask?.cancel()
   }
 

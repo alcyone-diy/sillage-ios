@@ -32,7 +32,7 @@ final class GeoGarageDownloadRepository: GeoGarageDownloadRepositoryProtocol {
   }
 
   @ObservationIgnored
-  nonisolated(unsafe) private var downloadsDidChangeContinuations: [UUID: AsyncStream<Void>.Continuation] = [:]
+  private var downloadsDidChangeContinuations: [UUID: AsyncStream<Void>.Continuation] = [:]
 
   /// Multicast stream emitting whenever `downloads` changes.
   var downloadsDidChangeStream: AsyncStream<Void> {
@@ -55,7 +55,7 @@ final class GeoGarageDownloadRepository: GeoGarageDownloadRepositoryProtocol {
     self.databaseManager = databaseManager
   }
 
-  deinit {
+  isolated deinit {
     for continuation in downloadsDidChangeContinuations.values {
       continuation.finish()
     }

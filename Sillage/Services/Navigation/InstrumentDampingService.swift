@@ -44,12 +44,12 @@ final class InstrumentDampingService<C: Clock & Sendable> where C.Duration == Du
   private let clock: C
   private let dateProvider: @Sendable () -> Date
   
-  @ObservationIgnored nonisolated(unsafe) private var locationUpdatesTask: Task<Void, Never>?
+  @ObservationIgnored private var locationUpdatesTask: Task<Void, Never>?
   @ObservationIgnored private var locationUpdateToken: (any LocationUpdateToken)?
   // Single watchdog loop covering both the stationary timeout (SOG/COG dropped) and the stale-stream timeout.
   // Why one loop instead of chained sleeps: the distance filter can change while it waits (a route starts), so the
   // conditions are re-evaluated from absolute instants at every wake-up rather than from relative delays.
-  @ObservationIgnored nonisolated(unsafe) private var watchdogTask: Task<Void, Never>?
+  @ObservationIgnored private var watchdogTask: Task<Void, Never>?
   @ObservationIgnored private var gpsState: GPSState = .lost
   
   @ObservationIgnored private var courseState: CourseState = .stopped
@@ -106,7 +106,7 @@ final class InstrumentDampingService<C: Clock & Sendable> where C.Duration == Du
     self.dateProvider = dateProvider
   }
   
-  deinit {
+  isolated deinit {
     locationUpdatesTask?.cancel()
     watchdogTask?.cancel()
     for continuation in continuations.values {

@@ -53,9 +53,9 @@ final class AnchorAlertOrchestrator: AnchorAlertOrchestrating {
   private var manuallyCancelledAlarmIDs: Set<UUID> = []
   private var onSystemAlarmStoppedByUser: (@MainActor @Sendable () -> Void)?
 
-  nonisolated(unsafe) private var activeScheduleTask: Task<Void, Never>?
-  nonisolated(unsafe) private var activeNotificationTask: Task<Void, Never>?
-  nonisolated(unsafe) private var alarmUpdatesTask: Task<Void, Never>?
+  private var activeScheduleTask: Task<Void, Never>?
+  private var activeNotificationTask: Task<Void, Never>?
+  private var alarmUpdatesTask: Task<Void, Never>?
 
   /// Strictly pure initializer (`AGENTS.md` §8): call `start(onSystemAlarmStoppedByUser:)` to observe `alarmUpdates`.
   init(
@@ -78,7 +78,7 @@ final class AnchorAlertOrchestrator: AnchorAlertOrchestrating {
     self.acquireBackgroundTask = acquireBackgroundTask
   }
 
-  deinit {
+  isolated deinit {
     activeScheduleTask?.cancel()
     activeNotificationTask?.cancel()
     alarmUpdatesTask?.cancel()

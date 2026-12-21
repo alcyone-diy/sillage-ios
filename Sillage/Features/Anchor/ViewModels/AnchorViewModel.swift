@@ -229,7 +229,7 @@ final class AnchorViewModel {
     }
   }
   
-  deinit {
+  isolated deinit {
     stateObservationTask?.cancel()
   }
   

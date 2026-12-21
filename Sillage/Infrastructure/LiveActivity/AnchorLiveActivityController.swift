@@ -102,8 +102,8 @@ final class AnchorLiveActivityController {
   private var pendingOperationID: UInt64 = 0
   private var pendingOperation: Task<Void, Never>?
 
-  nonisolated(unsafe) private var stateUpdatesTask: Task<Void, Never>?
-  nonisolated(unsafe) private var heartbeatTask: Task<Void, Never>?
+  private var stateUpdatesTask: Task<Void, Never>?
+  private var heartbeatTask: Task<Void, Never>?
 
   // MARK: - Initialization (Pure Init)
 
@@ -147,7 +147,7 @@ final class AnchorLiveActivityController {
     self.isAppActive = isAppActive
   }
 
-  deinit {
+  isolated deinit {
     stateUpdatesTask?.cancel()
     heartbeatTask?.cancel()
   }

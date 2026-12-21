@@ -20,9 +20,9 @@ public final class DeviceBatteryService: DeviceBatteryServiceProtocol {
   public private(set) var batteryState: DeviceBatteryState
 
   @ObservationIgnored
-  nonisolated(unsafe) private var levelObservationTask: Task<Void, Never>?
+  private var levelObservationTask: Task<Void, Never>?
   @ObservationIgnored
-  nonisolated(unsafe) private var stateObservationTask: Task<Void, Never>?
+  private var stateObservationTask: Task<Void, Never>?
 
   public init() {
     UIDevice.current.isBatteryMonitoringEnabled = true
@@ -38,7 +38,7 @@ public final class DeviceBatteryService: DeviceBatteryServiceProtocol {
     setupNotificationObservations()
   }
 
-  deinit {
+  isolated deinit {
     levelObservationTask?.cancel()
     stateObservationTask?.cancel()
   }
