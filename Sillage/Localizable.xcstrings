@@ -2546,7 +2546,14 @@
       }
     },
     "Drag map to place the new waypoint" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacez la carte pour placer le nouveau waypoint"
+          }
+        }
+      }
     },
     "Drag pins or long press chart to reposition" : {
       "localizations" : {
