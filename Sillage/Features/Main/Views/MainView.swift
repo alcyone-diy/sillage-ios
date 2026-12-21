@@ -205,7 +205,7 @@ struct ContentView: View {
           if !interactionState.isActionConfirmationCardActive {
             VStack {
             // Top Marine Dashboard
-            marineDashboard
+            marineDashboard(windowControlsInset: Self.windowControlsTopInset(geo))
 
             // Stacked under the HUD (not at a fixed offset) so it never overlaps a 2-row HUD.
             if let highlight = chartCatalogService.highlightedOfflineRegion {
@@ -956,8 +956,20 @@ struct ContentView: View {
     .animation(.easeInOut(duration: 0.25), value: layout)
   }
 
+  /// Room the window controls (close, minimize, tile) take below the top safe area in the top-leading corner, `0` when
+  /// they fit inside it (full screen, iPhone, iPadOS before 26).
+  /// Why: in a windowed iPadOS app these controls reach below the safe area, and only the system bars avoid them on
+  /// their own; they covered the SOG label of the first HUD cell. The HUD moves down rather than narrowing so its cells
+  /// keep their size and positions.
+  private static func windowControlsTopInset(_ geo: GeometryProxy) -> CGFloat {
+    guard #available(iOS 26.0, *) else { return 0 }
+    // The corner insets are measured from the window edge (53 pt windowed on an iPad mini, with a 10 pt safe area),
+    // whereas the HUD is laid out below the safe area.
+    return max(0, geo.containerCornerInsets.topLeading.height - geo.safeAreaInsets.top)
+  }
+
   // Marine Dashboard View
-  private var marineDashboard: some View {
+  private func marineDashboard(windowControlsInset: CGFloat) -> some View {
     // No horizontal padding here: the HUD computes its own adaptive margins.
     VitalTelemetryHUD(
       onMetricTapped: { metric in
@@ -969,7 +981,9 @@ struct ContentView: View {
         spotlightMetric = nil
       }
     )
-      .padding(.top, MarineTheme.Spacing.hudCardTopPadding)
+      // The larger of the two, not their sum: the window controls inset already ends with a gap below the controls.
+      .padding(.top, max(MarineTheme.Spacing.hudCardTopPadding, windowControlsInset))
+      .animation(.easeInOut(duration: 0.25), value: windowControlsInset)
       // Measured so camera framings keep content clear of the HUD whatever its height.
       .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { bottomEdge in
         chartViewModel.hudBottomEdge = bottomEdge
