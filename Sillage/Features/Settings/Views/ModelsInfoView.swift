@@ -45,14 +45,14 @@ struct ModelsInfoView: View {
       Section {
         infoRow(title: "Geodetic Datum", verbatimValue: "WGS-84")
         infoRow(title: "Bearings & COG", value: "True North (°T)")
-        infoRow(title: "Navigation & Anchor", value: "Haversine Sphere (R = 6,371 km)")
-        infoRow(title: "Track Log Distance", value: "WGS-84 Ellipsoid")
+        infoRow(title: "Surface Distances", value: "WGS-84 Ellipsoid (Vincenty)")
+        infoRow(title: "Bearings & XTE", value: "Great Circle Sphere (R = 6,371 km)")
         infoRow(title: "COG Predictor Vector", value: "Rhumb Line (Loxodromic)")
         infoRow(title: "COG Damping", value: "4 s Vector Avg. (Cut-off 0.5 kt)")
       } header: {
         Text("Geodesy & Calculations").marineSectionHeader()
       } footer: {
-        Text("Waypoint bearings, cross-track error (XTE), ruler measurements, and anchor swing distances use spherical Great Circle trigonometry (R = 6,371 km). Recorded track distances use the WGS-84 ellipsoid, while the COG predictor vector projects along a Mercator rhumb line.")
+        Text("Navigation ranges, ruler distances, anchor swing distances, and recorded track logs use Vincenty's inverse formula on the WGS-84 ellipsoid (falling back to spherical Haversine near antipodes). Bearings and cross-track error (XTE) use spherical Great Circle trigonometry (R = 6,371 km), while the COG predictor vector projects along a Mercator rhumb line.")
           .marineFont(.footnote)
       }
 
