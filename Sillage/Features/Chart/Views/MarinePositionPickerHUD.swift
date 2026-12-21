@@ -24,6 +24,7 @@ public struct MarinePositionPickerHUD: View {
   @Environment(PanelManagerViewModel.self) private var panelManagerViewModel: PanelManagerViewModel?
   @Environment(\.marineTheme) private var marineTheme
   @Environment(\.physicalSafeArea) private var physicalSafeArea
+  @Environment(\.windowControlsTopInset) private var windowControlsTopInset
 
   public init(
     title: LocalizedStringKey,
@@ -43,7 +44,10 @@ public struct MarinePositionPickerHUD: View {
       VStack {
         // 2. Top Sightline Telemetry HUD (Isolated sub-view for 120fps rendering)
         LineOfSightSubView(chartViewModel: chartViewModel)
-          .padding(.top, physicalSafeArea.top + MarineTheme.Spacing.hudCardTopPadding)
+          .padding(
+            .top,
+            physicalSafeArea.top + MarineTheme.Spacing.hudCardTopPadding(windowControlsInset: windowControlsTopInset)
+          )
 
         Spacer()
 

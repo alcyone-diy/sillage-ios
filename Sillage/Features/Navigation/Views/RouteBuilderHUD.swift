@@ -18,6 +18,7 @@ public struct RouteBuilderHUD: View {
   @Environment(\.marineTheme) private var marineTheme
   @Environment(PanelManagerViewModel.self) private var panelManagerViewModel: PanelManagerViewModel?
   @Environment(\.physicalSafeArea) private var physicalSafeArea
+  @Environment(\.windowControlsTopInset) private var windowControlsTopInset
 
   @State private var showDiscardConfirmation = false
   /// Bumped on every rejected "Add Point" so the haptic and the transient warning fire even on repeated rejections.
@@ -34,7 +35,10 @@ public struct RouteBuilderHUD: View {
 
       VStack {
         RouteBuilderSightlineView(chartViewModel: chartViewModel, builder: builder)
-          .padding(.top, physicalSafeArea.top + MarineTheme.Spacing.hudCardTopPadding)
+          .padding(
+            .top,
+            physicalSafeArea.top + MarineTheme.Spacing.hudCardTopPadding(windowControlsInset: windowControlsTopInset)
+          )
 
         Spacer()
 

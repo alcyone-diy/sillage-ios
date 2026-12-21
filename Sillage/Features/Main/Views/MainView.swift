@@ -92,6 +92,7 @@ struct ContentView: View {
       let useNativeSheet = presentation == .nativeSheet
       // `nil` on every screen without a side column or a fold: the two bottom corners are used, as before.
       let controlsLayout = mapControlsLayout(safeArea: geo.safeAreaInsets)
+      let windowControlsInset = Self.windowControlsTopInset(geo)
       let isFloatingCardOpen = presentation == .floatingCard && panelManagerViewModel.activePanel != .none
       let floatingCardWidth = PanelPresentation.floatingCardWidth(windowWidth: geo.size.width)
       // Room taken on the trailing side by a floating card beside the chart, `0` when it is closed or spans the
@@ -205,7 +206,7 @@ struct ContentView: View {
           if !interactionState.isActionConfirmationCardActive {
             VStack {
             // Top Marine Dashboard
-            marineDashboard(windowControlsInset: Self.windowControlsTopInset(geo))
+            marineDashboard(windowControlsInset: windowControlsInset)
 
             // Stacked under the HUD (not at a fixed offset) so it never overlaps a 2-row HUD.
             if let highlight = chartCatalogService.highlightedOfflineRegion {
@@ -344,6 +345,7 @@ struct ContentView: View {
 
       }
       .environment(\.physicalSafeArea, geo.safeAreaInsets)
+      .environment(\.windowControlsTopInset, windowControlsInset)
       .background {
         ScreenRegionsReader { screenRegions = $0 }
       }
@@ -981,8 +983,7 @@ struct ContentView: View {
         spotlightMetric = nil
       }
     )
-      // The larger of the two, not their sum: the window controls inset already ends with a gap below the controls.
-      .padding(.top, max(MarineTheme.Spacing.hudCardTopPadding, windowControlsInset))
+      .padding(.top, MarineTheme.Spacing.hudCardTopPadding(windowControlsInset: windowControlsInset))
       .animation(.easeInOut(duration: 0.25), value: windowControlsInset)
       // Measured so camera framings keep content clear of the HUD whatever its height.
       .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { bottomEdge in

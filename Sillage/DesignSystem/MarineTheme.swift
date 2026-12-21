@@ -280,6 +280,12 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     /// Standard top offset for floating top telemetry HUD cards below the safe area
     nonisolated static let hudCardTopPadding: CGFloat = 10.0
 
+    /// Top padding of an overlay pinned below the top safe area, clear of the iPadOS window controls.
+    /// The larger of the two, not their sum: the window controls inset already ends with a gap below the controls.
+    nonisolated static func hudCardTopPadding(windowControlsInset: CGFloat) -> CGFloat {
+      max(hudCardTopPadding, windowControlsInset)
+    }
+
     /// Fallback vertical space reserved at the top of the screen for the telemetry HUD overlay, used until the real HUD height is measured.
     /// Camera framings (navigation target, offline region selection) add it to their top inset so the framed content stays clear of the HUD.
     nonisolated static let hudTopClearance: CGFloat = 90.0
