@@ -5022,6 +5022,16 @@
         }
       }
     },
+    "Paste coordinates" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coller les coordonnées"
+          }
+        }
+      }
+    },
     "Pay out minimum 4:1 chain scope (5:1 in windy conditions)." : {
       "localizations" : {
         "fr" : {

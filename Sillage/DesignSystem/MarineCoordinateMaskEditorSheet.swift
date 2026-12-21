@@ -235,27 +235,38 @@ struct MarineCoordinateMaskEditorSheet: View {
 
       pasteButton
     }
-    // Why `.xxxLarge`: keeps the 3 format segments (`D° M' S"`) and icon-only `UIPasteControl` on one clean row at 375 pt.
+    // Why `.xxxLarge`: keeps the 3 format segments (`D° M' S"`) and the icon-only Paste button on one row at 375 pt.
     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
   }
 
   private var pasteButton: some View {
-    // Why `UIPasteControl` wrapped in `MarinePasteControl` rather than SwiftUI `PasteButton`:
-    // `PasteButton` ignores `.frame(height:)` and stays shorter than a `.large` segmented `Picker` in Glove Mode,
-    // whereas `UIPasteControl` fills the exact measured height of the neighboring `Picker` while still reading the
-    // clipboard out-of-process with zero iOS paste permission alert.
-    let side = formatPickerHeight > 0 ? formatPickerHeight : marineTheme.metrics.pasteControlFallbackHeight
-
-    return MarinePasteControl(
-      side: side,
-      cornerRadius: MarineTheme.Metrics.cornerRadius,
-      backgroundColor: marineTheme.colors.primary,
-      foregroundColor: marineTheme.colors.onPrimary
-    ) { items in
-      handlePastedStrings(items)
+    // Why a plain button reading `UIPasteboard` rather than `UIPasteControl` / SwiftUI `PasteButton`:
+    // the system secure paste control rendered dimmed and ignored taps in this sheet, even with text on the
+    // pasteboard, so Paste never worked. Reading the pasteboard directly is silent for in-app copies; text from
+    // another app may show the iOS "Allow Paste" prompt, which is better than a dead button.
+    // Observed on iPhone and in the iOS 27.2 Simulator, where even a default `UIPasteControl` stayed dimmed here.
+    let side = formatPickerHeight > 0 ? formatPickerHeight : marineTheme.metrics.pasteButtonFallbackHeight
+    // Match the segmented picker silhouette: capsule with iOS 26 Liquid Glass, rounded rectangle before.
+    let shape: AnyShape
+    if #available(iOS 26.0, *) {
+      shape = AnyShape(Capsule())
+    } else {
+      shape = AnyShape(RoundedRectangle(cornerRadius: MarineTheme.Metrics.cornerRadius, style: .continuous))
     }
-    // `UIPasteControl.configuration` is read-only after init, so recreate the control only when the theme palette changes.
-    .id(marineTheme.palette)
+
+    return Button {
+      pasteFromClipboard()
+    } label: {
+      Image(marineIcon: .paste)
+        .marineFont(.body)
+        .foregroundStyle(marineTheme.colors.onPrimary)
+        .frame(width: side, height: side)
+        .background(marineTheme.colors.primary, in: shape)
+    }
+    .buttonStyle(MarineButtonStyle(.custom))
+    // After the style: the whole `minTouchTarget` frame (66 pt in Glove Mode) reacts, not only the visible pill.
+    .contentShape(Rectangle())
+    .accessibilityLabel("Paste coordinates")
   }
 
   @ViewBuilder
@@ -496,7 +507,7 @@ struct MarineCoordinateMaskEditorSheet: View {
     dismiss()
   }
 
-  private func handleHardwarePaste() {
+  private func pasteFromClipboard() {
     defer { isKeyboardFocused = true }
     guard UIPasteboard.general.hasStrings else {
       handlePastedStrings([])
@@ -552,7 +563,7 @@ struct MarineCoordinateMaskEditorSheet: View {
     case .copy:
       copyCoordinateToClipboard()
     case .paste:
-      handleHardwarePaste()
+      pasteFromClipboard()
     }
 
     return .handled
@@ -634,102 +645,6 @@ struct MarineCoordinateMaskEditorSheet: View {
       return .setHemisphere(.west)
     default:
       return nil
-    }
-  }
-}
-
-// MARK: - Height-Matched Native Paste Control
-
-@MainActor
-private struct MarinePasteControl: UIViewRepresentable {
-  let side: CGFloat
-  let cornerRadius: CGFloat
-  let backgroundColor: Color
-  let foregroundColor: Color
-  let onPaste: ([String]) -> Void
-
-  func makeCoordinator() -> Coordinator {
-    Coordinator(onPaste: onPaste)
-  }
-
-  func makeUIView(context: Context) -> UIPasteControl {
-    let configuration = UIPasteControl.Configuration()
-    configuration.displayMode = .iconOnly
-    if #available(iOS 26.0, *) {
-      // Match the capsule pill silhouette of the iOS 26 Liquid Glass segmented picker.
-      configuration.cornerStyle = .capsule
-    } else {
-      configuration.cornerStyle = .fixed
-      configuration.cornerRadius = cornerRadius
-    }
-    configuration.baseBackgroundColor = UIColor(backgroundColor)
-    configuration.baseForegroundColor = UIColor(foregroundColor)
-
-    let control = UIPasteControl(configuration: configuration)
-    control.target = context.coordinator
-    return control
-  }
-
-  func updateUIView(_ uiView: UIPasteControl, context: Context) {
-    context.coordinator.onPaste = onPaste
-    uiView.target = context.coordinator
-  }
-
-  func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIPasteControl, context: Context) -> CGSize? {
-    // `pasteboardd` hides the out-of-process glyph if `UIPasteControl` is squeezed below its `intrinsicContentSize`.
-    // Clamping to at least `intrinsicContentSize` keeps the icon visible in standard mode while still expanding
-    // to match the taller `.large` segmented picker in Glove Mode.
-    let intrinsic = uiView.intrinsicContentSize
-    let minWidth = intrinsic.width > 0 ? intrinsic.width : 0
-    let minHeight = intrinsic.height > 0 ? intrinsic.height : 0
-    return CGSize(
-      width: max(side, minWidth),
-      height: max(side, minHeight)
-    )
-  }
-
-  @MainActor
-  final class Coordinator: NSObject, UIPasteConfigurationSupporting {
-    var pasteConfiguration: UIPasteConfiguration? = UIPasteConfiguration(forAccepting: NSString.self)
-    var onPaste: ([String]) -> Void
-    private var loadTask: Task<Void, Never>?
-
-    init(onPaste: @escaping ([String]) -> Void) {
-      self.onPaste = onPaste
-      super.init()
-    }
-
-    isolated deinit {
-      loadTask?.cancel()
-    }
-
-    func paste(itemProviders: [NSItemProvider]) {
-      let stringProviders = itemProviders.filter { $0.canLoadObject(ofClass: NSString.self) }
-      guard !stringProviders.isEmpty else {
-        onPaste([])
-        return
-      }
-
-      loadTask?.cancel()
-      loadTask = Task { @MainActor [weak self] in
-        var strings: [String] = []
-        for provider in stringProviders {
-          guard !Task.isCancelled else { return }
-          if let text = await Self.loadString(from: provider) {
-            strings.append(text)
-          }
-        }
-        guard !Task.isCancelled else { return }
-        self?.onPaste(strings)
-      }
-    }
-
-    private static func loadString(from provider: NSItemProvider) async -> String? {
-      await withCheckedContinuation { continuation in
-        _ = provider.loadObject(ofClass: NSString.self) { item, _ in
-          continuation.resume(returning: item as? String)
-        }
-      }
     }
   }
 }

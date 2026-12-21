@@ -150,8 +150,9 @@ struct MarineTheme: Equatable, Hashable, Sendable {
     /// `grabHandleMinHitHeight`, the enclosing strip provides a `>= minTouchTarget` (66 pt) hit zone with continuous
     /// selection, backed by 66 pt `◀`/`▶` cursor keys.
     let maskDigitTileVisualHeight: CGFloat
-    /// Fallback square size for `UIPasteControl` before the neighboring segmented `Picker` reports its measured height.
-    let pasteControlFallbackHeight: CGFloat
+    /// Fallback square size for the coordinate editor Paste button before the neighboring segmented `Picker`
+    /// reports its measured height.
+    let pasteButtonFallbackHeight: CGFloat
     
     static let cornerRadius: CGFloat = 12.0
     /// Width of a system navigation bar button, used to balance a centered title against it.
@@ -250,7 +251,7 @@ struct MarineTheme: Equatable, Hashable, Sendable {
       calloutHeaderBadgeSize: isGloveMode ? 44.0 : 36.0,
       keypadKeyHeight: isGloveMode ? minTouchTarget : 50.0,
       maskDigitTileVisualHeight: isGloveMode ? 54.0 : 46.0,
-      pasteControlFallbackHeight: isGloveMode ? 50.0 : 36.0
+      pasteButtonFallbackHeight: isGloveMode ? 50.0 : 36.0
     )
   }
 
