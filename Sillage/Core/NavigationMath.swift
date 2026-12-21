@@ -48,6 +48,7 @@ extension CLLocationCoordinate2D {
   /// Precomputed trigonometric invariants for projecting multiple distances along the same
   /// constant-bearing rhumb line (loxodrome) from a fixed origin.
   internal struct RhumbLineProjection: Sendable {
+    private let origin: CLLocationCoordinate2D
     private let lat1Radians: Double
     private let lon1Radians: Double
     private let cosLat1: Double
@@ -56,19 +57,28 @@ extension CLLocationCoordinate2D {
     private let sinCourse: Double
 
     nonisolated init?(origin: CLLocationCoordinate2D, bearing: Measurement<UnitAngle>) {
-      guard origin.latitude.isFinite, origin.longitude.isFinite, bearing.value.isFinite else {
+      // A rhumb line (loxodrome) is undefined at the exact poles where Mercator projection diverges;
+      // rejecting both ±90° symmetrically prevents IEEE-754 asymmetry between tan(0) and tan(π/2).
+      guard CLLocationCoordinate2DIsValid(origin),
+            abs(origin.latitude) < 90.0,
+            bearing.value.isFinite else {
         return nil
       }
       let lat1Rad = origin.latitude * MeasurementMathBoundary.radiansPerDegree
       let lon1Rad = origin.longitude * MeasurementMathBoundary.radiansPerDegree
       let courseRad = MeasurementMathBoundary.radians(from: bearing)
+      // Why: `.pi / 4` is the π/4 term of the Mercator stretched-latitude formula ln(tan(π/4 + φ/2)),
+      // not a unit conversion; `lat1Rad` is already in radians at this math boundary.
+      let mercatorTan = tan(.pi / 4.0 + lat1Rad / 2.0)
+      guard courseRad.isFinite, mercatorTan.isFinite, mercatorTan > 0.0 else {
+        return nil
+      }
 
+      self.origin = origin
       self.lat1Radians = lat1Rad
       self.lon1Radians = lon1Rad
       self.cosLat1 = cos(lat1Rad)
-      // Why: `.pi / 4` is the π/4 term of the Mercator stretched-latitude formula ln(tan(π/4 + φ/2)),
-      // not a unit conversion; `lat1Rad` is already in radians at this math boundary.
-      self.mercatorTanLat1 = tan(.pi / 4.0 + lat1Rad / 2.0)
+      self.mercatorTanLat1 = mercatorTan
       self.cosCourse = cos(courseRad)
       self.sinCourse = sin(courseRad)
     }
@@ -76,6 +86,10 @@ extension CLLocationCoordinate2D {
     nonisolated func coordinate(atDistance distance: Measurement<UnitLength>) -> CLLocationCoordinate2D? {
       guard distance.value.isFinite, distance.value >= 0 else { return nil }
       let distanceInMeters = MeasurementMathBoundary.meters(from: distance)
+      guard distanceInMeters.isFinite else { return nil }
+      if distanceInMeters == 0.0 {
+        return origin
+      }
       let angularDistanceRadians = distanceInMeters / MeasurementMathBoundary.earthRadiusMeters
 
       let lat2Radians = lat1Radians + angularDistanceRadians * cosCourse
@@ -99,14 +113,15 @@ extension CLLocationCoordinate2D {
       let lon2Radians = lon1Radians + dLonRadians
 
       let degreesLon = lon2Radians * MeasurementMathBoundary.degreesPerRadian
-      let normalizedLonDeg = (degreesLon + 540.0).truncatingRemainder(dividingBy: 360.0) - 180.0
+      let normalizedLonDeg = degreesLon.remainder(dividingBy: 360.0)
 
-      guard lat2Deg.isFinite, normalizedLonDeg.isFinite, lat2Deg >= -90.0, lat2Deg <= 90.0 else { return nil }
-
-      return CLLocationCoordinate2D(
+      let candidate = CLLocationCoordinate2D(
         latitude: lat2Deg,
         longitude: normalizedLonDeg
       )
+      guard CLLocationCoordinate2DIsValid(candidate) else { return nil }
+
+      return candidate
     }
   }
 
@@ -286,7 +301,7 @@ extension CLLocationCoordinate2D {
   nonisolated func circularPolygon(radius: Measurement<UnitLength>) -> [CLLocationCoordinate2D]? {
     let radiusInMeters = MeasurementMathBoundary.meters(from: radius)
     guard radiusInMeters.isFinite, radiusInMeters > 0 else { return nil }
-    guard self.latitude.isFinite, self.longitude.isFinite else { return [] }
+    guard CLLocationCoordinate2DIsValid(self) else { return [] }
 
     let lat1Radians = self.latitude * MeasurementMathBoundary.radiansPerDegree
     let lon1Radians = self.longitude * MeasurementMathBoundary.radiansPerDegree
@@ -313,11 +328,12 @@ extension CLLocationCoordinate2D {
       )
 
       let degreesLon = lon2Radians * MeasurementMathBoundary.degreesPerRadian
-      let normalizedLonDeg = (degreesLon + 540.0).truncatingRemainder(dividingBy: 360.0) - 180.0
+      let normalizedLonDeg = degreesLon.remainder(dividingBy: 360.0)
       let lat2Deg = lat2Radians * MeasurementMathBoundary.degreesPerRadian
 
-      if lat2Deg.isFinite, normalizedLonDeg.isFinite, lat2Deg >= -90.0, lat2Deg <= 90.0 {
-        coordinates.append(CLLocationCoordinate2D(latitude: lat2Deg, longitude: normalizedLonDeg))
+      let candidate = CLLocationCoordinate2D(latitude: lat2Deg, longitude: normalizedLonDeg)
+      if CLLocationCoordinate2DIsValid(candidate) {
+        coordinates.append(candidate)
       }
     }
 
@@ -335,9 +351,11 @@ extension CLLocationCoordinate2D {
   /// - Returns: The projected coordinate, or nil if inputs/outputs are mathematically invalid.
   nonisolated func greatCircleCoordinate(atDistance distance: Measurement<UnitLength>, bearing: Measurement<UnitAngle>) -> CLLocationCoordinate2D? {
     guard distance.value.isFinite, distance.value >= 0, bearing.value.isFinite,
-          self.latitude.isFinite, self.longitude.isFinite else { return nil }
+          CLLocationCoordinate2DIsValid(self) else { return nil }
 
     let distanceInMeters = MeasurementMathBoundary.meters(from: distance)
+    let trueCourseRadians = MeasurementMathBoundary.radians(from: bearing)
+    guard distanceInMeters.isFinite, trueCourseRadians.isFinite else { return nil }
 
     let lat1Radians = self.latitude * MeasurementMathBoundary.radiansPerDegree
     let lon1Radians = self.longitude * MeasurementMathBoundary.radiansPerDegree
@@ -348,7 +366,6 @@ extension CLLocationCoordinate2D {
     let sinAngular = sin(angularDistanceRadians)
     let cosAngular = cos(angularDistanceRadians)
 
-    let trueCourseRadians = MeasurementMathBoundary.radians(from: bearing)
     let clampedSinLat2 = min(1.0, max(-1.0, sinLat1 * cosAngular + cosLat1 * sinAngular * cos(trueCourseRadians)))
     let lat2Radians = asin(clampedSinLat2)
 
@@ -358,16 +375,17 @@ extension CLLocationCoordinate2D {
     )
 
     let degreesLon = lon2Radians * MeasurementMathBoundary.degreesPerRadian
-    let normalizedLonDeg = (degreesLon + 540.0).truncatingRemainder(dividingBy: 360.0) - 180.0
+    let normalizedLonDeg = degreesLon.remainder(dividingBy: 360.0)
 
     let lat2Deg = lat2Radians * MeasurementMathBoundary.degreesPerRadian
 
-    guard lat2Deg.isFinite, normalizedLonDeg.isFinite, lat2Deg >= -90.0, lat2Deg <= 90.0 else { return nil }
-
-    return CLLocationCoordinate2D(
+    let candidate = CLLocationCoordinate2D(
       latitude: lat2Deg,
       longitude: normalizedLonDeg
     )
+    guard CLLocationCoordinate2DIsValid(candidate) else { return nil }
+
+    return candidate
   }
 
   /// Projects a coordinate given a distance and bearing using the Rhumb Line (loxodromic) model.
