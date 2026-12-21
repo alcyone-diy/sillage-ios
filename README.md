@@ -41,7 +41,7 @@ Designed for real conditions at sea — wet fingers, motion, glare, and zero con
 - **Platform**: iOS 18.6+ (iPad & iPhone)
 - **Language & Concurrency**: Swift 6 strict concurrency (`@MainActor`, `actor`, `Task`), `@Observable` state management (no `Combine`)
 - **Physical Units**: strict `Foundation.Measurement` typing across all domain logic (no raw `Double` quantities)
-- **Persistence**: GRDB + SQLCipher (encrypted local storage and offline tiles)
+- **Persistence**: GRDB (local SQLite storage with iOS file protection) and SQLCipher (decryption of encrypted GeoGarage offline chart packages)
 - **Mapping**: MapLibre GL Native (`6.31.0`)
 
 ### Project Structure
@@ -63,7 +63,7 @@ Architectural conventions and safety invariants are documented in [`AGENTS.md`](
 
 ## Getting Started
 
-Requires **Xcode 16+** (Swift 6) and **iOS 18.6+**.
+Requires **Xcode 26.1+** (Swift 6.2, iOS 26.1 SDK) and targets **iOS 18.6+**.
 
 Copy [`Secrets.sample.xcconfig`](Secrets.sample.xcconfig) to `Secrets.xcconfig` before building:
 ```bash
