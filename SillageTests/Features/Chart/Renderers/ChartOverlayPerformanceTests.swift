@@ -484,7 +484,7 @@ struct ChartOverlayPerformanceTests {
     // 1. Initial load for styleA resets and marks reload
     #expect(synchronizer.prepareStyleSync(for: ObjectIdentifier(styleA), forceAll: false) == true)
 
-    // Seed both caches (active track completed segment + anchor render cache)
+    // Seed all per-style caches (active track completed segment, anchor render cache, route badge registry)
     let points: ArraySlice<TrackPoint> = [
       makeTrackPoint(offset: 0, segmentIndex: 0, lat: 46.10, lon: -1.10),
       makeTrackPoint(offset: 1, segmentIndex: 0, lat: 46.11, lon: -1.11),
@@ -493,27 +493,43 @@ struct ChartOverlayPerformanceTests {
     ]
     _ = synchronizer.activeTrackPolylineCache.makeFeature(from: points)
     _ = synchronizer.anchorRenderCache.computeDirtyDomains(for: nil)
+    synchronizer.routeBadgeRegistry.insert("route-point-badge-112233-1", in: styleA, variant: "light@2.0")
     #expect(synchronizer.activeTrackPolylineCache.completedPolylines.count == 1)
     #expect(synchronizer.anchorRenderCache.hasApplied == true)
+    let hasBadgeAfterSeed = synchronizer.routeBadgeRegistry.contains(
+      "route-point-badge-112233-1",
+      in: styleA,
+      variant: "light@2.0"
+    )
+    #expect(hasBadgeAfterSeed)
 
-    // 2. Normal incremental update on the same style preserves both caches
+    // 2. Normal incremental update on the same style preserves all caches
     #expect(synchronizer.prepareStyleSync(for: ObjectIdentifier(styleA), forceAll: false) == false)
     #expect(synchronizer.activeTrackPolylineCache.completedPolylines.count == 1)
     #expect(synchronizer.anchorRenderCache.hasApplied == true)
+    let hasBadgeAfterIncremental = synchronizer.routeBadgeRegistry.contains(
+      "route-point-badge-112233-1",
+      in: styleA,
+      variant: "light@2.0"
+    )
+    #expect(hasBadgeAfterIncremental)
 
-    // 3. Explicit `forceAll: true` (e.g. `didFinishLoading` after `reloadStyle`) wipes both caches
+    // 3. Explicit `forceAll: true` (e.g. `didFinishLoading` after `reloadStyle`) wipes all caches
     #expect(synchronizer.prepareStyleSync(for: ObjectIdentifier(styleA), forceAll: true) == true)
     #expect(synchronizer.activeTrackPolylineCache.completedPolylines.isEmpty)
     #expect(synchronizer.anchorRenderCache.hasApplied == false)
+    #expect(!synchronizer.routeBadgeRegistry.isBound)
 
-    // Re-seed both caches, then switch to a brand-new style identity without `forceAll` -> still wipes both caches
+    // Re-seed all caches, then switch to a brand-new style identity without `forceAll` -> still wipes all caches
     _ = synchronizer.activeTrackPolylineCache.makeFeature(from: points)
     _ = synchronizer.anchorRenderCache.computeDirtyDomains(for: nil)
+    synchronizer.routeBadgeRegistry.insert("route-point-badge-112233-1", in: styleA, variant: "light@2.0")
     #expect(synchronizer.activeTrackPolylineCache.completedPolylines.count == 1)
     #expect(synchronizer.anchorRenderCache.hasApplied == true)
     #expect(synchronizer.prepareStyleSync(for: ObjectIdentifier(styleB), forceAll: false) == true)
     #expect(synchronizer.activeTrackPolylineCache.completedPolylines.isEmpty)
     #expect(synchronizer.anchorRenderCache.hasApplied == false)
+    #expect(!synchronizer.routeBadgeRegistry.isBound)
   }
 
   @Test("Displaced linked waypoint (edit preview) stays snappable as routePoint symmetrically in evaluate and evaluateHolding")

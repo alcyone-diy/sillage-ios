@@ -84,7 +84,7 @@ struct RouteVisualStateTests {
     #expect(points?.shapes.count == 1)
   }
 
-  @Test("Each route vertex becomes a point carrying its 1-based ordinal sprite and the route color")
+  @Test("Each route vertex becomes a point carrying its 1-based ordinal badge in the route color")
   func pointFeaturesCarryOrdinalSprite() throws {
     let state = RouteVisualState(
       id: "route-1",
@@ -95,12 +95,19 @@ struct RouteVisualStateTests {
     let collection = try #require(MapLibreFeatureFactory.createRoutePointsFeature(from: [state]))
     let features = try #require(collection.shapes as? [MLNPointFeature])
     #expect(features.count == 3)
-    #expect(features[0].attributes[MapFeatureKey.icon.rawValue] as? String == MapSpriteIdentifier.routePointLabel(number: 1))
-    #expect(features[2].attributes[MapFeatureKey.icon.rawValue] as? String == MapSpriteIdentifier.routePointLabel(number: 3))
-    #expect(features[1].attributes[MapFeatureKey.color.rawValue] as? String == "#112233")
+    #expect(
+      features[0].attributes[MapFeatureKey.icon.rawValue] as? String
+        == MapSpriteIdentifier.routePointBadge(colorHex: "#112233", number: 1)
+    )
+    #expect(
+      features[2].attributes[MapFeatureKey.icon.rawValue] as? String
+        == MapSpriteIdentifier.routePointBadge(colorHex: "#112233", number: 3)
+    )
+    #expect(features[1].attributes[MapFeatureKey.color.rawValue] == nil)
 
     let lines = try #require(MapLibreFeatureFactory.createRouteLinesFeature(from: [state]))
     #expect(lines.shapes.count == 1)
+    #expect(lines.shapes[0].attributes[MapFeatureKey.color.rawValue] as? String == "#112233")
   }
 
   @Test("A route crossing the anti-meridian is drawn as a multi-polyline split at ±180°")
@@ -122,5 +129,99 @@ struct RouteVisualStateTests {
     // Points are not split: both vertices keep their own badge.
     let points = try #require(MapLibreFeatureFactory.createRoutePointsFeature(from: [state]))
     #expect(points.shapes.count == 2)
+  }
+
+  @Test("Badge sprite names differ per route color and ordinal, and ignore hex spelling and whitespace")
+  func badgeSpriteNames() {
+    let name = MapSpriteIdentifier.routePointBadge(colorHex: "#11aa33", number: 2)
+    #expect(name == MapSpriteIdentifier.routePointBadge(colorHex: "11AA33", number: 2))
+    #expect(name == MapSpriteIdentifier.routePointBadge(colorHex: " #11aa33 \n", number: 2))
+    #expect(name != MapSpriteIdentifier.routePointBadge(colorHex: "#11AA34", number: 2))
+    #expect(name != MapSpriteIdentifier.routePointBadge(colorHex: "#11AA33", number: 3))
+    #expect(MapSpriteIdentifier.routeBadgeColorToken(" #11aa33 ") == "11AA33")
+    #expect(MapSpriteIdentifier.routeBadgeColorToken("11AA33") == "11AA33")
+  }
+
+  @Test("Lines and point badges share hex normalization and fall back to Route.defaultColorHex on invalid hex")
+  func invalidAndUnnormalizedColorsFallBackConsistently() throws {
+    let padded = RouteVisualState(
+      id: "padded",
+      colorHex: " 11aa33 ",
+      coordinates: [Self.laRochelle, Self.ileDeRe]
+    )
+    let invalid = RouteVisualState(
+      id: "invalid",
+      colorHex: "not-a-color",
+      coordinates: [Self.ileDeRe, Self.oleron]
+    )
+
+    let lines = try #require(MapLibreFeatureFactory.createRouteLinesFeature(from: [padded, invalid]))
+    #expect(lines.shapes[0].attributes[MapFeatureKey.color.rawValue] as? String == "#11AA33")
+    #expect(lines.shapes[1].attributes[MapFeatureKey.color.rawValue] as? String == Route.defaultColorHex)
+
+    let points = try #require(MapLibreFeatureFactory.createRoutePointsFeature(from: [padded, invalid]))
+    let pointFeatures = try #require(points.shapes as? [MLNPointFeature])
+    #expect(
+      pointFeatures[0].attributes[MapFeatureKey.icon.rawValue] as? String
+        == MapSpriteIdentifier.routePointBadge(colorHex: "#11AA33", number: 1)
+    )
+    #expect(
+      pointFeatures[2].attributes[MapFeatureKey.icon.rawValue] as? String
+        == MapSpriteIdentifier.routePointBadge(colorHex: Route.defaultColorHex, number: 1)
+    )
+  }
+
+  @Test("Close badges stack whole: lower ordinals on top within a route, later routes (draft) above earlier ones")
+  func pointSortKeysStackBadges() throws {
+    let saved = RouteVisualState(
+      id: "saved",
+      colorHex: "#112233",
+      coordinates: [Self.laRochelle, Self.ileDeRe, Self.oleron]
+    )
+    let draft = RouteVisualState(
+      id: RouteVisualState.draftID,
+      colorHex: RouteVisualState.draftColorHex,
+      coordinates: [Self.laRochelle, Self.ileDeRe],
+      isDraft: true
+    )
+
+    let collection = try #require(
+      MapLibreFeatureFactory.createRoutePointsFeature(from: [saved, draft])
+    )
+    let features = try #require(collection.shapes as? [MLNPointFeature])
+    let keys = try features.map { try #require($0.attributes[MapFeatureKey.sortKey.rawValue] as? Double) }
+    #expect(keys.count == 5)
+
+    // MapLibre draws higher sort keys on top.
+    #expect(keys[0] > keys[1])
+    #expect(keys[1] > keys[2])
+    #expect(keys[3] > keys[4])
+    // Even the lowest draft badge covers the highest badge of the saved route before it.
+    #expect(try #require(keys[3...].min()) > (try #require(keys[..<3].max())))
+  }
+
+  @Test("Sort keys stay distinct in 32-bit Float across many simultaneous routes")
+  func pointSortKeysStayExactInFloat32AcrossManyRoutes() throws {
+    let routes = (0..<25).map { index in
+      RouteVisualState(
+        id: "route-\(index)",
+        colorHex: "#112233",
+        coordinates: [Self.laRochelle, Self.ileDeRe, Self.oleron]
+      )
+    }
+
+    let collection = try #require(
+      MapLibreFeatureFactory.createRoutePointsFeature(from: routes)
+    )
+    let features = try #require(collection.shapes as? [MLNPointFeature])
+    let floatKeys = try features.map {
+      Float(try #require($0.attributes[MapFeatureKey.sortKey.rawValue] as? Double))
+    }
+
+    #expect(Set(floatKeys).count == 75)
+    // Verify the 25th route's badges still preserve descending ordinal order after Float32 conversion.
+    let lastRouteKeys = Array(floatKeys.suffix(3))
+    #expect(lastRouteKeys[0] > lastRouteKeys[1])
+    #expect(lastRouteKeys[1] > lastRouteKeys[2])
   }
 }

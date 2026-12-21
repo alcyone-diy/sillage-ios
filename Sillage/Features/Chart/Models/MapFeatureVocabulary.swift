@@ -54,9 +54,18 @@ enum MapSpriteIdentifier {
   static let targetAimingCrosshair = "target-aiming-crosshair"
   static let routeDirectionArrow = "route-direction-arrow"
 
-  /// Numbered badge label drawn on top of a route point circle (1-based ordinal within its route).
-  static func routePointLabel(number: Int) -> String {
-    "route-point-label-\(number)"
+  /// Complete numbered badge of a route point (1-based ordinal within its route), drawn in the route color.
+  /// Stable name without theme/scale suffix so `RouteStyleRenderer` overwrites badges in place via `MLNStyle.setImage`.
+  static func routePointBadge(colorHex: String, number: Int) -> String {
+    "route-point-badge-\(routeBadgeColorToken(colorHex))-\(number)"
+  }
+
+  /// One spelling per color (`" #aabbcc "` and `"AABBCC"` share their sprites). Idempotent.
+  static func routeBadgeColorToken(_ colorHex: String) -> String {
+    colorHex
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+      .replacingOccurrences(of: "#", with: "")
+      .uppercased()
   }
 
   static func anchorIcon(for status: AnchorVisualStatus) -> String {

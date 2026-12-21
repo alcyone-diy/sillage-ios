@@ -19,8 +19,6 @@ enum RouteStyleRenderer {
 
   private static let lineWidth = 3.5
   private static let arrowSpacing = 90.0
-  private static let pointCircleRadius = 11.0
-  private static let pointCircleStrokeWidth = 2.0
 
   static func ensureLayers(in style: MLNStyle) {
     // Same GeoJSON quantization ceiling as waypoints so route points stay pixel-locked to the aiming crosshair.
@@ -49,43 +47,51 @@ enum RouteStyleRenderer {
       MapStyleStack.insertLayer(layer, identifier: .routeDirectionArrows, into: style)
     }
 
-    // 3. Point badges: colored circle + numbered sprite on top
+    // 3. Point badges: one complete sprite per point (see `RouteGraphicsFactory.createPointBadgeImage`)
     let pointsSource = MapStyleStack.ensureShapeSource(.routePoints, options: sourceOptions, in: style)
-    if style.layer(withIdentifier: MapLayerIdentifier.routePointCircles.rawValue) == nil {
-      let layer = MLNCircleStyleLayer(identifier: MapLayerIdentifier.routePointCircles.rawValue, source: pointsSource)
-      layer.circleRadius = NSExpression(forConstantValue: pointCircleRadius)
-      layer.circleColor = NSExpression(forKeyPath: MapFeatureKey.color.rawValue)
-      layer.circleStrokeWidth = NSExpression(forConstantValue: pointCircleStrokeWidth)
-      MapStyleStack.insertLayer(layer, identifier: .routePointCircles, into: style)
-    }
-    if style.layer(withIdentifier: MapLayerIdentifier.routePointLabels.rawValue) == nil {
-      let layer = MLNSymbolStyleLayer(identifier: MapLayerIdentifier.routePointLabels.rawValue, source: pointsSource)
+    if style.layer(withIdentifier: MapLayerIdentifier.routePointBadges.rawValue) == nil {
+      let layer = MLNSymbolStyleLayer(identifier: MapLayerIdentifier.routePointBadges.rawValue, source: pointsSource)
       layer.iconImageName = NSExpression(forKeyPath: MapFeatureKey.icon.rawValue)
       layer.iconAnchor = NSExpression(forConstantValue: "center")
       layer.iconRotationAlignment = NSExpression(forConstantValue: "viewport")
       layer.iconAllowsOverlap = NSExpression(forConstantValue: true)
       layer.iconIgnoresPlacement = NSExpression(forConstantValue: true)
-      MapStyleStack.insertLayer(layer, identifier: .routePointLabels, into: style)
+      // Explicit stacking; the default viewport-y order would let a badge cover the departure point.
+      layer.symbolSortKey = NSExpression(forKeyPath: MapFeatureKey.sortKey.rawValue)
+      MapStyleStack.insertLayer(layer, identifier: .routePointBadges, into: style)
     }
   }
 
   static func applyTheme(_ theme: MarineTheme, in style: MLNStyle) {
-    // TODO(night mode): the chevron fill and the numbered point labels (`registerMissingPointLabels`) are pure
-    // white/black sprites, which would hurt night vision. When the night palette lands, take their colors from
-    // `MarineTheme` and re-render the already registered label sprites here (track the highest registered ordinal).
+    // TODO(night mode): the chevron fill and the digits of the point badges are pure white/black, which would hurt
+    // night vision. When the night palette lands, take them from `MarineTheme` and add them to the badge variant.
     let haloColor = UIColor(theme.colors.chartSymbolHalo)
-
-    if let circleLayer = style.layer(withIdentifier: MapLayerIdentifier.routePointCircles.rawValue) as? MLNCircleStyleLayer {
-      circleLayer.circleStrokeColor = NSExpression(forConstantValue: haloColor)
-    }
 
     if let arrow = RouteGraphicsFactory.createDirectionArrowImage(fill: .white, halo: haloColor) {
       style.setImage(arrow, forName: MapSpriteIdentifier.routeDirectionArrow)
     }
   }
 
-  static func updateRoutes(states: [RouteVisualState], in style: MLNStyle) {
-    registerMissingPointLabels(for: states, in: style)
+  /// Overwrites badge sprites in place when the theme, appearance, or display scale changes, without rebuilding
+  /// route GeoJSON sources. No-op when `pointBadgeVariant` is unchanged (e.g. standard ↔ gloveMode).
+  static func refreshPointBadges(
+    for states: [RouteVisualState],
+    theme: MarineTheme,
+    in style: MLNStyle,
+    badgeRegistry: inout StyleSpriteRegistry
+  ) {
+    let halo = UIColor(theme.colors.chartSymbolHalo)
+    let variant = RouteGraphicsFactory.pointBadgeVariant(halo: halo)
+    registerMissingPointBadges(for: states, halo: halo, variant: variant, in: style, registry: &badgeRegistry)
+  }
+
+  static func updateRoutes(
+    states: [RouteVisualState],
+    theme: MarineTheme,
+    in style: MLNStyle,
+    badgeRegistry: inout StyleSpriteRegistry
+  ) {
+    refreshPointBadges(for: states, theme: theme, in: style, badgeRegistry: &badgeRegistry)
 
     if let linesSource = style.source(withIdentifier: MapSourceIdentifier.routeLines.rawValue) as? MLNShapeSource {
       linesSource.shape = MapLibreFeatureFactory.createRouteLinesFeature(from: states)
@@ -95,19 +101,40 @@ enum RouteStyleRenderer {
     }
   }
 
-  /// Uploads the numbered sprites strictly on demand (one per ordinal), since routes have no fixed size.
-  /// Sprites are theme-independent (white digit, dark outline over a colored circle), so they never need regenerating.
-  private static func registerMissingPointLabels(for states: [RouteVisualState], in style: MLNStyle) {
-    let highestOrdinal = states.map(\.coordinates.count).max() ?? 0
-    guard highestOrdinal > 0 else { return }
-    for number in 1...highestOrdinal {
-      let name = MapSpriteIdentifier.routePointLabel(number: number)
-      guard style.image(forName: name) == nil else { continue }
-      if let image = RouteGraphicsFactory.createPointLabelImage(number: number) {
-        style.setImage(image, forName: name)
-      } else {
-        Logger.mapStyle.warning("Failed to render route point label sprite \(name, privacy: .public)")
+  /// Uploads the badge sprites strictly on demand (one per route color and ordinal), since routes have no fixed size.
+  private static func registerMissingPointBadges(
+    for states: [RouteVisualState],
+    halo: UIColor,
+    variant: String,
+    in style: MLNStyle,
+    registry: inout StyleSpriteRegistry
+  ) {
+    var highestOrdinalByColor: [String: Int] = [:]
+    for state in states where !state.coordinates.isEmpty {
+      let resolvedColorHex = MapLibreFeatureFactory.resolvedRouteColorHex(state.colorHex)
+      let color = MapSpriteIdentifier.routeBadgeColorToken(resolvedColorHex)
+      highestOrdinalByColor[color] = max(highestOrdinalByColor[color] ?? 0, state.coordinates.count)
+    }
+    for (color, highestOrdinal) in highestOrdinalByColor {
+      guard let fill = badgeFillColor(for: color) else {
+        Logger.mapStyle.warning("Invalid route color \(color, privacy: .public); point badges not rendered")
+        continue
+      }
+      for number in 1...highestOrdinal {
+        let name = MapSpriteIdentifier.routePointBadge(colorHex: color, number: number)
+        guard !registry.contains(name, in: style, variant: variant) else { continue }
+        if let image = RouteGraphicsFactory.createPointBadgeImage(number: number, fill: fill, halo: halo) {
+          style.setImage(image, forName: name)
+          registry.insert(name, in: style, variant: variant)
+        } else {
+          Logger.mapStyle.warning("Failed to render route point badge sprite \(name, privacy: .public)")
+        }
       }
     }
+  }
+
+  private static func badgeFillColor(for colorHex: String) -> UIColor? {
+    guard let color = Color(hex: colorHex) else { return nil }
+    return UIColor(color)
   }
 }

@@ -59,7 +59,7 @@ struct SpriteGraphicsCacheTests {
     #expect(VesselGraphicsFactory.createVesselImage(size: .zero, color: .blue) == nil)
   }
 
-  @Test("RouteGraphicsFactory caches direction arrows and numbered point labels")
+  @Test("RouteGraphicsFactory caches direction arrows and numbered point badges")
   func testRouteGraphicsFactoryCaching() throws {
     let halo1 = UIColor(MarineTheme.standard.colors.chartSymbolHalo)
     let halo2 = UIColor(MarineTheme.standard.colors.chartSymbolHalo)
@@ -77,15 +77,45 @@ struct SpriteGraphicsCacheTests {
     #expect(arrow1 === arrow2)
     #expect(arrow1 !== arrowDark)
 
-    let label1 = try #require(RouteGraphicsFactory.createPointLabelImage(number: 7, traitCollection: Self.light2x))
-    let label2 = try #require(RouteGraphicsFactory.createPointLabelImage(number: 7, traitCollection: Self.light2x))
-    let labelOther = try #require(RouteGraphicsFactory.createPointLabelImage(number: 8, traitCollection: Self.light2x))
-    let label3x = try #require(RouteGraphicsFactory.createPointLabelImage(number: 7, traitCollection: Self.light3x))
+    let blue = UIColor(red: 0.0, green: 0.3, blue: 0.9, alpha: 1.0)
+    let red = UIColor(red: 0.9, green: 0.1, blue: 0.1, alpha: 1.0)
+    let badge1 = try #require(
+      RouteGraphicsFactory.createPointBadgeImage(number: 7, fill: blue, halo: halo1, traitCollection: Self.light2x)
+    )
+    let badge2 = try #require(
+      RouteGraphicsFactory.createPointBadgeImage(number: 7, fill: blue, halo: halo2, traitCollection: Self.light2x)
+    )
+    let badgeOtherNumber = try #require(
+      RouteGraphicsFactory.createPointBadgeImage(number: 8, fill: blue, halo: halo1, traitCollection: Self.light2x)
+    )
+    let badgeOtherColor = try #require(
+      RouteGraphicsFactory.createPointBadgeImage(number: 7, fill: red, halo: halo1, traitCollection: Self.light2x)
+    )
+    let badgeOtherHalo = try #require(
+      RouteGraphicsFactory.createPointBadgeImage(number: 7, fill: blue, halo: .black, traitCollection: Self.light2x)
+    )
+    let badgeDark = try #require(
+      RouteGraphicsFactory.createPointBadgeImage(number: 7, fill: blue, halo: halo1, traitCollection: Self.dark2x)
+    )
+    let badge3x = try #require(
+      RouteGraphicsFactory.createPointBadgeImage(number: 7, fill: blue, halo: halo1, traitCollection: Self.light3x)
+    )
 
-    #expect(label1 === label2)
-    #expect(label1 !== labelOther)
-    #expect(label1 !== label3x)
-    #expect(label3x.scale == 3.0)
+    #expect(badge1 === badge2)
+    #expect(badge1 !== badgeOtherNumber)
+    #expect(badge1 !== badgeOtherColor)
+    #expect(badge1 !== badgeOtherHalo)
+    #expect(badge1 !== badgeDark)
+    #expect(badge1 !== badge3x)
+    #expect(badge3x.scale == 3.0)
+    #expect(RouteGraphicsFactory.createPointBadgeImage(number: 0, fill: blue, halo: halo1) == nil)
+
+    // The variant token must change with appearance, halo, and display scale so `StyleSpriteRegistry` re-uploads in place.
+    let variant = RouteGraphicsFactory.pointBadgeVariant(halo: halo1, traitCollection: Self.light2x)
+    #expect(variant == RouteGraphicsFactory.pointBadgeVariant(halo: halo2, traitCollection: Self.light2x))
+    #expect(variant != RouteGraphicsFactory.pointBadgeVariant(halo: halo1, traitCollection: Self.dark2x))
+    #expect(variant != RouteGraphicsFactory.pointBadgeVariant(halo: .black, traitCollection: Self.light2x))
+    #expect(variant != RouteGraphicsFactory.pointBadgeVariant(halo: halo1, traitCollection: Self.light3x))
   }
 
   @Test("ChartToolsStyleRenderer caches target aiming crosshair sprite per theme and traits")

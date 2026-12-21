@@ -32,10 +32,15 @@ final class MapStyleControllerTests: XCTestCase {
     XCTAssertLessThan(MapLayerIdentifier.baseRaster, .seamarkOverlay)
     XCTAssertLessThan(MapLayerIdentifier.seamarkOverlay, .offlineMask)
 
-    // 2. GPS accuracy sits below tracks, waypoints, and anchor watch
+    // 2. GPS accuracy sits below tracks, routes, waypoints, and anchor watch
     XCTAssertLessThan(MapLayerIdentifier.gpsAccuracyStroke, .savedTrack)
     XCTAssertLessThan(MapLayerIdentifier.savedTrack, .activeTrack)
+    XCTAssertLessThan(MapLayerIdentifier.activeTrack, .routeLine)
+    XCTAssertLessThan(MapLayerIdentifier.routeLine, .routeDirectionArrows)
+    XCTAssertLessThan(MapLayerIdentifier.routeDirectionArrows, .routePointBadges)
     XCTAssertLessThan(MapLayerIdentifier.visibleWaypoints, .goToWaypoint)
+    XCTAssertLessThan(MapLayerIdentifier.goToWaypoint, .routePointBadges)
+    XCTAssertLessThan(MapLayerIdentifier.routePointBadges, .anchorRadiusFill)
 
     // 3. Vessel cursor & COG vector render above tracks, waypoints, and anchor watch
     XCTAssertLessThan(MapLayerIdentifier.anchorPoint, .headingLine)

@@ -107,8 +107,22 @@ enum MapStyleController {
     NavigationStyleRenderer.updateBearingLine(state: state, in: style)
   }
 
-  static func updateRoutes(states: [RouteVisualState], in style: MLNStyle) {
-    RouteStyleRenderer.updateRoutes(states: states, in: style)
+  static func refreshRouteBadges(
+    states: [RouteVisualState],
+    theme: MarineTheme,
+    in style: MLNStyle,
+    badgeRegistry: inout StyleSpriteRegistry
+  ) {
+    RouteStyleRenderer.refreshPointBadges(for: states, theme: theme, in: style, badgeRegistry: &badgeRegistry)
+  }
+
+  static func updateRoutes(
+    states: [RouteVisualState],
+    theme: MarineTheme,
+    in style: MLNStyle,
+    badgeRegistry: inout StyleSpriteRegistry
+  ) {
+    RouteStyleRenderer.updateRoutes(states: states, theme: theme, in: style, badgeRegistry: &badgeRegistry)
   }
 
   // MARK: - Chart Tools & Anchor Watch

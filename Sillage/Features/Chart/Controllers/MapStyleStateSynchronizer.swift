@@ -144,6 +144,7 @@ final class MapStyleStateSynchronizer {
   private var lastStyleIdentifier: ObjectIdentifier?
   var anchorRenderCache = AnchorStyleRenderer.RenderCache()
   let activeTrackPolylineCache = NavigationStyleRenderer.ActiveTrackPolylineCache()
+  var routeBadgeRegistry = StyleSpriteRegistry()
 
   /// O(1) CoW buffer identity fast-path for cached visual state arrays (`visibleWaypoints`, `routes`):
   /// both snapshots hold strong references simultaneously, so equal count + baseAddress guarantees identical contents.
@@ -160,6 +161,7 @@ final class MapStyleStateSynchronizer {
   func resetRendererCaches() {
     anchorRenderCache.reset()
     activeTrackPolylineCache.reset()
+    routeBadgeRegistry.reset()
   }
 
   /// Tracks the active `MLNStyle` identity and resets renderer caches whenever `forceAll` is requested
@@ -292,6 +294,15 @@ final class MapStyleStateSynchronizer {
     }
     if dirty.contains(.theme) {
       MapStyleController.applyTheme(snapshot.marineTheme, in: style)
+      // Refresh route badge sprites in place when `.routes` is not already rebuilding them.
+      if !dirty.contains(.routes) {
+        MapStyleController.refreshRouteBadges(
+          states: snapshot.routes,
+          theme: snapshot.marineTheme,
+          in: style,
+          badgeRegistry: &routeBadgeRegistry
+        )
+      }
     }
 
     // 3. Offline Zones (Z-index 2..8)
@@ -320,7 +331,12 @@ final class MapStyleStateSynchronizer {
       )
     }
     if dirty.contains(.routes) {
-      MapStyleController.updateRoutes(states: snapshot.routes, in: style)
+      MapStyleController.updateRoutes(
+        states: snapshot.routes,
+        theme: snapshot.marineTheme,
+        in: style,
+        badgeRegistry: &routeBadgeRegistry
+      )
     }
     if dirty.contains(.bearingLine) {
       MapStyleController.updateBearingLine(state: snapshot.bearingLine, in: style)

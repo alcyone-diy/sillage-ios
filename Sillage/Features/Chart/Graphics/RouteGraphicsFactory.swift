@@ -11,14 +11,14 @@
 import UIKit
 
 /// Generates the GPU sprites used by route layers: the direction chevron repeated along each leg
-/// and the numbered label drawn on every route point.
+/// and the numbered badge drawn on every route point.
 ///
 /// Why sprites instead of text layers: the blank base style declares no glyph source, so MapLibre text cannot render.
 @MainActor
 enum RouteGraphicsFactory {
 
   static let arrowCacheCountLimit = 16
-  static let pointLabelCacheCountLimit = 128
+  static let pointBadgeCacheCountLimit = 256
 
   private static let arrowCache: NSCache<NSString, UIImage> = {
     let cache = NSCache<NSString, UIImage>()
@@ -26,14 +26,17 @@ enum RouteGraphicsFactory {
     return cache
   }()
 
-  private static let pointLabelCache: NSCache<NSString, UIImage> = {
+  private static let pointBadgeCache: NSCache<NSString, UIImage> = {
     let cache = NSCache<NSString, UIImage>()
-    cache.countLimit = pointLabelCacheCountLimit
+    cache.countLimit = pointBadgeCacheCountLimit
     return cache
   }()
 
   private static let arrowSize = CGSize(width: 18.0, height: 18.0)
-  private static let labelSize = CGSize(width: 24.0, height: 24.0)
+  private static let pointBadgeDiscRadius: CGFloat = 11.0
+  private static let pointBadgeHaloWidth: CGFloat = 2.0
+  /// Disc plus halo ring (26 pt), with 1 pt of room for anti-aliasing.
+  private static let pointBadgeSize = CGSize(width: 28.0, height: 28.0)
 
   /// Chevron pointing to +X (east). With `symbol-placement: line` MapLibre rotates it along the leg direction.
   static func createDirectionArrowImage(
@@ -86,15 +89,34 @@ enum RouteGraphicsFactory {
     return image
   }
 
-  /// Bold white ordinal with a dark outline, centered, to be drawn above a colored circle.
-  static func createPointLabelImage(
+  /// Token naming the theme-, appearance- and display-dependent look of the point badges. Tracked by
+  /// `StyleSpriteRegistry` so theme or scale changes overwrite existing sprites in place without renaming them.
+  static func pointBadgeVariant(halo: UIColor, traitCollection: UITraitCollection = .current) -> String {
+    let interfaceStyleKey = SpriteCacheKey.interfaceStyleToken(for: traitCollection.userInterfaceStyle)
+    let haloKey = SpriteCacheKey.colorSignature(for: halo, traitCollection: traitCollection)
+    let displayScale = SpriteCacheKey.resolvedDisplayScale(for: traitCollection)
+    return "\(interfaceStyleKey)-\(haloKey)@\(displayScale)"
+  }
+
+  /// Complete route point badge: colored disc, halo ring, and bold white ordinal with a dark outline.
+  ///
+  /// Why one sprite instead of a circle layer under a label layer: MapLibre draws layer by layer, so with two layers
+  /// every disc was painted before every digit and the digit of a point leaked over the disc of a nearby point when
+  /// zoomed out. One opaque sprite per point lets a badge cover its neighbour whole, at the same GPU cost.
+  static func createPointBadgeImage(
     number: Int,
+    fill: UIColor,
+    halo: UIColor,
     traitCollection: UITraitCollection = .current
   ) -> UIImage? {
+    guard number > 0 else { return nil }
+    let interfaceStyleKey = SpriteCacheKey.interfaceStyleToken(for: traitCollection.userInterfaceStyle)
     let displayScale = SpriteCacheKey.resolvedDisplayScale(for: traitCollection)
-    let key = "route-point-label-\(number)-\(displayScale)" as NSString
+    let fillKey = SpriteCacheKey.colorSignature(for: fill, traitCollection: traitCollection)
+    let haloKey = SpriteCacheKey.colorSignature(for: halo, traitCollection: traitCollection)
+    let key = "route-point-badge-\(number)-\(interfaceStyleKey)-\(displayScale)-\(fillKey)-\(haloKey)" as NSString
 
-    if let cached = pointLabelCache.object(forKey: key) {
+    if let cached = pointBadgeCache.object(forKey: key) {
       return cached
     }
 
@@ -120,19 +142,44 @@ enum RouteGraphicsFactory {
       .paragraphStyle: paragraphStyle
     ]
 
-    let image = UIGraphicsImageRenderer(size: labelSize, format: format).image { _ in
-      let textSize = text.size(withAttributes: fillAttributes)
-      let rect = CGRect(
-        x: 0.0,
-        y: (labelSize.height - textSize.height) / 2.0,
-        width: labelSize.width,
-        height: textSize.height
-      )
-      text.draw(in: rect, withAttributes: outlineAttributes)
-      text.draw(in: rect, withAttributes: fillAttributes)
+    var renderedImage: UIImage?
+    traitCollection.performAsCurrent {
+      renderedImage = UIGraphicsImageRenderer(size: pointBadgeSize, format: format).image { context in
+        let cgContext = context.cgContext
+        let center = CGPoint(x: pointBadgeSize.width / 2.0, y: pointBadgeSize.height / 2.0)
+
+        // Same outer geometry as the former MapLibre circle layer; filling the outer halo disc instead of stroking
+        // edge-to-edge prevents an anti-aliasing seam between the halo and the colored disc.
+        let outerRadius = pointBadgeDiscRadius + pointBadgeHaloWidth
+        cgContext.addEllipse(in: CGRect(
+          x: center.x - outerRadius, y: center.y - outerRadius, width: outerRadius * 2.0, height: outerRadius * 2.0
+        ))
+        halo.setFill()
+        cgContext.fillPath()
+
+        cgContext.addEllipse(in: CGRect(
+          x: center.x - pointBadgeDiscRadius,
+          y: center.y - pointBadgeDiscRadius,
+          width: pointBadgeDiscRadius * 2.0,
+          height: pointBadgeDiscRadius * 2.0
+        ))
+        fill.setFill()
+        cgContext.fillPath()
+
+        let textSize = text.size(withAttributes: fillAttributes)
+        let rect = CGRect(
+          x: 0.0,
+          y: (pointBadgeSize.height - textSize.height) / 2.0,
+          width: pointBadgeSize.width,
+          height: textSize.height
+        )
+        text.draw(in: rect, withAttributes: outlineAttributes)
+        text.draw(in: rect, withAttributes: fillAttributes)
+      }
     }
 
-    pointLabelCache.setObject(image, forKey: key)
+    guard let image = renderedImage else { return nil }
+    pointBadgeCache.setObject(image, forKey: key)
     return image
   }
 }

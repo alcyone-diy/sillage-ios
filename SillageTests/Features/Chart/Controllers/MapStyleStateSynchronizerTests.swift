@@ -518,4 +518,26 @@ struct MapStyleStateSynchronizerTests {
     let unchanged = sut.computeDirtyDomains(for: makeBaselineSnapshot(routes: [route]), forceAll: false)
     #expect(unchanged.isEmpty)
   }
+
+  @Test("Style reload resets the route badge sprite registry alongside other renderer caches")
+  func styleReloadResetsRouteBadgeRegistry() {
+    let sut = MapStyleStateSynchronizer()
+    let style = NSObject()
+    _ = sut.prepareStyleSync(for: ObjectIdentifier(style), forceAll: true)
+    sut.routeBadgeRegistry.insert("route-point-badge-112233-1", in: style, variant: "light@2.0")
+    let hasBadgeBeforeReload = sut.routeBadgeRegistry.contains(
+      "route-point-badge-112233-1",
+      in: style,
+      variant: "light@2.0"
+    )
+    #expect(hasBadgeBeforeReload)
+
+    _ = sut.prepareStyleSync(for: ObjectIdentifier(style), forceAll: true)
+    let hasBadgeAfterReload = sut.routeBadgeRegistry.contains(
+      "route-point-badge-112233-1",
+      in: style,
+      variant: "light@2.0"
+    )
+    #expect(!hasBadgeAfterReload)
+  }
 }
