@@ -369,8 +369,7 @@ final class AppEnvironment {
       overrides: overrides,
       databaseManager: databaseManager,
       preferencesService: preferencesService,
-      messageService: messageService,
-      userDefaults: effectiveUserDefaults
+      messageService: messageService
     )
     let chartStorageService = ChartStorageService()
     let chartCatalogService = ChartCatalogService(
@@ -445,7 +444,7 @@ final class AppEnvironment {
     // Subscribed before the service starts so no passage or arrival can be missed, and owned by the app (not a view).
     activeRouteAlertViewModel.start(events: navServices.activeNavigationService.routeEvents)
     // After the routes are loaded: any persisted active route progress is validated against them.
-    await navServices.activeNavigationService.start(legacyDefaults: effectiveUserDefaults)
+    await navServices.activeNavigationService.start()
 
     let geoGarageSessionService = GeoGarageSessionService(
       authService: geoGarage.authService,
@@ -785,8 +784,7 @@ final class AppEnvironment {
     overrides: Overrides,
     databaseManager: DatabaseManager,
     preferencesService: PreferencesService,
-    messageService: MessageService,
-    userDefaults: UserDefaults
+    messageService: MessageService
   ) -> GeoGarageServices {
     let authSession = overrides.authSession ?? .shared
     let tileProxyManager: any TileProxyManagerProtocol = overrides.tileProxyManager ?? TileProxyManager(
@@ -794,10 +792,7 @@ final class AppEnvironment {
       configuration: self.configuration
     )
 
-    let layerRepository = GeoGarageLayerRepository(
-      databaseManager: databaseManager,
-      userDefaults: userDefaults
-    )
+    let layerRepository = GeoGarageLayerRepository(databaseManager: databaseManager)
     let authService = GeoGarageAuthService(
       preferencesService: preferencesService,
       layerRepository: layerRepository,

@@ -533,7 +533,6 @@ final class GeoGarageAuthServiceTests: XCTestCase {
   @MainActor
   func testLogoutClearsCustomerIDAndCache() async throws {
     preferencesService.geoGarageCustomerID = "cus_456"
-    preferencesService.geoGarageUsername = "user"
     try await mockKeychain.save(token: "valid-access", for: GeoGarageKeychainKeys.accessToken)
     try await mockKeychain.save(token: "cus_456", for: GeoGarageKeychainKeys.customerID)
     let testLayer = GeoGarageLayer(layer: "shom", brandName: "SHOM", versionDate: "2026-01-01", validUntil: "2027-01-01")
@@ -542,7 +541,6 @@ final class GeoGarageAuthServiceTests: XCTestCase {
     await service.logout()
 
     XCTAssertNil(preferencesService.geoGarageCustomerID)
-    XCTAssertNil(preferencesService.geoGarageUsername)
     let storedCust = try await mockKeychain.retrieveToken(for: GeoGarageKeychainKeys.customerID)
     XCTAssertNil(storedCust, "customerID must be removed from Keychain on logout")
     XCTAssertFalse(service.isGeoGarageAuthenticated)

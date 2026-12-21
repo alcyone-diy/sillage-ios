@@ -100,33 +100,12 @@ final class AppEnvironmentTests: XCTestCase {
 
     XCTAssertNotNil(environment.geoGarageDownloadRepository)
     XCTAssertEqual(ObjectIdentifier(container.preferencesService), ObjectIdentifier(testPreferencesService))
+    XCTAssertTrue(container.geoGarageLayerRepository.layers.isEmpty)
 
     let seededTemplates = try await environment.checklistCatalogService.fetchTemplates()
     XCTAssertEqual(seededTemplates.count, 4)
     let recentSessions = try await environment.checklistSessionService.fetchRecentSessions(limit: 5)
     XCTAssertTrue(recentSessions.isEmpty)
-  }
-
-  func testBootstrap_executesLifecycleWithInMemoryDatabaseWithoutResidualCachesFile() async throws {
-    let cachesDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
-    let legacyCacheFile = cachesDir?.appendingPathComponent("geogarage_layers.json")
-
-    if let path = legacyCacheFile?.path, FileManager.default.fileExists(atPath: path) {
-      try? FileManager.default.removeItem(atPath: path)
-    }
-
-    await environment.bootstrap()
-
-    guard case .ready(let container) = environment.state else {
-      XCTFail("State should be ready after bootstrap")
-      return
-    }
-
-    XCTAssertTrue(container.geoGarageLayerRepository.layers.isEmpty)
-
-    if let path = legacyCacheFile?.path {
-      XCTAssertFalse(FileManager.default.fileExists(atPath: path), "No geogarage_layers.json file should be written to Library/Caches during bootstrap.")
-    }
   }
 
   func testBootstrap_triggersPendingDownloadRecoveryOnOfflineSelectionViewModel() async throws {

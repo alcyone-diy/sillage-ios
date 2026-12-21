@@ -131,8 +131,6 @@ final class GeoGarageAuthService: GeoGarageAuthServiceProtocol {
     try? await keychainManager.deleteToken(for: GeoGaragePartnerSecretService.keychainAccount)
     try? await keychainManager.deleteToken(for: GeoGarageKeychainKeys.customerID)
     self.authError = nil
-    // Installs migrated from the password-based sign-in: the stored username has no further use.
-    preferencesService.geoGarageUsername = nil
     preferencesService.geoGarageCustomerID = nil
     self.isGeoGarageAuthenticated = false
     self.isDeferredForProtectedData = false

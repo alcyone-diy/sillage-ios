@@ -52,7 +52,13 @@ struct ScreenshotModeTests {
       timestamp: Date.now.addingTimeInterval(-3600)
     )
     try await WaypointService(databaseManager: dbManager).saveWaypoint(userWaypoint)
-    isolatedDefaults.defaults.set("user-wpt-chauveau", forKey: "goToWaypointID")
+    try await dbManager.write { db in
+      try ActiveNavigationRecord(
+        waypoint_id: "user-wpt-chauveau",
+        originCoordinate: nil,
+        activatedAt: Date.now.addingTimeInterval(-3600)
+      ).insert(db)
+    }
     isolatedDefaults.defaults.set(false, forKey: "isCOGVectorEnabled")
     isolatedDefaults.defaults.set(1800.0, forKey: "cogVectorTimeHorizonSeconds")
 
@@ -77,9 +83,7 @@ struct ScreenshotModeTests {
       return
     }
 
-    // 0. User preferences (predictor vector, HUD metrics, disclaimer) must remain 100% untouched,
-    //    and legacy UserDefaults `goToWaypointID` is migrated one-shot into SQLite `active_navigation`.
-    #expect(isolatedDefaults.defaults.string(forKey: ActiveNavigationService.legacyGoToWaypointDefaultsKey) == nil)
+    // 0. User preferences (predictor vector, HUD metrics, disclaimer) and persisted active Go To must remain untouched.
     #expect(container.activeNavigationService.goToWaypointID == "user-wpt-chauveau")
     #expect(container.preferencesService.isCOGVectorEnabled == false)
     #expect(container.preferencesService.cogVectorTimeHorizon == Measurement(value: 1800.0, unit: .seconds))

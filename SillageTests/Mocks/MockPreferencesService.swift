@@ -18,7 +18,6 @@ import Observation
 final class MockPreferencesService: PreferencesServiceProtocol {
   var savedChartSource: String?
   var savedGeoGarageLayerID: String?
-  var geoGarageUsername: String?
   var geoGarageCustomerID: String?
   var customerIDHydrationStatus: KeychainHydrationStatus = .hydrated
   @discardableResult
@@ -85,7 +84,6 @@ final class MockPreferencesService: PreferencesServiceProtocol {
   func clearAll() {
     savedChartSource = nil
     savedGeoGarageLayerID = nil
-    geoGarageUsername = nil
     geoGarageCustomerID = nil
     savedLatitude = nil
     savedLongitude = nil

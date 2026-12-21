@@ -201,7 +201,6 @@ final class PreferencesServiceTests: XCTestCase {
 
   func testLoadGeoGarageCustomerIDHandlesKeychainErrorGracefully() async throws {
     let defaults = try XCTUnwrap(isolatedDefaults?.defaults)
-    defaults.set("cus_legacy_preserved", forKey: "geogarage_customer_id")
     let mockKeychain = MockKeychainManager()
     let service = PreferencesService(defaults: defaults, keychainManager: mockKeychain)
     service.geoGarageCustomerID = "cus_existing"
@@ -210,28 +209,11 @@ final class PreferencesServiceTests: XCTestCase {
     let status = await service.loadGeoGarageCustomerID()
     XCTAssertEqual(status, .deferredForProtectedData)
     XCTAssertEqual(service.geoGarageCustomerID, "cus_existing", "Existing in-memory value should remain intact when Keychain read fails")
-    XCTAssertEqual(defaults.string(forKey: "geogarage_customer_id"), "cus_legacy_preserved", "Legacy UserDefaults key must not be deleted while Keychain is locked")
 
     // Permanent non-BFU Keychain error must return `.hydrated` so foreground transitions do not loop forever
     mockKeychain.setStubbedError(.decodingFailed)
     let nonBFUStatus = await service.loadGeoGarageCustomerID()
     XCTAssertEqual(nonBFUStatus, .hydrated)
-  }
-
-  func testLoadGeoGarageCustomerIDMigratesLegacyUserDefaultsOneShot() async throws {
-    let defaults = try XCTUnwrap(isolatedDefaults?.defaults)
-    defaults.set("cus_legacy_defaults", forKey: "geogarage_customer_id")
-    let mockKeychain = MockKeychainManager()
-
-    let service = PreferencesService(defaults: defaults, keychainManager: mockKeychain)
-    XCTAssertNil(service.geoGarageCustomerID, "Init must not read legacy customerID synchronously")
-
-    await service.loadGeoGarageCustomerID()
-
-    XCTAssertEqual(service.geoGarageCustomerID, "cus_legacy_defaults")
-    let migratedToken = try await mockKeychain.retrieveToken(for: GeoGarageKeychainKeys.customerID)
-    XCTAssertEqual(migratedToken, "cus_legacy_defaults")
-    XCTAssertNil(defaults.string(forKey: "geogarage_customer_id"), "Legacy UserDefaults key must be removed after migration")
   }
 
   func testPendingCAASDownloads_encodingFailurePreservesExistingUserDefaultsData() throws {

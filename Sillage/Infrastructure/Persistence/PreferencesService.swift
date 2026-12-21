@@ -100,7 +100,6 @@ protocol PreferencesServiceProtocol: AnyObject {
   var gloveModeEnabled: Bool { get set }
   var hasAcceptedDisclaimer: Bool { get set }
   var isOpenSeaMapOverlayEnabled: Bool { get set }
-  var geoGarageUsername: String? { get set }
   /// Unique GeoGarage customer account identifier.
   /// Used with `sharedSecret` to derive the SQLCipher decryption key at runtime.
   /// Persisted in Keychain by GeoGarage auth services; held in memory here for UI observation.
@@ -156,7 +155,6 @@ class PreferencesService: PreferencesServiceProtocol {
   @ObservationIgnored private let gloveModeEnabledKey = "gloveModeEnabled"
   @ObservationIgnored private let hasAcceptedDisclaimerKey = "hasAcceptedDisclaimer"
   @ObservationIgnored private let isOpenSeaMapOverlayEnabledKey = "isOpenSeaMapOverlayEnabled"
-  @ObservationIgnored private let geoGarageUsernameKey = "geogarage_username"
   @ObservationIgnored private let pendingCAASDownloadsKey = "pendingCAASDownloads"
   @ObservationIgnored private let keychainManager: (any KeychainManaging)?
   @ObservationIgnored private let encodePendingCAASDownloads: @Sendable ([PendingCAASDownload]) throws -> Data
@@ -255,16 +253,6 @@ class PreferencesService: PreferencesServiceProtocol {
     didSet { defaults.set(isOpenSeaMapOverlayEnabled, forKey: isOpenSeaMapOverlayEnabledKey) }
   }
 
-  var geoGarageUsername: String? {
-    didSet {
-      if let value = geoGarageUsername {
-        defaults.set(value, forKey: geoGarageUsernameKey)
-      } else {
-        defaults.removeObject(forKey: geoGarageUsernameKey)
-      }
-    }
-  }
-
   @ObservationIgnored
   nonisolated(unsafe) private var customerIDDidChangeContinuations: [UUID: AsyncStream<Void>.Continuation] = [:]
 
@@ -289,27 +277,13 @@ class PreferencesService: PreferencesServiceProtocol {
     }
   }
 
-  /// Hydrates `geoGarageCustomerID` asynchronously from Keychain at startup,
-  /// migrating any legacy UserDefaults value one-shot if Keychain is empty.
-  /// Returns `.deferredForProtectedData` without clearing in-memory or legacy state if Keychain is locked.
+  /// Hydrates `geoGarageCustomerID` asynchronously from Keychain at startup.
+  /// Returns `.deferredForProtectedData` without clearing in-memory state if Keychain is locked.
   @discardableResult
   func loadGeoGarageCustomerID() async -> KeychainHydrationStatus {
     guard let keychainManager else { return .hydrated }
-    let legacyCustomerIDKey = "geogarage_customer_id"
     do {
-      if let customerID = try await keychainManager.retrieveValidToken(for: GeoGarageKeychainKeys.customerID) {
-        self.geoGarageCustomerID = customerID
-        return .hydrated
-      }
-
-      if let legacyID = defaults.string(forKey: legacyCustomerIDKey)?.trimmingCharacters(in: .whitespacesAndNewlines),
-         !legacyID.isEmpty {
-        try await keychainManager.save(token: legacyID, for: GeoGarageKeychainKeys.customerID)
-        self.geoGarageCustomerID = legacyID
-        defaults.removeObject(forKey: legacyCustomerIDKey)
-      } else {
-        self.geoGarageCustomerID = nil
-      }
+      self.geoGarageCustomerID = try await keychainManager.retrieveValidToken(for: GeoGarageKeychainKeys.customerID)
       return .hydrated
     } catch {
       if error.isInteractionNotAllowed {
@@ -454,7 +428,6 @@ class PreferencesService: PreferencesServiceProtocol {
     self.gloveModeEnabled = defaults.bool(forKey: gloveModeEnabledKey)
     self.hasAcceptedDisclaimer = defaults.bool(forKey: hasAcceptedDisclaimerKey)
     self.isOpenSeaMapOverlayEnabled = defaults.bool(forKey: isOpenSeaMapOverlayEnabledKey)
-    self.geoGarageUsername = defaults.string(forKey: geoGarageUsernameKey)
     self.geoGarageCustomerID = nil
 
     if let data = defaults.data(forKey: pendingCAASDownloadsKey),
@@ -542,7 +515,6 @@ class PreferencesService: PreferencesServiceProtocol {
     gloveModeEnabled = false
     hasAcceptedDisclaimer = false
     isOpenSeaMapOverlayEnabled = false
-    geoGarageUsername = nil
     geoGarageCustomerID = nil
     pendingCAASDownloads = []
     defaults.removeObject(forKey: pendingCAASDownloadsKey)

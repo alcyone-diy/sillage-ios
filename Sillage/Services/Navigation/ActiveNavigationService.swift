@@ -52,9 +52,6 @@ public enum ActiveRouteEvent: Sendable, Equatable {
 @Observable
 public final class ActiveNavigationService {
 
-  /// Legacy `UserDefaults` key migrated one-shot into SQLite `active_navigation` during bootstrap.
-  public static let legacyGoToWaypointDefaultsKey = "goToWaypointID"
-
   // MARK: - Observable Domain State
 
   public private(set) var activeNavigation: ActiveNavigation? {
@@ -172,7 +169,7 @@ public final class ActiveNavigationService {
   // MARK: - Pure Initializers
 
   /// Designated pure initializer (zero I/O, zero database queries, zero asynchronous tasks).
-  /// Call `start(legacyDefaults:)` during `AppEnvironment.bootstrap()` after `RouteService.start()`
+  /// Call `start()` during `AppEnvironment.bootstrap()` after `RouteService.start()`
   /// to hydrate persisted state and start streams.
   public init(
     databaseManager: DatabaseManager,
@@ -222,17 +219,13 @@ public final class ActiveNavigationService {
 
   // MARK: - Lifecycle
 
-  /// Hydrates any persisted active route or Go To leg from SQLite (including one-shot migration from legacy
-  /// `UserDefaults` if present) and starts observing both GRDB Go To waypoint changes and `InstrumentState`.
+  /// Hydrates any persisted active route or Go To leg from SQLite and starts observing both GRDB
+  /// Go To waypoint changes and `InstrumentState`.
   ///
   /// Must be called after `RouteService.start()` so a persisted active route can be validated against live routes.
-  public func start(legacyDefaults: UserDefaults? = nil) async {
+  public func start() async {
     guard !isStarted else { return }
     isStarted = true
-
-    if let legacyDefaults {
-      await migrateLegacyUserDefaultsIfNeeded(defaults: legacyDefaults)
-    }
 
     do {
       let persisted = try await databaseManager.reader.read { db in
@@ -844,7 +837,7 @@ public final class ActiveNavigationService {
     setActiveNavigation(nil, persistRouteChange: true)
   }
 
-  // MARK: - Stream Emission & Legacy Migration
+  // MARK: - Stream Emission
 
   private func emitActivation(_ activation: ActiveNavigationActivation) {
     for continuation in activationContinuations.values {
@@ -855,36 +848,6 @@ public final class ActiveNavigationService {
   private func emitRouteEvent(_ event: ActiveRouteEvent) {
     for continuation in routeEventContinuations.values {
       continuation.yield(event)
-    }
-  }
-
-  private func migrateLegacyUserDefaultsIfNeeded(defaults: UserDefaults) async {
-    guard let legacyID = defaults.string(forKey: Self.legacyGoToWaypointDefaultsKey),
-          !legacyID.isEmpty else {
-      return
-    }
-
-    let initialOrigin = ActiveLegEvaluator.eligibleOriginCoordinate(from: resolveCurrentInstrumentState())
-    let now = dateProvider()
-
-    do {
-      try await databaseManager.write { db in
-        let hasExistingNavigation = try ActiveNavigationRecord.exists(db, key: ActiveNavigationRecord.singletonID)
-          || ActiveRouteRecord.exists(db, key: ActiveRouteRecord.singletonID)
-        guard !hasExistingNavigation, try WaypointRecord.exists(db, key: legacyID) else {
-          return
-        }
-        let migratedRecord = ActiveNavigationRecord(
-          waypoint_id: legacyID,
-          originCoordinate: initialOrigin,
-          activatedAt: now
-        )
-        try migratedRecord.insert(db)
-      }
-      defaults.removeObject(forKey: Self.legacyGoToWaypointDefaultsKey)
-      Logger.navigation.info("Migrated legacy UserDefaults goToWaypointID (\(legacyID, privacy: .public)) into SQLite active_navigation.")
-    } catch {
-      Logger.database.error("Failed to migrate legacy goToWaypointID to SQLite: \(error.localizedDescription, privacy: .public)")
     }
   }
 }
