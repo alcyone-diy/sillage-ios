@@ -13,6 +13,10 @@ import OSLog
 import CoreLocation
 @MainActor
 struct CommandPanelView: View {
+  let trackService: TrackService
+  let checklistCatalogService: ChecklistCatalogService
+  let checklistSessionService: ChecklistSessionService
+
   @Environment(PanelManagerViewModel.self) private var viewModel
   @Environment(ChartViewModel.self) private var chartViewModel
   @Environment(SavedTrackDisplayViewModel.self) private var savedTrackDisplayViewModel
@@ -241,7 +245,7 @@ struct CommandPanelView: View {
     case .settings:
       SettingsView()
     case .tracks:
-      TracksManagerView()
+      TracksManagerView(trackService: trackService)
     case .waypoints:
       WaypointListView()
     case .routes:
@@ -257,7 +261,7 @@ struct CommandPanelView: View {
       TrackDetailView(
         sessionID: sessionID,
         session: session,
-        trackService: appEnvironment.trackService,
+        trackService: trackService,
         trackRecordingService: trackRecordingService,
         onViewRequested: { id in
           guard let framing = try await savedTrackDisplayViewModel.loadAndDisplaySavedTrack(sessionID: id) else { return }
@@ -324,22 +328,22 @@ struct CommandPanelView: View {
 #endif
     case .checklists:
       ChecklistTemplateListView(
-        catalogService: appEnvironment.checklistCatalogService,
-        sessionService: appEnvironment.checklistSessionService
+        catalogService: checklistCatalogService,
+        sessionService: checklistSessionService
       )
     case .checklistCategories:
-      ChecklistCategoryListView(catalogService: appEnvironment.checklistCatalogService)
+      ChecklistCategoryListView(catalogService: checklistCatalogService)
     case .checklistCategoryDetail(let payload):
       ChecklistCategoryDetailView(
         payload: payload,
-        catalogService: appEnvironment.checklistCatalogService
+        catalogService: checklistCatalogService
       )
     case .checklistTemplateDetail(let payload):
       let panelViewModel = viewModel
       ChecklistTemplateDetailView(
         payload: payload,
-        catalogService: appEnvironment.checklistCatalogService,
-        sessionService: appEnvironment.checklistSessionService,
+        catalogService: checklistCatalogService,
+        sessionService: checklistSessionService,
         onOpenSession: { [weak panelViewModel] session in
           guard let panelViewModel else { return }
           let destination = PanelManagerViewModel.CommandDestination.checklistSession(session)
@@ -356,8 +360,8 @@ struct CommandPanelView: View {
       let panelViewModel = viewModel
       ChecklistSessionView(
         payload: payload,
-        catalogService: appEnvironment.checklistCatalogService,
-        sessionService: appEnvironment.checklistSessionService,
+        catalogService: checklistCatalogService,
+        sessionService: checklistSessionService,
         locationProvider: { [weak environment] in
           environment?.lastKnownLocation
         },

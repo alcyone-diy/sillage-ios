@@ -1082,27 +1082,6 @@ final class AppEnvironment {
     return container.geoGarageDownloadRepository
   }
 
-  public var checklistCatalogService: ChecklistCatalogService {
-    guard case .ready(let container) = state else {
-      fatalError("CRITICAL: ChecklistCatalogService accessed before AppEnvironment is ready.")
-    }
-    return container.checklistCatalogService
-  }
-
-  public var checklistSessionService: ChecklistSessionService {
-    guard case .ready(let container) = state else {
-      fatalError("CRITICAL: ChecklistSessionService accessed before AppEnvironment is ready.")
-    }
-    return container.checklistSessionService
-  }
-
-  public var trackService: TrackService {
-    guard case .ready(let container) = state else {
-      fatalError("CRITICAL: TrackService accessed before AppEnvironment is ready.")
-    }
-    return container.trackService
-  }
-
   var lastKnownLocation: NavigationFix? {
     guard case .ready(let container) = state else { return nil }
     return container.positioningService.lastKnownLocation

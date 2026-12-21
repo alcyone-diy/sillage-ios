@@ -12,13 +12,15 @@ import SwiftUI
 
 @MainActor
 struct TracksManagerView: View {
+  let trackService: TrackService
+
   @Environment(\.marineTheme) private var marineTheme
   @Environment(TrackRecordingService.self) private var trackRecordingService
   
   var body: some View {
     List {
       TrackControlView()
-      TrackListView()
+      TrackListView(trackService: trackService)
     }
     .listStyle(.insetGrouped)
     .marineListBackground()

@@ -13,7 +13,8 @@ import OSLog
 
 @MainActor
 struct TrackListView: View {
-  @Environment(AppEnvironment.self) private var appEnvironment
+  let trackService: TrackService
+
   @Environment(TrackRecordingService.self) private var trackRecordingService
   @Environment(ChartViewModel.self) private var chartViewModel
   @Environment(SavedTrackDisplayViewModel.self) private var savedTrackDisplayViewModel
@@ -90,7 +91,7 @@ struct TrackListView: View {
       Button("Delete", role: .destructive) {
         viewModel.deleteSession(
           session,
-          trackService: appEnvironment.trackService,
+          trackService: trackService,
           trackRecordingService: trackRecordingService
         )
       }
@@ -112,7 +113,7 @@ struct TrackListView: View {
       Text(error.localizedDescription)
     }
     .task {
-      await viewModel.observe(trackService: appEnvironment.trackService)
+      await viewModel.observe(trackService: trackService)
     }
   }
 

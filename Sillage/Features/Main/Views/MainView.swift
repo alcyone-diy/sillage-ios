@@ -13,6 +13,10 @@ import CoreLocation
 import OSLog
 
 struct ContentView: View {
+  let trackService: TrackService
+  let checklistCatalogService: ChecklistCatalogService
+  let checklistSessionService: ChecklistSessionService
+
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @Environment(\.verticalSizeClass) private var verticalSizeClass
   @Environment(AppViewModel.self) private var appViewModel
@@ -499,7 +503,7 @@ struct ContentView: View {
       appViewModel.pendingNotificationIntent = nil
     }
     .task {
-      await checklistOverlayViewModel.observe(service: appEnvironment.checklistSessionService)
+      await checklistOverlayViewModel.observe(service: checklistSessionService)
     }
     #if DEBUG
     .task {
@@ -636,7 +640,7 @@ struct ContentView: View {
     NavigationStack(path: $checklistOverlayViewModel.navigationPath) {
       ActiveChecklistListView(
         viewModel: checklistOverlayViewModel,
-        sessionService: appEnvironment.checklistSessionService
+        sessionService: checklistSessionService
       )
       .navigationDestination(for: ChecklistOverlayDestination.self) { destination in
         switch destination {
@@ -645,8 +649,8 @@ struct ContentView: View {
           let overlayViewModel = self.checklistOverlayViewModel
           ChecklistSessionView(
             payload: route,
-            catalogService: appEnvironment.checklistCatalogService,
-            sessionService: appEnvironment.checklistSessionService,
+            catalogService: checklistCatalogService,
+            sessionService: checklistSessionService,
             locationProvider: { [weak environment] in
               environment?.lastKnownLocation
             },
@@ -661,8 +665,8 @@ struct ContentView: View {
           let overlayViewModel = self.checklistOverlayViewModel
           ChecklistTemplateDetailView(
             templateId: templateId,
-            catalogService: appEnvironment.checklistCatalogService,
-            sessionService: appEnvironment.checklistSessionService,
+            catalogService: checklistCatalogService,
+            sessionService: checklistSessionService,
             startEditable: startEditable,
             onOpenSession: { [weak overlayViewModel] session in
               guard let overlayViewModel else { return }
@@ -775,7 +779,11 @@ struct ContentView: View {
     Group {
       switch panelManagerViewModel.activePanel {
       case .command:
-        CommandPanelView()
+        CommandPanelView(
+          trackService: trackService,
+          checklistCatalogService: checklistCatalogService,
+          checklistSessionService: checklistSessionService
+        )
       case .none:
         EmptyView()
       }

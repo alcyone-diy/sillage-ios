@@ -102,9 +102,9 @@ final class AppEnvironmentTests: XCTestCase {
     XCTAssertEqual(ObjectIdentifier(container.preferencesService), ObjectIdentifier(testPreferencesService))
     XCTAssertTrue(container.geoGarageLayerRepository.layers.isEmpty)
 
-    let seededTemplates = try await environment.checklistCatalogService.fetchTemplates()
+    let seededTemplates = try await container.checklistCatalogService.fetchTemplates()
     XCTAssertEqual(seededTemplates.count, 4)
-    let recentSessions = try await environment.checklistSessionService.fetchRecentSessions(limit: 5)
+    let recentSessions = try await container.checklistSessionService.fetchRecentSessions(limit: 5)
     XCTAssertTrue(recentSessions.isEmpty)
   }
 

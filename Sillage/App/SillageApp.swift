@@ -77,19 +77,23 @@ struct SillageApp: App {
           appDelegate.startOrRetryBootstrap()
         }
       case .ready(let container):
-        MainAppView()
-          .onAppear {
-            container.appViewModel.isReady = true
-            container.appViewModel.processDeferredIntent()
-            if scenePhase == .background {
-              container.chartOverlayViewModel.pauseForBackground()
-              container.chartViewModel.pauseForBackground()
-            } else {
-              container.chartOverlayViewModel.resumeFromBackground()
-              container.chartViewModel.resumeFromBackground()
-            }
+        MainAppView(
+          trackService: container.trackService,
+          checklistCatalogService: container.checklistCatalogService,
+          checklistSessionService: container.checklistSessionService
+        )
+        .onAppear {
+          container.appViewModel.isReady = true
+          container.appViewModel.processDeferredIntent()
+          if scenePhase == .background {
+            container.chartOverlayViewModel.pauseForBackground()
+            container.chartViewModel.pauseForBackground()
+          } else {
+            container.chartOverlayViewModel.resumeFromBackground()
+            container.chartViewModel.resumeFromBackground()
           }
-          .appContainerEnvironment(container)
+        }
+        .appContainerEnvironment(container)
       }
     }
     .environment(environment)
@@ -116,6 +120,10 @@ struct SillageApp: App {
 }
 
 struct MainAppView: View {
+  let trackService: TrackService
+  let checklistCatalogService: ChecklistCatalogService
+  let checklistSessionService: ChecklistSessionService
+
   @Environment(AppViewModel.self) private var appViewModel
 
   @AppStorage("hasAcceptedDisclaimer") private var hasAcceptedDisclaimer = false
@@ -123,7 +131,11 @@ struct MainAppView: View {
   var body: some View {
     Group {
       if hasAcceptedDisclaimer {
-        ContentView()
+        ContentView(
+          trackService: trackService,
+          checklistCatalogService: checklistCatalogService,
+          checklistSessionService: checklistSessionService
+        )
       } else {
         DisclaimerView()
       }
