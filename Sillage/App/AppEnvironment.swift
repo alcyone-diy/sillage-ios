@@ -78,7 +78,6 @@ final class AppEnvironment {
 
   private struct NavigationAndSensorServices {
     let positioningService: any PositioningService
-    let kinematicsService: VesselKinematicsService
     let instrumentDampingService: InstrumentDampingService<ContinuousClock>
     let notificationService: LocalNotificationService
     let permissionService: PermissionService
@@ -572,7 +571,6 @@ final class AppEnvironment {
       anchorService: anchorService,
       anchorAlertOrchestrator: anchorAlertOrchestrator,
       anchorLiveActivityController: anchorLiveActivityController,
-      kinematicsService: navServices.kinematicsService,
       appViewModel: appViewModel,
       chartViewModel: chartViewModel,
       chartOverlayViewModel: chartOverlayViewModel,
@@ -695,8 +693,16 @@ final class AppEnvironment {
         initialPausesLocationUpdatesAutomatically: initialPausesAutomatically
       )
 
+    // Why: Release always uses native CoreLocation Doppler COG/SOG directly; the position-based
+    // kinematics wrapper only exists in DEBUG for side-by-side sea trials.
+    #if DEBUG
     let kinematicsService = VesselKinematicsService(positioningService: positioningService)
-    let instrumentDampingService = InstrumentDampingService(positioningService: kinematicsService)
+    let telemetryPositioningService: any PositioningService = kinematicsService
+    #else
+    let telemetryPositioningService: any PositioningService = positioningService
+    #endif
+
+    let instrumentDampingService = InstrumentDampingService(positioningService: telemetryPositioningService)
 
     #if DEBUG
     DebugBootstrapper.bindDeveloperSettings(
@@ -751,7 +757,7 @@ final class AppEnvironment {
     }
 
     let trackRecordingService = TrackRecordingService(
-      positioningService: kinematicsService,
+      positioningService: telemetryPositioningService,
       databaseManager: databaseManager,
       preferencesService: preferencesService,
       messageService: messageService
@@ -767,7 +773,6 @@ final class AppEnvironment {
 
     return NavigationAndSensorServices(
       positioningService: positioningService,
-      kinematicsService: kinematicsService,
       instrumentDampingService: instrumentDampingService,
       notificationService: notificationService,
       permissionService: permissionService,

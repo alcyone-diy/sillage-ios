@@ -8,6 +8,7 @@
 //  See LICENSE file in the project root for full license information.
 //
 
+#if DEBUG
 import Foundation
 import CoreLocation
 
@@ -246,3 +247,4 @@ public actor PositionBasedVelocityCalculator {
     wasMoving = false
   }
 }
+#endif

@@ -8,14 +8,15 @@
 //  See LICENSE file in the project root for full license information.
 //
 
+#if DEBUG
 import Foundation
 import OSLog
 
 // MARK: - COG & SOG Calculation Source
 
 public enum COGSOGCalculationSource: String, CaseIterable, Sendable {
-  case sillage = "sillage"
   case iOS = "iOS"
+  case sillage = "sillage"
 }
 
 /// Domain service responsible for computing vessel kinematic telemetry (COG and SOG).
@@ -71,7 +72,7 @@ final class VesselKinematicsService: PositioningService {
 
   init(
     positioningService: PositioningService,
-    calculationSource: COGSOGCalculationSource = .sillage,
+    calculationSource: COGSOGCalculationSource = .iOS,
     noiseMultiplier: Double = 0.35,
     velocityWindowDuration: TimeInterval = 4.0,
     calculator: PositionBasedVelocityCalculator? = nil
@@ -246,3 +247,4 @@ final class VesselKinematicsService: PositioningService {
     positioningService.removeDistanceFilter(for: identifier)
   }
 }
+#endif

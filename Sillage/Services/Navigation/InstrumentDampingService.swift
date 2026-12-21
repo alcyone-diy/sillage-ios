@@ -40,7 +40,7 @@ final class InstrumentDampingService<C: Clock & Sendable> where C.Duration == Du
   @ObservationIgnored private var continuations = [UUID: AsyncStream<InstrumentState>.Continuation]()
   
   private let positioningService: PositioningService
-  public var cogDampingDuration: TimeInterval = 4.0
+  public var cogDampingDuration: TimeInterval = 2.0
   private let clock: C
   private let dateProvider: @Sendable () -> Date
   
@@ -228,7 +228,10 @@ final class InstrumentDampingService<C: Clock & Sendable> where C.Duration == Du
         }
         
         if courseOverGroundBuffer.isEmpty {
-          finalCourseOverGround = lastSmoothedCourseOverGround
+          // Why: once every buffered course has aged out without a fresh valid COG,
+          // report invalid rather than freezing the previous heading indefinitely.
+          finalCourseOverGround = nil
+          lastSmoothedCourseOverGround = nil
         } else {
           var sumX = 0.0
           var sumY = 0.0

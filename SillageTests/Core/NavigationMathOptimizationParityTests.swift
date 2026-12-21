@@ -94,6 +94,7 @@ struct NavigationMathOptimizationParityTests {
 
   // MARK: - PositionBasedVelocityCalculator Anti-Meridian & Non-Finite Guards
 
+  #if DEBUG
   @Test("PositionBasedVelocityCalculator wraps longitude across ±180° and rejects invalid or huge coordinates")
   func velocityCalculatorAntiMeridianAndNonFinite() async throws {
     let calculator = PositionBasedVelocityCalculator()
@@ -154,6 +155,7 @@ struct NavigationMathOptimizationParityTests {
     #expect(abs(westSOG - 11.12) < 0.2)
     #expect(abs(westCOG - 270.0) < 0.5)
   }
+  #endif
 
   // MARK: - HeadingVectorPredictor Hoisted Rhumb Parity
 

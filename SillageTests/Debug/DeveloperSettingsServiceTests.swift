@@ -25,10 +25,10 @@ struct DeveloperSettingsServiceTests {
     let defaults = makeTestDefaults()
     let service = DeveloperSettingsService(defaults: defaults)
 
-    #expect(service.cogSogCalculationSource == .sillage)
+    #expect(service.cogSogCalculationSource == .iOS)
     #expect(service.noiseMultiplier == 0.35)
     #expect(service.velocityWindowDuration == 4.0)
-    #expect(service.cogDampingDuration == 4.0)
+    #expect(service.cogDampingDuration == 2.0)
     #expect(service.pausesLocationUpdatesAutomatically == false)
   }
 
@@ -37,13 +37,13 @@ struct DeveloperSettingsServiceTests {
     let defaults = makeTestDefaults()
     let service = DeveloperSettingsService(defaults: defaults)
 
-    service.cogSogCalculationSource = .iOS
+    service.cogSogCalculationSource = .sillage
     service.noiseMultiplier = 2.5
     service.velocityWindowDuration = 2.5
     service.cogDampingDuration = 0.0
     service.pausesLocationUpdatesAutomatically = true
 
-    #expect(service.cogSogCalculationSource == .iOS)
+    #expect(service.cogSogCalculationSource == .sillage)
     #expect(service.noiseMultiplier == 2.5)
     #expect(service.velocityWindowDuration == 2.5)
     #expect(service.cogDampingDuration == 0.0)
@@ -51,7 +51,7 @@ struct DeveloperSettingsServiceTests {
 
     // Re-instantiate from same defaults
     let reloaded = DeveloperSettingsService(defaults: defaults)
-    #expect(reloaded.cogSogCalculationSource == .iOS)
+    #expect(reloaded.cogSogCalculationSource == .sillage)
     #expect(reloaded.noiseMultiplier == 2.5)
     #expect(reloaded.velocityWindowDuration == 2.5)
     #expect(reloaded.cogDampingDuration == 0.0)
@@ -63,7 +63,7 @@ struct DeveloperSettingsServiceTests {
     let defaults = makeTestDefaults()
     let service = DeveloperSettingsService(defaults: defaults)
 
-    service.cogSogCalculationSource = .iOS
+    service.cogSogCalculationSource = .sillage
     service.noiseMultiplier = 3.0
     service.velocityWindowDuration = 8.0
     service.cogDampingDuration = 1.0
@@ -71,10 +71,10 @@ struct DeveloperSettingsServiceTests {
 
     service.resetAllToDefaults()
 
-    #expect(service.cogSogCalculationSource == .sillage)
+    #expect(service.cogSogCalculationSource == .iOS)
     #expect(service.noiseMultiplier == 0.35)
     #expect(service.velocityWindowDuration == 4.0)
-    #expect(service.cogDampingDuration == 4.0)
+    #expect(service.cogDampingDuration == 2.0)
     #expect(service.pausesLocationUpdatesAutomatically == false)
   }
 }

@@ -35,7 +35,6 @@ extension AppEnvironment {
     let anchorService: AnchorService
     let anchorAlertOrchestrator: any AnchorAlertOrchestrating
     let anchorLiveActivityController: AnchorLiveActivityController
-    let kinematicsService: VesselKinematicsService
 
     let appViewModel: AppViewModel
     let chartViewModel: ChartViewModel

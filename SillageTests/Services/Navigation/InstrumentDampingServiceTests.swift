@@ -937,5 +937,56 @@ struct InstrumentDampingServiceTests {
     #expect(abs((counter.lastSOG ?? 0) - 6.0) < 0.01)
   }
 
+  @Test("Missing COG past damping window clears smoothedCOG and flags .invalid instead of freezing")
+  @MainActor
+  func testMissingCOGPastDampingWindowFlagsInvalid() async throws {
+    let positioning = MockPositioningService()
+    let clock = TestClock()
+    let service = Self.makeService(positioning, clock)
+    service.cogDampingDuration = 2.0
+    service.start()
+    defer { service.stop() }
+
+    // 1. Vessel moving with a valid COG establishes an active heading in the damping buffer.
+    positioning.continuation.yield(.active(Self.makeFix(speed: 5.0, cog: 90.0)))
+    try await waitFor { service.state?.courseState == .active }
+    let initialCOG = try #require(service.state?.smoothedCOG?.converted(to: .degrees).value)
+    #expect(abs(initialCOG - 90.0) < 0.1)
+
+    // 2. Brief single-fix COG glitch inside the 2 s damping window coasts on the buffered heading.
+    // Use a distinct speed so the UI throttle emits an updated state, proving the nil-COG fix was processed.
+    await clock.advance(by: .seconds(1.1))
+    let transientNilCOGFix = NavigationFix(
+      coordinate: CLLocationCoordinate2D(latitude: 45, longitude: 45),
+      horizontalAccuracy: Measurement(value: 5, unit: .meters),
+      courseOverGround: nil,
+      courseOverGroundAccuracy: nil,
+      speedOverGround: Measurement(value: 6.0, unit: .knots),
+      speedOverGroundAccuracy: nil,
+      timestamp: Self.referenceDate
+    )
+    positioning.continuation.yield(.active(transientNilCOGFix))
+    try await waitFor {
+      guard let sog = service.state?.smoothedSOG?.converted(to: .knots).value else { return false }
+      return abs(sog - 6.0) < 0.01
+    }
+    #expect(service.state?.courseState == .active)
+    let coastedCOG = try #require(service.state?.smoothedCOG?.converted(to: .degrees).value)
+    #expect(abs(coastedCOG - 90.0) < 0.1)
+
+    // 3. Past the 2 s damping window with still no valid COG, the buffer ages out: COG must become nil (.invalid), not stay frozen at 90°.
+    await clock.advance(by: .seconds(1.5))
+    positioning.continuation.yield(.active(transientNilCOGFix))
+    try await waitFor { service.state?.courseState == .invalid }
+    #expect(service.state?.smoothedCOG == nil)
+
+    // 4. Once a fresh valid COG arrives, courseState returns to .active with the new heading.
+    await clock.advance(by: .seconds(1.1))
+    positioning.continuation.yield(.active(Self.makeFix(speed: 5.0, cog: 210.0)))
+    try await waitFor { service.state?.courseState == .active }
+    let recoveredCOG = try #require(service.state?.smoothedCOG?.converted(to: .degrees).value)
+    #expect(abs(recoveredCOG - 210.0) < 0.1)
+  }
+
   private enum StubError: Error { case lost }
 }

@@ -45,7 +45,7 @@ final class DeveloperSettingsService {
   }
 
   var cogSogCalculationSource: COGSOGCalculationSource {
-    get { COGSOGCalculationSource(rawValue: rawCOGSOGCalculationSource) ?? .sillage }
+    get { COGSOGCalculationSource(rawValue: rawCOGSOGCalculationSource) ?? .iOS }
     set { rawCOGSOGCalculationSource = newValue.rawValue }
   }
 
@@ -73,20 +73,20 @@ final class DeveloperSettingsService {
     let resolvedDefaults = defaults ?? UserDefaults(suiteName: "com.alcyonesillage.debug") ?? .standard
     self.defaults = resolvedDefaults
 
-    self.rawCOGSOGCalculationSource = resolvedDefaults.string(forKey: cogSogCalculationSourceKey) ?? COGSOGCalculationSource.sillage.rawValue
+    self.rawCOGSOGCalculationSource = resolvedDefaults.string(forKey: cogSogCalculationSourceKey) ?? COGSOGCalculationSource.iOS.rawValue
     self.rawNoiseMultiplier = resolvedDefaults.object(forKey: noiseMultiplierKey) as? Double ?? 0.35
 
     self.rawVelocityWindowDuration = resolvedDefaults.object(forKey: velocityWindowDurationKey) as? Double ?? 4.0
-    self.rawCOGDampingDuration = resolvedDefaults.object(forKey: cogDampingDurationKey) as? Double ?? 4.0
+    self.rawCOGDampingDuration = resolvedDefaults.object(forKey: cogDampingDurationKey) as? Double ?? 2.0
     self.rawPausesLocationUpdatesAutomatically = resolvedDefaults.bool(forKey: pausesLocationUpdatesAutomaticallyKey)
   }
 
   func resetAllToDefaults() {
     defaults.removePersistentDomain(forName: suiteName)
-    self.rawCOGSOGCalculationSource = COGSOGCalculationSource.sillage.rawValue
+    self.rawCOGSOGCalculationSource = COGSOGCalculationSource.iOS.rawValue
     self.rawNoiseMultiplier = 0.35
     self.rawVelocityWindowDuration = 4.0
-    self.rawCOGDampingDuration = 4.0
+    self.rawCOGDampingDuration = 2.0
     self.rawPausesLocationUpdatesAutomatically = false
   }
 }

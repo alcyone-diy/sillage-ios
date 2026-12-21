@@ -8,6 +8,7 @@
 //  See LICENSE file in the project root for full license information.
 //
 
+#if DEBUG
 import Testing
 import Foundation
 import CoreLocation
@@ -464,3 +465,4 @@ struct PositionBasedVelocityCalculatorTests {
     #expect(estimateAt4s.courseOverGround != nil)
   }
 }
+#endif

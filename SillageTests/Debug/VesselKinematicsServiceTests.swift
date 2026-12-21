@@ -8,6 +8,7 @@
 //  See LICENSE file in the project root for full license information.
 //
 
+#if DEBUG
 import Testing
 import Foundation
 import CoreLocation
@@ -67,6 +68,7 @@ struct VesselKinematicsServiceTests {
       positioningService: mockPositioning
     )
 
+    #expect(service.calculationSource == .iOS)
     #expect(mockPositioning.requestLocationUpdatesCallCount == 0)
 
     let token = service.requestLocationUpdates()
@@ -232,3 +234,4 @@ struct VesselKinematicsServiceTests {
     #expect(out2.courseOverGround == nil)
   }
 }
+#endif
