@@ -632,10 +632,10 @@ struct GeoGarageOfflineCoordinatorTests {
     try await keychain.save(token: secret, for: GeoGaragePartnerSecretService.keychainAccount)
     preferences.geoGarageCustomerID = customerID
 
-    // Create two genuine SQLCipher v3 MBTiles files in a temporary Documents subdirectory.
-    let documentsDir = try #require(FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first)
+    // Create two genuine SQLCipher v3 MBTiles files in a temporary Application Support subdirectory.
+    let appSupportDir = try #require(FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first)
     let subdirName = "TestBatchV3_\(UUID().uuidString)"
-    let tempDir = documentsDir.appendingPathComponent(subdirName, isDirectory: true)
+    let tempDir = appSupportDir.appendingPathComponent(subdirName, isDirectory: true)
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer {
       try? FileManager.default.removeItem(at: tempDir)

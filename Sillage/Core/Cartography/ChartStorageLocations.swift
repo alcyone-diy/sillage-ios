@@ -12,7 +12,7 @@ import Foundation
 import OSLog
 
 /// Single source of truth for offline chart storage directories, iCloud backup exclusion,
-/// legacy GeoGarage migration, and sandbox-safe path resolution.
+/// and sandbox-safe path resolution.
 public nonisolated enum ChartStorageLocations {
   public static let chartsFolderName = "Charts"
   public static let geoGarageFolderName = "GeoGarage"
@@ -128,74 +128,11 @@ public nonisolated enum ChartStorageLocations {
     return destinationURL
   }
 
-  /// Best-effort migration moving legacy GeoGarage `.mbtiles` from `Documents/GeoGarage/` into
-  /// `Library/Application Support/GeoGarage/` so licensed charts stay hidden from `UIFileSharingEnabled`
-  /// and excluded from iCloud backups. Never throws so app startup is never blocked at sea.
-  public static func migrateLegacyGeoGarageChartsIfNeeded(
-    fromDocuments documentsDirectory: URL,
-    toApplicationSupport applicationSupportDirectory: URL,
-    fileManager: FileManager = .default
-  ) {
-    let legacyDir = documentsDirectory.appendingPathComponent(geoGarageFolderName, isDirectory: true)
-    guard fileManager.fileExists(atPath: legacyDir.path) else { return }
-
-    let destinationDir: URL
-    do {
-      destinationDir = try prepareGeoGarageDirectory(in: applicationSupportDirectory, fileManager: fileManager)
-    } catch {
-      Logger.storage.error(
-        "Failed to prepare Application Support GeoGarage directory for migration: \(error.localizedDescription, privacy: .public)"
-      )
-      return
-    }
-
-    guard let items = try? fileManager.contentsOfDirectory(
-      at: legacyDir,
-      includingPropertiesForKeys: nil,
-      options: []
-    ) else { return }
-
-    for sourceURL in items {
-      let destinationURL = destinationDir.appendingPathComponent(sourceURL.lastPathComponent)
-      if fileManager.fileExists(atPath: destinationURL.path) {
-        // Destination already migrated (e.g., interrupted previous run); drop duplicate legacy copy.
-        do {
-          try fileManager.removeItem(at: sourceURL)
-          Logger.storage.info(
-            "Removed duplicate legacy GeoGarage file \(sourceURL.lastPathComponent, privacy: .public)"
-          )
-        } catch {
-          Logger.storage.error(
-            "Failed to remove duplicate legacy GeoGarage file \(sourceURL.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)"
-          )
-        }
-        continue
-      }
-
-      do {
-        try fileManager.moveItem(at: sourceURL, to: destinationURL)
-        Logger.storage.info(
-          "Migrated legacy GeoGarage file \(sourceURL.lastPathComponent, privacy: .public) to Application Support"
-        )
-      } catch {
-        Logger.storage.error(
-          "Failed to migrate legacy GeoGarage file \(sourceURL.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)"
-        )
-      }
-    }
-
-    if let remaining = try? fileManager.contentsOfDirectory(atPath: legacyDir.path), remaining.isEmpty {
-      try? fileManager.removeItem(at: legacyDir)
-    }
-  }
-
   /// Resolves a stored GeoGarage `relativePath` (e.g., `"GeoGarage/<file>.mbtiles"`) inside
-  /// `Library/Application Support/`, falling back to `Documents/` when a legacy file has not yet
-  /// been migrated.
+  /// `Library/Application Support/`.
   public static func resolveGeoGarageFileURL(
     relativePath: String,
     applicationSupportDirectory: URL? = nil,
-    documentsDirectory: URL? = nil,
     fileManager: FileManager = .default
   ) -> URL? {
     let cleanRelative: String
@@ -208,19 +145,7 @@ public nonisolated enum ChartStorageLocations {
 
     let appSupportURL = applicationSupportDirectory
       ?? fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-    let docsURL = documentsDirectory
-      ?? fileManager.urls(for: .documentDirectory, in: .userDomainMask).first
 
-    let primaryURL = appSupportURL?.appendingPathComponent(cleanRelative)
-    if let primaryURL, fileManager.fileExists(atPath: primaryURL.path) {
-      return primaryURL
-    }
-
-    if let legacyURL = docsURL?.appendingPathComponent(cleanRelative),
-       fileManager.fileExists(atPath: legacyURL.path) {
-      return legacyURL
-    }
-
-    return primaryURL ?? docsURL?.appendingPathComponent(cleanRelative)
+    return appSupportURL?.appendingPathComponent(cleanRelative)
   }
 }

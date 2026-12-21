@@ -220,8 +220,7 @@ nonisolated struct OfflineChartDownload: Identifiable, Equatable, Sendable {
 
   // MARK: Helpers
 
-  /// Resolves the relative path into an absolute file URL within `Library/Application Support/`,
-  /// falling back to `Documents/` for legacy downloads that have not yet been migrated.
+  /// Resolves the relative path into an absolute file URL within `Library/Application Support/`.
   /// Dynamically reconstructs the absolute URL based on the current sandbox container
   /// to ensure persistence survives iOS sandbox container UUID rotations across app updates.
   func resolvedFileURL() -> URL? {

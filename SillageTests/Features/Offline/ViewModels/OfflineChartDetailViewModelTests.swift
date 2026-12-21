@@ -101,17 +101,17 @@ final class OfflineChartDetailViewModelTests: XCTestCase {
     let mockService = MockGeoGarageDownloadService()
     let chartID = UUID()
 
-    // Create a temporary dummy MBTiles file in Documents/Charts
-    guard let documentsDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
-      XCTFail("Documents directory unavailable")
+    // Create a temporary dummy MBTiles file in Application Support/GeoGarage
+    guard let appSupportDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+      XCTFail("Application Support directory unavailable")
       return
     }
 
-    let chartsDir = documentsDir.appendingPathComponent("Charts")
-    try FileManager.default.createDirectory(at: chartsDir, withIntermediateDirectories: true)
+    let geoGarageDir = appSupportDir.appendingPathComponent(ChartStorageLocations.geoGarageFolderName, isDirectory: true)
+    try FileManager.default.createDirectory(at: geoGarageDir, withIntermediateDirectories: true)
 
     let fileName = "test_chart_\(chartID.uuidString).mbtiles"
-    let fileURL = chartsDir.appendingPathComponent(fileName)
+    let fileURL = geoGarageDir.appendingPathComponent(fileName)
     let sampleData = Data(repeating: 0x42, count: 2048)
     try sampleData.write(to: fileURL)
 
@@ -124,7 +124,7 @@ final class OfflineChartDetailViewModelTests: XCTestCase {
       layerID: "ukho",
       layerName: "UKHO Solent",
       downloadDate: Date(),
-      relativePath: "Charts/\(fileName)",
+      relativePath: "\(ChartStorageLocations.geoGarageFolderName)/\(fileName)",
       md5: "098f6bcd4621d373cade4e832627b4f6",
       zoomMax: 12,
       boundsWKT: "POLYGON((-1.5 50.5, -1.0 50.5, -1.0 51.0, -1.5 51.0, -1.5 50.5))"

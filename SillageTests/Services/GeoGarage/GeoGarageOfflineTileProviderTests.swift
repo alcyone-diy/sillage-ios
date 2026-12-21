@@ -23,8 +23,8 @@ final class GeoGarageOfflineTileProviderTests: XCTestCase {
     try await super.setUp()
     let uniqueID = UUID().uuidString
     testSubdirName = "TestCharts_\(uniqueID)"
-    guard let docDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
-    let dir = docDir.appendingPathComponent(testSubdirName, isDirectory: true)
+    guard let appSupportDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
+    let dir = appSupportDir.appendingPathComponent(testSubdirName, isDirectory: true)
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     tempDirURL = dir
   }

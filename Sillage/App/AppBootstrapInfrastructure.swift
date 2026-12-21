@@ -16,10 +16,9 @@ import OSLog
 enum AppBootstrapInfrastructure {
 
   /// Ensures the `Charts/` and `GeoGarage/` folders exist and are excluded from iCloud backup,
-  /// migrates any legacy root `Documents/*.mbtiles` into `Documents/Charts/` and any legacy
-  /// `Documents/GeoGarage/` archives into `Application Support/GeoGarage/`, schedules background
-  /// creation of the user `ReadMe` file if absent, and schedules background cleanup of temporary
-  /// GPX exports.
+  /// moves any `.mbtiles` files placed directly in `Documents/` into `Documents/Charts/`,
+  /// schedules background creation of the user `ReadMe` file if absent, and schedules background
+  /// cleanup of temporary GPX exports.
   nonisolated static func setupFileSystem(
     documentsDirectory: URL? = nil,
     applicationSupportDirectory: URL? = nil,
@@ -44,11 +43,6 @@ enum AppBootstrapInfrastructure {
     if let appSupportURL = applicationSupportDirectory
       ?? fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
       try prepareGeoGarageDirectory(in: appSupportURL, fileManager: fileManager)
-      ChartStorageLocations.migrateLegacyGeoGarageChartsIfNeeded(
-        fromDocuments: docsURL,
-        toApplicationSupport: appSupportURL,
-        fileManager: fileManager
-      )
     } else {
       Logger.storage.error("❌ Application Support directory not found during filesystem bootstrap.")
     }
