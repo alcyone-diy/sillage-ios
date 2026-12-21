@@ -18,6 +18,7 @@ DRY_RUN=false
 DO_ARCHIVE=true
 DO_PUSH=false
 ALLOW_DIRTY=false
+AUTO_CONFIRM=false
 CUSTOM_BUILD=""
 
 # Help documentation
@@ -40,6 +41,7 @@ Options:
   --no-archive          Update version, commit and tag locally without building archive.
   --push                Push commit and tag to remote repository (default: off).
   --allow-dirty         Allow running even if uncommitted changes exist in working tree.
+  -y, --yes             Skip interactive version/build confirmation prompt.
   -h, --help            Show this help message.
 
 Examples:
@@ -70,6 +72,10 @@ while [ $# -gt 0 ]; do
       ;;
     --allow-dirty)
       ALLOW_DIRTY=true
+      shift
+      ;;
+    -y|--yes)
+      AUTO_CONFIRM=true
       shift
       ;;
     *)
@@ -143,6 +149,22 @@ fi
 if git rev-parse -q --verify "refs/tags/${TAG_NAME}" >/dev/null; then
   echo "Error: Tag '${TAG_NAME}' already exists in git!" >&2
   exit 1
+fi
+
+# Confirm marketing version and build number before modifying project/git
+if [ "$AUTO_CONFIRM" = false ]; then
+  echo ""
+  echo "⚠️  Verify Marketing Version '${MARKETING_VERSION}' (if already approved on App Store Connect, bump MARKETING_VERSION first)."
+  CONFIRM=""
+  read -r -p "Proceed with v${MARKETING_VERSION} (build ${NEW_BUILD})? [y/N] " CONFIRM || true
+  case "$CONFIRM" in
+    [yY]|[yY][eE][sS]|[oO]|[oO][uU][iI])
+      ;;
+    *)
+      echo "Aborted. No files, commits, or tags were modified."
+      exit 1
+      ;;
+  esac
 fi
 
 # 1. Update CURRENT_PROJECT_VERSION in project.pbxproj
