@@ -2,10 +2,14 @@
 
 ## 1. Core Philosophy: The Marine Environment
 Not a land-based app: the UI must work in rough seas, with wet fingers, vibrations, and high glare.
-- **Safety First:** Precision and reliability over aesthetics or optimization. Never trade safety barriers, sensor liveness, offline chart availability, or persistence durability for battery or speed.
+- **Safety First:** Precision and reliability over aesthetics or optimization. Never trade safety barriers, sensor liveness, offline chart availability, or persistence durability for battery or speed. Product-level non-negotiable guarantees live in `SAFETY_INVARIANTS.md`—read the relevant sections before planning, coding, or auditing any domain.
+- **Product Excellence:** Do the best possible job with the platform capabilities available whenever there is no negative trade-off (e.g., flushing state on termination hooks, surfacing clear status/countdowns, handling edge cases cleanly)—never settle for "good enough" when a more reliable experience is practically free.
 - **Fitts's Law:** Large touch targets (Glove Mode) are mandatory for critical actions.
 - **Progressive Disclosure:** Display only what is vital for the current context.
-- **Priority:** Safety > correctness > architecture > performance > style. Documented exceptions here (e.g., the §11 distance filter) are deliberate trade-offs that respect this order—do not "fix" them.
+- **Priority:** `Safety > correctness & accuracy > architecture > battery & performance > polish & style`.
+  - **Safety** means alarms fire reliably, downloaded/local charts render offline, degraded or stale sensors never masquerade as live data, and critical alerts are never blocked.
+  - **Architecture** stays above battery/performance because brittle shortcuts turn into safety and correctness bugs.
+  - **Battery** is still a real marine constraint (never leave unfiltered GNSS, background chart rendering, or idle polling running unnecessarily); deliberate battery trade-offs that affect behavior (e.g., the §11 free-navigation distance filter) must be approved and documented explicitly—do not "fix" them.
 - **Ask, Don't Bypass:** If a rule blocks the task or seems wrong for the case, ask the user instead of working around it.
 
 ## 2. Build, Test & Project Workflow
@@ -19,7 +23,7 @@ Not a land-based app: the UI must work in rough seas, with wet fingers, vibratio
 - **Tests:**
   - Swift Testing for new tests; `XCTest` only when an API or suite requires it. Unwrap with `#require` / `XCTUnwrap`.
   - `swift-clocks` (`TestClock`) for time-based tests; test time-bounded caches with an advancing clock across write/read boundaries.
-  - Changes to domain math, sensor handling, or alarm logic ship with tests for the relevant edges (e.g., `±180°`, poles, zero/`nil` SOG, stale or missing fixes, degraded accuracy). Alarm logic is tested on the "alarm fires" path, not only the happy path. Fix a bug by first writing a test that reproduces it.
+  - Changes to domain math, sensor handling, or alarm logic ship with tests for the relevant edges (e.g., `±180°`, poles, zero/`nil` SOG, stale or missing fixes, degraded accuracy). Alarm logic is tested on the "alarm fires" path, not only the happy path. Fix a bug by first writing a test that reproduces it; for bugs crossing layer boundaries, shared thresholds, or state machines, also add invariant/matrix tests across the real service chain (do not mask cross-layer threshold gaps with mocks).
 - **Definition of Done (code changes):** the project builds, tests pass, and the license check passes:
   - `xcodebuild -project Sillage.xcodeproj -scheme Sillage -destination 'platform=iOS Simulator,name=<an available iPhone, e.g. iPhone 18 Pro>' test`
   - `swift Scripts/check_license.swift --check`
@@ -114,11 +118,17 @@ Not a land-based app: the UI must work in rough seas, with wet fingers, vibratio
 - **Distance filter & heartbeat:**
   - `kCLDistanceFilterNone` only inside `CoreLocationPositioningService`. Consumers call `requestDistanceFilter(_:for:)` with `PositioningDistanceFilter` (finest wins; `.unfiltered` beats any distance; never encode "no filter" as `0`/`-1`). Infrastructure only applies the request.
   - Free navigation keeps a 5–10 m filter for battery. This respects Safety First: fixes ≥ 15 s old are flagged `.stale`, and silence detection is off because a quiet stream is indistinguishable from a stationary vessel.
-  - Only armed anchor watch (`"AnchorWatch"`, released on disarm) and active route/Go To (`"ActiveNavigation"` via `InstrumentDampingService.setHeartbeatRequested(_:for:)`, released on end) may request `.unfiltered`, so the 15 s watchdog can detect a frozen GNSS stream on a stationary vessel. Track Recording uses software filtering (`TrackFilters`). Watchdog invariants: `PositioningDistanceFilter.swift`, `InstrumentDampingService.swift`.
+  - Only armed anchor watch (`"AnchorWatch"`, released on disarm), active route/Go To (`"ActiveNavigation"` via `InstrumentDampingService.setHeartbeatRequested(_:for:)`, released on end), and track recording while awaiting its first fix (`"TrackRecording"` during `.waitingForFix`, relaxed on the first fix) may request `.unfiltered`, so the silence watchdog can detect a frozen GNSS stream or recover a stationary vessel. Track Recording otherwise uses software filtering (`TrackFilters`). Watchdog invariants: `PositioningDistanceFilter.swift`, `InstrumentDampingService.swift`.
 - **Background pause:** in `.background`, suspend only screen-only projections (`ChartOverlayViewModel`, camera auto-follow) and resync on `.active`; keep `InstrumentDampingService` and watchdogs running so instruments and alarms are live on wake.
 - **Lazy hydration:** a service that defers GPS subscription while inactive (e.g., `AnchorService`) hydrates from the latest fresh fix on activation, so degraded-accuracy warnings appear on a stationary vessel.
 - **No silent filtering:** sensors (location, NMEA) never drop degraded data, and overlays never deadband GPS accuracy polygon updates. Emit degraded states so ViewModels warn explicitly ("Fix Lost", poor-accuracy polygon).
 
-## 12. Agent Behavior
+## 12. Agent Behavior & Verification Workflow
 - **Concise responses:** no unnecessary long code dumps in chat; focus on decisions, specs, and summaries (edit files directly).
 - **"Why" comments:** for non-obvious UX, domain, or safety constraints, add a brief factual English comment explaining why, so it is not reverted. Never narrate obvious code.
+- **Failure-mode questions first:** when clarifying requirements with the Product Owner before planning or coding, explicitly ask about degraded/failure scenarios in plain language (GPS loss/return, degraded accuracy, offline/expired auth, muted alarms, background/kill, iPhone vs iPad)—not only happy-path behavior.
+- **Invariant + sibling-path rule (no band-aid fixes):** when fixing a behavioral bug or changing state transitions, thresholds, or safety/persistence guards, (1) state the violated or affected invariant in one sentence from `SAFETY_INVARIANTS.md` (or state "none" if none applies, and propose adding one to the Product Owner if a new safety/data guarantee was uncovered), (2) audit *every* sibling path and upstream/downstream layer that constructs, mutates, or displays that state (even outside the immediate diff)—if you uncover a **pre-existing violation outside your current task scope**, report it explicitly to the Product Owner instead of silently expanding your diff or silently ignoring it, and (3) prefer explicit state enums and a single source of truth for thresholds over scattered booleans or duplicated layer checks.
+- **Audits & Coder–Auditor disputes:**
+  - Never limit an audit to the `git diff`: check sibling paths, callers, cross-layer seams, and `SAFETY_INVARIANTS.md`. On multi-phase work, run a final cross-phase domain integration audit after the last phase.
+  - A **critical finding** means a `SAFETY_INVARIANTS.md` violation, crash, background-privilege leak, silent data loss/corruption, or concurrency race (not style or architecture preference).
+  - Never withdraw a critical finding on prose pushback alone: settle technical disagreements with an executable test on the real chain (for simulator-impossible hardware paths such as AlarmKit, real GNSS, or OS background wakeups, document real-device verification per §2 instead of blocking on a simulator test), and escalate product behavior disagreements to the Product Owner as a concrete step-by-step marine scenario (Option A vs Option B).
