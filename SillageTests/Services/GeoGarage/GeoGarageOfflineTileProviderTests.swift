@@ -1311,4 +1311,88 @@ final class GeoGarageOfflineTileProviderTests: XCTestCase {
 
     await provider.close()
   }
+
+  func testHasPackages_tracksRegisteredLayersCaseInsensitivelyAndAwaitsInitialSync() async throws {
+    let tempDirURL = try XCTUnwrap(self.tempDirURL)
+    let fileURL = tempDirURL.appendingPathComponent("has_packages.mbtiles")
+    try Data("stub".utf8).write(to: fileURL)
+
+    let provider = GeoGarageOfflineTileProvider(
+      readerFactory: { _, _, _ in
+        XCTFail("hasPackages(forLayerID:) must not eagerly open SQLCipher readers")
+        throw CaasError.fileSystemError(underlying: "Unexpected reader open")
+      }
+    )
+
+    // Before reload: no packages registered.
+    let beforeReload = await provider.hasPackages(forLayerID: "shom")
+    XCTAssertFalse(beforeReload)
+    let emptyLayer = await provider.hasPackages(forLayerID: "")
+    XCTAssertFalse(emptyLayer)
+
+    // Await startup sync gate before checking registered layers.
+    provider.beginInitialSync()
+    let gatedCheck = Task {
+      await provider.hasPackages(forLayerID: "SHOM")
+    }
+    let enteredGate = await waitUntil { provider.initialSyncWaiterCount == 1 }
+    XCTAssertTrue(enteredGate)
+
+    let download = OfflineChartDownload(
+      id: UUID(),
+      layerID: "shom",
+      layerName: "SHOM",
+      downloadDate: Date(),
+      relativePath: "\(testSubdirName)/\(fileURL.lastPathComponent)",
+      md5: "md5_has_pkg",
+      zoomMax: 12,
+      boundsWKT: ""
+    )
+    await provider.reloadDownloads([download], sharedSecret: "sec", customerID: "cust")
+
+    let afterReloadSHOM = await gatedCheck.value
+    XCTAssertTrue(afterReloadSHOM, "hasPackages must unblock after reload and match layerID case-insensitively")
+    let afterReloadUKHO = await provider.hasPackages(forLayerID: "ukho")
+    XCTAssertFalse(afterReloadUKHO, "Unregistered layers must report false")
+
+    await provider.close()
+    let afterClose = await provider.hasPackages(forLayerID: "shom")
+    XCTAssertFalse(afterClose, "Closed provider must report false for previously registered layers")
+  }
+
+  func testHasPackages_returnsFalseWhenAllLayerSlotsFailedToOpen() async throws {
+    let tempDirURL = try XCTUnwrap(self.tempDirURL)
+    let fileURL = tempDirURL.appendingPathComponent("failed_slot.mbtiles")
+    try Data("stub".utf8).write(to: fileURL)
+
+    let provider = GeoGarageOfflineTileProvider(
+      readerFactory: { _, _, _ in
+        throw CaasError.decryptionFailed(reason: "Simulated SQLCipher open failure")
+      }
+    )
+
+    let download = OfflineChartDownload(
+      id: UUID(),
+      layerID: "shom",
+      layerName: "SHOM Failed",
+      downloadDate: Date(),
+      relativePath: "\(testSubdirName)/\(fileURL.lastPathComponent)",
+      md5: "md5_failed_slot",
+      zoomMax: 12,
+      boundsWKT: ""
+    )
+    await provider.reloadDownloads([download], sharedSecret: "sec", customerID: "cust")
+
+    let beforeOpen = await provider.hasPackages(forLayerID: "shom")
+    XCTAssertTrue(beforeOpen, "Unopened slot must report true before open attempt")
+
+    // Trigger lazy open -> transitions slot to terminal `.failed`.
+    let tile = await provider.tile(layerID: "shom", z: 10, x: 1, y: 1)
+    XCTAssertNil(tile)
+
+    let afterFailedOpen = await provider.hasPackages(forLayerID: "shom")
+    XCTAssertFalse(afterFailedOpen, "hasPackages must return false once all layer slots are in terminal .failed state")
+
+    await provider.close()
+  }
 }

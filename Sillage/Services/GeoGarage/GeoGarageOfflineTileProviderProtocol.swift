@@ -12,6 +12,10 @@ import Foundation
 
 /// Defines the contract for providing offline raster tile data directly from downloaded SQLCipher packages.
 protocol GeoGarageOfflineTileProviderProtocol: Sendable {
+  /// Returns `true` if at least one downloaded offline package is registered for `layerID`.
+  /// Awaits startup sync if pending so cold-launch callers never miss local packages.
+  func hasPackages(forLayerID layerID: String) async -> Bool
+
   /// Concurrently retrieves decrypted tile bytes for a given layer ID and XYZ coordinates.
   /// - Parameters:
   ///   - layerID: GeoGarage layer identifier (e.g. "shom", "ukho").

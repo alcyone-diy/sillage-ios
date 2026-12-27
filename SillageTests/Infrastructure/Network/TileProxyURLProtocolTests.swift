@@ -12,18 +12,20 @@ import XCTest
 import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
+import Synchronization
 import os
 @testable import Sillage
 
 // MARK: - Mock Providers
 
-final class MockOfflineTileProvider: GeoGarageOfflineTileProviderProtocol, @unchecked Sendable {
+final class MockOfflineTileProvider: GeoGarageOfflineTileProviderProtocol, Sendable {
   private struct State: Sendable {
     var tiles: [String: Data] = [:]
+    var hasPackagesByLayer: [String: Bool] = [:]
     var requestedKeys: [String] = []
   }
 
-  private let lock = OSAllocatedUnfairLock<State>(initialState: State())
+  private let lock = Mutex<State>(State())
 
   func setTileData(_ data: Data?, layerID: String, z: Int, x: Int, y: Int) {
     let key = "\(layerID)/\(z)/\(x)/\(y)"
@@ -36,8 +38,30 @@ final class MockOfflineTileProvider: GeoGarageOfflineTileProviderProtocol, @unch
     }
   }
 
+  func setHasPackages(_ hasPackages: Bool?, forLayerID layerID: String) {
+    let normalized = layerID.lowercased()
+    lock.withLock { state in
+      if let hasPackages {
+        state.hasPackagesByLayer[normalized] = hasPackages
+      } else {
+        state.hasPackagesByLayer.removeValue(forKey: normalized)
+      }
+    }
+  }
+
   var requestedKeys: [String] {
     lock.withLock { $0.requestedKeys }
+  }
+
+  func hasPackages(forLayerID layerID: String) async -> Bool {
+    let normalized = layerID.lowercased()
+    let prefix = "\(normalized)/"
+    return lock.withLock { state in
+      if let explicit = state.hasPackagesByLayer[normalized] {
+        return explicit
+      }
+      return state.tiles.keys.contains { $0.lowercased().hasPrefix(prefix) }
+    }
   }
 
   func tile(layerID: String, z: Int, x: Int, y: Int) async -> Data? {
@@ -143,10 +167,10 @@ final class MockTileProxyManager: TileProxyManagerProtocol, @unchecked Sendable 
 @MainActor
 final class TileProxyURLProtocolTests: XCTestCase {
 
-  private var mockOfflineProvider: MockOfflineTileProvider?
-  private var mockNetworkManager: MockTileProxyManager?
-  private var mockKeychain: MockKeychainManager?
-  private var customSession: URLSession?
+  var mockOfflineProvider: MockOfflineTileProvider?
+  var mockNetworkManager: MockTileProxyManager?
+  var mockKeychain: MockKeychainManager?
+  var customSession: URLSession?
 
   override func setUp() async throws {
     try await super.setUp()
@@ -889,7 +913,7 @@ final class TileProxyURLProtocolTests: XCTestCase {
     return data as Data
   }
 
-  private func makeQuadrantTestPNG() -> Data? {
+  func makeQuadrantTestPNG() -> Data? {
     let size = 4
     var pixels = [UInt8](repeating: 0, count: size * size * 4)
     for y in 0..<size {
@@ -935,7 +959,30 @@ final class TileProxyURLProtocolTests: XCTestCase {
     return data as Data
   }
 
-  private func sampleTopLeftPixelRGBA(of image: CGImage) -> (r: UInt8, g: UInt8, b: UInt8, a: UInt8)? {
+  func sampleExactPixelRGBA(
+    of image: CGImage,
+    x: Int,
+    y: Int
+  ) -> (r: UInt8, g: UInt8, b: UInt8, a: UInt8)? {
+    guard let cropped = image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)) else {
+      return nil
+    }
+    var pixel = [UInt8](repeating: 0, count: 4)
+    guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+          let context = CGContext(
+            data: &pixel,
+            width: 1,
+            height: 1,
+            bitsPerComponent: 8,
+            bytesPerRow: 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+          ) else { return nil }
+    context.draw(cropped, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    return (pixel[0], pixel[1], pixel[2], pixel[3])
+  }
+
+  func sampleTopLeftPixelRGBA(of image: CGImage) -> (r: UInt8, g: UInt8, b: UInt8, a: UInt8)? {
     var pixel = [UInt8](repeating: 0, count: 4)
     guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
           let context = CGContext(

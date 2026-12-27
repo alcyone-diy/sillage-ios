@@ -50,6 +50,10 @@ struct GeoGarageOfflineCoordinatorTests {
       state.withLock { $0.completeInitialSyncCount += 1 }
     }
 
+    func hasPackages(forLayerID layerID: String) async -> Bool {
+      false
+    }
+
     func tile(layerID: String, z: Int, x: Int, y: Int) async -> Data? {
       nil
     }
@@ -700,6 +704,10 @@ struct GeoGarageOfflineCoordinatorTests {
 
       init(inner: GeoGarageOfflineTileProvider) {
         self.inner = inner
+      }
+
+      func hasPackages(forLayerID layerID: String) async -> Bool {
+        await inner.hasPackages(forLayerID: layerID)
       }
 
       func tile(layerID: String, z: Int, x: Int, y: Int) async -> Data? {

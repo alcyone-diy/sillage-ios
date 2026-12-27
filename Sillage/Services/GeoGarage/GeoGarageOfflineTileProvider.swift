@@ -399,6 +399,20 @@ final class GeoGarageOfflineTileProvider: GeoGarageOfflineTileProviderProtocol, 
   // MARK: - Tile Retrieval (Concurrent & Non-blocking)
 
   @concurrent
+  func hasPackages(forLayerID layerID: String) async -> Bool {
+    guard !layerID.isEmpty else { return false }
+
+    await awaitInitialSyncIfNeeded()
+    guard !Task.isCancelled else { return false }
+
+    let normalizedKey = layerID.lowercased()
+    let slots = registryLock.withLock { state in
+      state.slotsByLayer[normalizedKey] ?? []
+    }
+    return slots.contains(where: \.isReusable)
+  }
+
+  @concurrent
   func tile(layerID: String, z: Int, x: Int, y: Int) async -> Data? {
     guard !layerID.isEmpty, z >= 0, x >= 0, y >= 0 else { return nil }
 

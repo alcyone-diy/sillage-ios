@@ -37,7 +37,10 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
     let call: @Sendable () -> Void
   }
 
-  private static let maxOverzoomDepth = 2
+  /// Maximum number of ancestor zoom levels queried over the remote network on a 404 response.
+  /// Local offline packages are not subject to this cap and walk up to the nearest available
+  /// ancestor whose cropped sub-tile is at least 1×1 px (`SAFETY_INVARIANTS.md` §3).
+  private static let maxOnlineOverzoomDepth = 2
   private static let ancestorCacheCountLimit = 24
   private static let ancestorCacheTotalCostLimit = 6 * 1024 * 1024
 
@@ -271,6 +274,24 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
 
   // MARK: - Tile Resolution (Hybrid Offline/Online Pipeline)
 
+  private enum RemoteTileAttempt: Sendable {
+    case hit(Data)
+    case notFound(accessToken: String, networkManager: any TileProxyManagerProtocol)
+    case unavailable(warning: String?)
+  }
+
+  private enum AncestorDecodeOutcome: Sendable {
+    case image(CGImage)
+    case uncroppable
+    case invalidData
+  }
+
+  private enum LocalAncestorLookupResult: Sendable {
+    case image(CGImage)
+    case uncroppable
+    case missing
+  }
+
   @concurrent
   private static func fetchTileData(
     for url: URL,
@@ -279,58 +300,97 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
     try Task.checkCancellation()
     guard let host = url.host, host == "tiles.geogarage.com" else { return nil }
 
-    // 1. Safe parsing of XYZ tile coordinates
+    // 1. Safe parsing of XYZ tile coordinates and offline-first exact tile lookup.
     let components = Self.parseTileURL(url)
-    if let components {
-      // 2. Query offline MBTiles packages first (offline priority)
-      if let offlineProvider = dependencies.offlineTileProvider {
-        if let offlineData = await offlineProvider.tile(
-          layerID: components.layerID,
-          z: components.z,
-          x: components.x,
-          y: components.y
-        ), !offlineData.isEmpty {
-          return (offlineData, .localPackage)
-        }
-      }
+    if let components,
+       let offlineProvider = dependencies.offlineTileProvider,
+       let offlineData = await offlineProvider.tile(
+         layerID: components.layerID,
+         z: components.z,
+         x: components.x,
+         y: components.y
+       ),
+       !offlineData.isEmpty {
+      return (offlineData, .localPackage)
     }
 
     try Task.checkCancellation()
 
-    // 3. Intercept & Verify: Local Authorization Firewall for remote network calls.
-    // Reuse the validated token across 404 overzoom lookups and forward it to TileProxyManager
-    // so a tile request hits Keychain at most once.
-    guard let keychain = dependencies.keychainManager else {
-      Logger.network.warning("TileProxyURLProtocol invoked without a configured KeychainManager; failing closed for \(url.path, privacy: .private)")
+    // 2. Remote network fetch gated by the local Authorization Firewall.
+    //    When remote streaming is unavailable (missing Keychain/token/manager, Keychain error,
+    //    401/403, network error, or 5xx), attempt uncapped local ancestor overzoom if a
+    //    downloaded GeoGarage package exists for the layer before failing closed (`SAFETY_INVARIANTS.md` §3).
+    //    Keep `generateFallbackTile` outside this `do/catch` so an ancestor-level network error
+    //    re-thrown after its own local walk does not trigger a duplicate local walk.
+    let remoteAttempt: RemoteTileAttempt
+    do {
+      remoteAttempt = try await Self.attemptRemoteTile(for: url, dependencies: dependencies)
+    } catch {
+      if Self.isCancellationError(error) { throw error }
+      if let fallback = try await Self.generateLocalAncestorFallbackTile(
+        components: components,
+        dependencies: dependencies
+      ) {
+        // Still notify the rate-limited auth refresh handler on 401/403 so online streaming
+        // recovers once back in range, even though the local ancestor keeps the chart visible.
+        if case TileProxyError.authenticationRequired = error {
+          dependencies.authFailureHandler?.call()
+        }
+        return fallback
+      }
+      throw error
+    }
+
+    switch remoteAttempt {
+    case .hit(let data):
+      return (data, .network)
+    case .notFound(let accessToken, let networkManager):
+      try Task.checkCancellation()
+      guard let components else { return nil }
+      return try await Self.generateFallbackTile(
+        host: host,
+        components: components,
+        accessToken: accessToken,
+        networkManager: networkManager,
+        dependencies: dependencies
+      )
+    case .unavailable(let warning):
+      if let fallback = try await Self.generateLocalAncestorFallbackTile(
+        components: components,
+        dependencies: dependencies
+      ) {
+        return fallback
+      }
+      if let warning {
+        Logger.network.warning("\(warning, privacy: .public) for \(url.path, privacy: .private)")
+      }
       return nil
+    }
+  }
+
+  /// Validates the local OAuth token once per tile request and attempts the remote network fetch.
+  @concurrent
+  private static func attemptRemoteTile(
+    for url: URL,
+    dependencies: Dependencies
+  ) async throws -> RemoteTileAttempt {
+    guard let keychain = dependencies.keychainManager else {
+      return .unavailable(warning: "TileProxyURLProtocol invoked without a configured KeychainManager; failing closed")
     }
     guard let accessToken = try await keychain.retrieveValidToken(for: GeoGarageKeychainKeys.accessToken) else {
-      // Rule 2: Fail-Closed for remote network streaming if unauthenticated
-      return nil
+      // Rule 2: Fail-Closed for remote network streaming if unauthenticated.
+      return .unavailable(warning: nil)
     }
 
     try Task.checkCancellation()
 
-    // 4. Fallback to remote network fetch via TileProxyManager
     guard let networkManager = dependencies.tileProxyManager else {
-      Logger.network.warning("TileProxyURLProtocol invoked without a configured TileProxyManager; failing closed for \(url.path, privacy: .private)")
-      return nil
+      return .unavailable(warning: "TileProxyURLProtocol invoked without a configured TileProxyManager; failing closed")
     }
     if let data = try await networkManager.fetchTile(url: url, accessToken: accessToken) {
-      return (data, .network)
+      return .hit(data)
     }
-
-    try Task.checkCancellation()
-
-    // 5. Overzoom / 404 fallback logic (single-pass ancestor crop/scale or transparent tile)
-    guard let components else { return nil }
-    return try await Self.generateFallbackTile(
-      host: host,
-      components: components,
-      accessToken: accessToken,
-      networkManager: networkManager,
-      dependencies: dependencies
-    )
+    return .notFound(accessToken: accessToken, networkManager: networkManager)
   }
 
   // MARK: - URL Parsing
@@ -357,8 +417,153 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
 
   // MARK: - Fallback & Overzooming
 
-  /// Ascends `1...maxOverzoomDepth` zoom levels to locate a real ancestor tile (from cache,
-  /// offline MBTiles, or network) and crops/encodes the target sub-tile in a single PNG pass.
+  private static func isCancellationError(_ error: Error) -> Bool {
+    if error is CancellationError {
+      return true
+    }
+    if let urlError = error as? URLError, urlError.code == .cancelled {
+      return true
+    }
+    return false
+  }
+
+  /// Cache key for decoded local-package ancestors, isolated from remote cache keys so
+  /// unauthenticated/offline requests can never serve previously cached online-only ancestors.
+  private static func localAncestorCacheKey(
+    layerID: String,
+    z: Int,
+    x: Int,
+    y: Int
+  ) -> String {
+    "local|\(layerID.lowercased())/\(z)/\(x)/\(y)"
+  }
+
+  private static func remoteAncestorCacheKey(for ancestorURL: URL) -> String {
+    "remote|\(ancestorURL.absoluteString)"
+  }
+
+  private static func canCrop(width: Int, height: Int, zoomOffset: Int) -> Bool {
+    guard zoomOffset > 0, zoomOffset < Int.bitWidth - 1 else { return false }
+    let divisor = 1 << zoomOffset
+    return width / divisor > 0 && height / divisor > 0
+  }
+
+  /// Resolves a single local ancestor level from the decoded cache or `offlineProvider`.
+  /// Corrupt local blobs are logged and reported as `.missing` so higher ancestors or online
+  /// lookups can still recover; tiles too small for a 1×1 px crop are reported as `.uncroppable`
+  /// without entering `ancestorImageCache`.
+  @concurrent
+  private static func resolveLocalAncestorImage(
+    components: TileURLComponents,
+    zoomOffset: Int,
+    offlineProvider: any GeoGarageOfflineTileProviderProtocol,
+    dependencies: Dependencies
+  ) async throws -> LocalAncestorLookupResult {
+    try Task.checkCancellation()
+
+    let ancestorZ = components.z - zoomOffset
+    let ancestorX = components.x >> zoomOffset
+    let ancestorY = components.y >> zoomOffset
+
+    let cacheKey = Self.localAncestorCacheKey(
+      layerID: components.layerID,
+      z: ancestorZ,
+      x: ancestorX,
+      y: ancestorY
+    )
+
+    if let cachedImage = dependencies.ancestorImageCache.image(forKey: cacheKey) {
+      return Self.canCrop(width: cachedImage.width, height: cachedImage.height, zoomOffset: zoomOffset)
+        ? .image(cachedImage)
+        : .uncroppable
+    }
+
+    guard let offlineData = await offlineProvider.tile(
+      layerID: components.layerID,
+      z: ancestorZ,
+      x: ancestorX,
+      y: ancestorY
+    ), !offlineData.isEmpty else {
+      return .missing
+    }
+
+    try Task.checkCancellation()
+    switch Self.decodeCroppableAncestorImage(from: offlineData, zoomOffset: zoomOffset) {
+    case .image(let decodedImage):
+      dependencies.ancestorImageCache.setImage(decodedImage, forKey: cacheKey)
+      return .image(decodedImage)
+    case .uncroppable:
+      return .uncroppable
+    case .invalidData:
+      Logger.network.warning(
+        "Corrupt local GeoGarage ancestor tile ignored for \(components.layerID, privacy: .public) at z=\(ancestorZ, privacy: .public), x=\(ancestorX, privacy: .public), y=\(ancestorY, privacy: .public)"
+      )
+      return .missing
+    }
+  }
+
+  /// Walks upward through local downloaded GeoGarage packages only (no remote network calls,
+  /// no `maxOnlineOverzoomDepth` cap) starting at `startZoomOffset` until the nearest local
+  /// ancestor tile is found and cropped to at least 1×1 px (`SAFETY_INVARIANTS.md` §3).
+  @concurrent
+  private static func generateLocalAncestorFallbackTile(
+    components: TileURLComponents?,
+    startZoomOffset: Int = 1,
+    hasKnownLocalPackages: Bool? = nil,
+    dependencies: Dependencies
+  ) async throws -> (Data, TilePayloadSource)? {
+    guard let components, startZoomOffset >= 1, components.z >= startZoomOffset else { return nil }
+    guard let offlineProvider = dependencies.offlineTileProvider else { return nil }
+
+    let hasPackages: Bool
+    if let hasKnownLocalPackages {
+      hasPackages = hasKnownLocalPackages
+    } else {
+      hasPackages = await offlineProvider.hasPackages(forLayerID: components.layerID)
+    }
+    guard hasPackages else { return nil }
+
+    let maxZoomOffset = min(components.z, Int.bitWidth - 2)
+    guard startZoomOffset <= maxZoomOffset else { return nil }
+
+    for zoomOffset in startZoomOffset...maxZoomOffset {
+      switch try await Self.resolveLocalAncestorImage(
+        components: components,
+        zoomOffset: zoomOffset,
+        offlineProvider: offlineProvider,
+        dependencies: dependencies
+      ) {
+      case .missing:
+        continue
+      case .uncroppable:
+        // Nearest local ancestor yields < 1 px sub-tile (e.g. zoomOffset > 8 for 256×256);
+        // higher ancestors with the same tile dimensions cannot yield >= 1 px either.
+        return nil
+      case .image(let ancestorImage):
+        try Task.checkCancellation()
+        guard let data = Self.cropAndScaleImage(
+          ancestorImage,
+          zoomOffset: zoomOffset,
+          tileX: components.x,
+          tileY: components.y
+        ) else {
+          return nil
+        }
+        return (data, .fallback)
+      }
+    }
+
+    return nil
+  }
+
+  /// Ascends zoom levels to locate a real ancestor tile and crops/encodes the target sub-tile
+  /// in a single PNG pass.
+  /// - Within `1...maxOnlineOverzoomDepth`, checks local offline packages first and then the
+  ///   remote network; if a local blob is corrupt at `zoomOffset`, still attempts the remote
+  ///   ancestor at that same level. If a remote lookup fails while a local package exists,
+  ///   finishes the walk locally without further network calls.
+  /// - Beyond `maxOnlineOverzoomDepth`, continues through local offline packages only without a
+  ///   2-level cap (while cropped sub-tile width ≥ 1 px, `SAFETY_INVARIANTS.md` §3).
   /// Why: avoids repeated ancestor fetches and intermediate PNG re-encoding across sibling tiles.
   @concurrent
   private static func generateFallbackTile(
@@ -368,7 +573,14 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
     networkManager: any TileProxyManagerProtocol,
     dependencies: Dependencies
   ) async throws -> (Data, TilePayloadSource)? {
-    for zoomOffset in 1...Self.maxOverzoomDepth {
+    let hasLocalPackages: Bool
+    if let offlineProvider = dependencies.offlineTileProvider {
+      hasLocalPackages = await offlineProvider.hasPackages(forLayerID: components.layerID)
+    } else {
+      hasLocalPackages = false
+    }
+
+    for zoomOffset in 1...Self.maxOnlineOverzoomDepth {
       try Task.checkCancellation()
 
       let ancestorZ = components.z - zoomOffset
@@ -376,31 +588,63 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
       let ancestorX = components.x >> zoomOffset
       let ancestorY = components.y >> zoomOffset
 
+      // Check local decoded ancestor cache and offline MBTiles first before hitting the network.
+      if hasLocalPackages, let offlineProvider = dependencies.offlineTileProvider {
+        switch try await Self.resolveLocalAncestorImage(
+          components: components,
+          zoomOffset: zoomOffset,
+          offlineProvider: offlineProvider,
+          dependencies: dependencies
+        ) {
+        case .image(let localAncestorImage):
+          try Task.checkCancellation()
+          guard let data = Self.cropAndScaleImage(
+            localAncestorImage,
+            zoomOffset: zoomOffset,
+            tileX: components.x,
+            tileY: components.y
+          ) else {
+            return nil
+          }
+          return (data, .fallback)
+        case .missing, .uncroppable:
+          break
+        }
+      }
+
       guard let ancestorURL = URL(
         string: "https://\(host)/\(components.clientID)/\(components.layerID)/\(ancestorZ)/\(ancestorX)/\(ancestorY).png"
       ) else {
         return nil
       }
 
-      let cacheKey = ancestorURL.absoluteString
-      let ancestorImage: CGImage
-      if let cachedImage = dependencies.ancestorImageCache.image(forKey: cacheKey) {
-        ancestorImage = cachedImage
+      let remoteCacheKey = Self.remoteAncestorCacheKey(for: ancestorURL)
+      let remoteAncestorImage: CGImage
+      if let cachedImage = dependencies.ancestorImageCache.image(forKey: remoteCacheKey) {
+        guard Self.canCrop(width: cachedImage.width, height: cachedImage.height, zoomOffset: zoomOffset) else {
+          return nil
+        }
+        remoteAncestorImage = cachedImage
       } else {
-        // Check offline MBTiles first before hitting the network for the ancestor tile.
+        try Task.checkCancellation()
         let ancestorData: Data?
-        if let offlineProvider = dependencies.offlineTileProvider,
-           let offlineData = await offlineProvider.tile(
-             layerID: components.layerID,
-             z: ancestorZ,
-             x: ancestorX,
-             y: ancestorY
-           ),
-           !offlineData.isEmpty {
-          ancestorData = offlineData
-        } else {
-          try Task.checkCancellation()
+        do {
           ancestorData = try await networkManager.fetchTile(url: ancestorURL, accessToken: accessToken)
+        } catch {
+          if Self.isCancellationError(error) { throw error }
+          if hasLocalPackages,
+             let localFallback = try await Self.generateLocalAncestorFallbackTile(
+               components: components,
+               startZoomOffset: zoomOffset + 1,
+               hasKnownLocalPackages: true,
+               dependencies: dependencies
+             ) {
+            if case TileProxyError.authenticationRequired = error {
+              dependencies.authFailureHandler?.call()
+            }
+            return localFallback
+          }
+          throw error
         }
 
         guard let ancestorData else {
@@ -408,17 +652,23 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
         }
 
         try Task.checkCancellation()
-        guard let decodedImage = Self.decodeAncestorImage(from: ancestorData) else {
+        switch Self.decodeCroppableAncestorImage(from: ancestorData, zoomOffset: zoomOffset) {
+        case .image(let decodedImage):
+          dependencies.ancestorImageCache.setImage(decodedImage, forKey: remoteCacheKey)
+          remoteAncestorImage = decodedImage
+        case .uncroppable:
           return nil
+        case .invalidData:
+          Logger.network.warning(
+            "Corrupt remote GeoGarage ancestor tile ignored for \(components.layerID, privacy: .public) at z=\(ancestorZ, privacy: .public), x=\(ancestorX, privacy: .public), y=\(ancestorY, privacy: .public)"
+          )
+          continue
         }
-
-        dependencies.ancestorImageCache.setImage(decodedImage, forKey: cacheKey)
-        ancestorImage = decodedImage
       }
 
       try Task.checkCancellation()
       guard let data = Self.cropAndScaleImage(
-        ancestorImage,
+        remoteAncestorImage,
         zoomOffset: zoomOffset,
         tileX: components.x,
         tileY: components.y
@@ -428,21 +678,54 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
       return (data, .fallback)
     }
 
+    // Beyond the online 2-level cap, continue searching local offline packages without a depth cap.
+    if hasLocalPackages,
+       let localFallback = try await Self.generateLocalAncestorFallbackTile(
+         components: components,
+         startZoomOffset: Self.maxOnlineOverzoomDepth + 1,
+         hasKnownLocalPackages: true,
+         dependencies: dependencies
+       ) {
+      return localFallback
+    }
+
     if let data = Self.transparentTileData {
       return (data, .transparent)
     }
     return nil
   }
 
-  private static func decodeAncestorImage(from data: Data) -> CGImage? {
-    guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+  /// Decodes an ancestor tile only if its dimensions yield at least a 1×1 px crop at `zoomOffset`.
+  /// Inspects image header properties first (fail-open if absent) so uncroppable tiles skip
+  /// full bitmap decoding and never pollute `ancestorImageCache`.
+  private static func decodeCroppableAncestorImage(
+    from data: Data,
+    zoomOffset: Int
+  ) -> AncestorDecodeOutcome {
+    guard zoomOffset > 0, zoomOffset < Int.bitWidth - 1 else { return .uncroppable }
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return .invalidData }
+
+    if let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+       let pixelWidth = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+       let pixelHeight = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+       pixelWidth > 0, pixelHeight > 0,
+       !Self.canCrop(width: pixelWidth, height: pixelHeight, zoomOffset: zoomOffset) {
+      return .uncroppable
+    }
+
     // Force immediate PNG decoding so concurrent sibling crops share a ready bitmap and
     // corrupt payloads fail fast instead of entering the ancestor cache lazily.
     let options: CFDictionary = [
       kCGImageSourceShouldCache: true,
       kCGImageSourceShouldCacheImmediately: true
     ] as CFDictionary
-    return CGImageSourceCreateImageAtIndex(source, 0, options)
+    guard let image = CGImageSourceCreateImageAtIndex(source, 0, options) else {
+      return .invalidData
+    }
+    guard Self.canCrop(width: image.width, height: image.height, zoomOffset: zoomOffset) else {
+      return .uncroppable
+    }
+    return .image(image)
   }
 
   private static func cropAndScaleImage(
