@@ -1,0 +1,5546 @@
+{
+  "$schema": "./golden-vectors.schema.json",
+  "schema_version": 4,
+  "vectors_version": 4,
+  "title": "Golden Test Vectors — Alcyone Sillage",
+  "description": "Strict platform-agnostic conformance oracle for iOS (Swift Codable) and Android (Kotlin kotlinx.serialization). Every suite is a homogeneous flat array with explicit physical units, UTC timestamps, numeric tolerances, and zero-wildcard black-box scenario states.",
+  "conventions": {
+    "coordinates": "WGS-84 decimal degrees: latitude in [-90.0, 90.0] (North+, South-), longitude in [-180.0, 180.0] (East+, West-).",
+    "bearings_and_courses": "True degrees (°True) in [0.0, 360.0), clockwise from geographic North.",
+    "magnetic_declination": "Decimal degrees in [-180.0, 180.0], East positive (+), West negative (-).",
+    "true_to_magnetic_formula": "magnetic_deg = normalize_0_360(true_deg - declination_deg); true_deg = normalize_0_360(magnetic_deg + declination_deg).",
+    "cross_track_error": "Signed distance in meters (m) or nautical miles (NM): negative to port of the track, positive to starboard.",
+    "timestamps": "Strict ISO-8601 UTC (YYYY-MM-DDTHH:MM:SSZ). Explicit IANA time_zone_iana is supplied only where local civil calendar day determines the computation (solar ephemeris).",
+    "null_semantics": "Zero-wildcard policy: null in any expected field ALWAYS asserts that the actual value MUST be nil/absent (never 'ignored'). Every expected non-null numeric value has a paired non-null tolerance; null numeric values have null tolerance.",
+    "notification_semantics": "critical_notification_sent (anchor_watch_scenarios) and notification_sent (barometer_scenarios) are strictly per-step deltas: true iff a new notification is emitted during that step.",
+    "conformance_basis_values": {
+      "verified_in_tests": "Behavior directly verified by an existing automated test (source_test points to a real test file).",
+      "safety_invariant_target": "Normative behavior required by SAFETY_INVARIANTS.md that currently diverges from or lacks coverage in the reference implementation (see divergence_note; source_test is null when no unit test exists yet)."
+    }
+  },
+  "constants": {
+    "geodesy": {
+      "wgs84_semi_major_axis_m": 6378137.0,
+      "wgs84_inverse_flattening": 298.257223563,
+      "wgs84_semi_minor_axis_m": 6356752.314245179,
+      "spherical_earth_mean_radius_m": 6371000.0,
+      "nautical_mile_in_m": 1852.0,
+      "knot_in_m_per_s": 0.5144444444444445,
+      "default_arrival_radius_nm": 0.1,
+      "default_arrival_radius_m": 185.2,
+      "min_vmg_for_ttg_kt": 0.1,
+      "min_vmg_for_ttg_m_per_s": 0.05144444444444444,
+      "measure_tool_default_screen_distance_pt": 120.0,
+      "measure_tool_equatorial_m_per_pt_zoom_zero": 78271.51696,
+      "measure_tool_min_fallback_m_per_pt": 0.05,
+      "antimeridian_crossing_threshold_deg": 180.0
+    },
+    "wmm_2025": {
+      "name": "WMM-2025",
+      "epoch": 2025.0,
+      "max_degree": 12,
+      "coefficients_resource": "Sillage/Resources/WMM.COF",
+      "sign_convention": "East positive (+), West negative (-), in decimal degrees."
+    },
+    "anchor_watch": {
+      "required_accuracy_ratio": 0.5,
+      "max_drop_fix_age_s": 15.0,
+      "pending_drop_min_cadence_elapsed_s": 1.0,
+      "pending_drop_min_cadence_timestamp_delta_s": 0.5,
+      "pending_drop_max_cadence_drift_s": 1.5,
+      "degraded_alert_delay_s": 2.0,
+      "signal_uncertain_after_s": 10.0,
+      "signal_silence_timeout_s": 60.0,
+      "fixes_inside_circle_to_resolve": 5,
+      "min_swing_distance_m": 2.0,
+      "distance_tolerance_m": 0.05
+    },
+    "barometer": {
+      "micro_window_s": 120.0,
+      "persistence_cadence_s": 120.0,
+      "deadband_hpa": 0.05,
+      "min_plausible_hpa": 800.0,
+      "max_plausible_hpa": 1100.0,
+      "regression_min_coverage_ratio": 0.8,
+      "high_fast_drop_1h_hpa": -2.0,
+      "vigilance_3h_hpa": -1.5,
+      "gale_3h_hpa": -3.0,
+      "storm_3h_hpa": -5.0
+    },
+    "instrumentation": {
+      "cog_damping_duration_s": 2.0,
+      "cutoff_speed_kt": 0.5,
+      "resume_speed_kt": 1.0,
+      "stale_threshold_s": 15.0,
+      "watchdog_tick_interval_s": 1.0,
+      "unfiltered_stationary_timeout_s": 4.0
+    },
+    "track_recording": {
+      "default_min_distance_m": 15.0,
+      "default_min_time_interval_s": 60.0,
+      "default_max_horizontal_accuracy_m": 50.0,
+      "max_background_flush_interval_s": 120.0,
+      "max_background_flush_interval_s_note": "Target bound from SAFETY_INVARIANTS.md §6 (<= 2 min); current iOS TrackRecordingService timer is 600 s."
+    },
+    "cartography": {
+      "max_mercator_latitude_deg": 85.0511287798066,
+      "max_tile_zoom": 30,
+      "max_online_overzoom_depth": 2,
+      "min_overzoom_crop_px": 1
+    }
+  },
+  "suites": {
+    "geodesic_distance": [
+      {
+        "id": "geo_dist_01_flinders_buninyong",
+        "description": "WGS-84 Vincenty geodesic benchmark (Flinders Peak to Buninyong).",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": -37.95103341666667,
+          "lon_deg": 144.4248678888889
+        },
+        "destination": {
+          "lat_deg": -37.65282113888889,
+          "lon_deg": 143.92649552777777
+        },
+        "expected_distance_m": 54972.271,
+        "tolerance_m": 0.005,
+        "expected_distance_nm": null,
+        "tolerance_nm": null
+      },
+      {
+        "id": "geo_dist_02_anchor_swing_la_rochelle",
+        "description": "Short anchor-watch scale distance (~47 m) in La Rochelle on the WGS-84 ellipsoid.",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": 46.1472,
+          "lon_deg": -1.1684
+        },
+        "destination": {
+          "lat_deg": 46.14755,
+          "lon_deg": -1.16805
+        },
+        "expected_distance_m": 47.378106,
+        "tolerance_m": 0.001,
+        "expected_distance_nm": null,
+        "tolerance_nm": null
+      },
+      {
+        "id": "geo_dist_03_coastal_la_rochelle_ile_dyeu",
+        "description": "Coastal leg from La Rochelle to Ile d'Yeu (~111 km) in meters and nautical miles.",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": 46.1472,
+          "lon_deg": -1.1684
+        },
+        "destination": {
+          "lat_deg": 46.7258,
+          "lon_deg": -2.3489
+        },
+        "expected_distance_m": 111207.096448,
+        "tolerance_m": 0.001,
+        "expected_distance_nm": 60.04702832,
+        "tolerance_nm": 1e-06
+      },
+      {
+        "id": "geo_dist_04_transatlantic_brest_pointe_a_pitre",
+        "description": "Long-range transatlantic passage from Brest to Pointe-a-Pitre (~6,255 km).",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": 48.383,
+          "lon_deg": -4.486
+        },
+        "destination": {
+          "lat_deg": 16.241,
+          "lon_deg": -61.533
+        },
+        "expected_distance_m": 6255253.88797,
+        "tolerance_m": 0.001,
+        "expected_distance_nm": null,
+        "tolerance_nm": null
+      },
+      {
+        "id": "geo_dist_05_pacific_antimeridian_crossing",
+        "description": "Antimeridian +/-180 deg crossing in the Pacific (179.5 E to -179.5 W).",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §4 (Anti-meridian continuity)",
+        "origin": {
+          "lat_deg": -16.8,
+          "lon_deg": 179.5
+        },
+        "destination": {
+          "lat_deg": -16.85,
+          "lon_deg": -179.5
+        },
+        "expected_distance_m": 106727.583214,
+        "tolerance_m": 0.001,
+        "expected_distance_nm": null,
+        "tolerance_nm": null
+      },
+      {
+        "id": "geo_dist_06_equatorial_arc_guard",
+        "description": "Purely equatorial 30 deg geodesic arc (Vincenty cos2Alpha == 0 guard).",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": 0.0,
+          "lon_deg": -10.0
+        },
+        "destination": {
+          "lat_deg": 0.0,
+          "lon_deg": 20.0
+        },
+        "expected_distance_m": 3339584.723798,
+        "tolerance_m": 0.01,
+        "expected_distance_nm": null,
+        "tolerance_nm": null
+      },
+      {
+        "id": "geo_dist_07_coincident_points",
+        "description": "Coincident points yield exactly zero distance.",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": 46.1472,
+          "lon_deg": -1.1684
+        },
+        "destination": {
+          "lat_deg": 46.1472,
+          "lon_deg": -1.1684
+        },
+        "expected_distance_m": 0.0,
+        "tolerance_m": 0.0,
+        "expected_distance_nm": 0.0,
+        "tolerance_nm": 0.0
+      },
+      {
+        "id": "geo_dist_08_antimeridian_alias_zero_distance",
+        "description": "Exact +180 deg / -180 deg alias at the same latitude yields zero distance.",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": 12.5,
+          "lon_deg": 180.0
+        },
+        "destination": {
+          "lat_deg": 12.5,
+          "lon_deg": -180.0
+        },
+        "expected_distance_m": 0.0,
+        "tolerance_m": 0.0,
+        "expected_distance_nm": null,
+        "tolerance_nm": null
+      },
+      {
+        "id": "geo_dist_09_coincident_north_pole_distinct_longitudes",
+        "description": "North Pole with distinct longitudes (15 E and -140 W) yields zero distance.",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": 90.0,
+          "lon_deg": 15.0
+        },
+        "destination": {
+          "lat_deg": 90.0,
+          "lon_deg": -140.0
+        },
+        "expected_distance_m": 0.0,
+        "tolerance_m": 0.0,
+        "expected_distance_nm": null,
+        "tolerance_nm": null
+      },
+      {
+        "id": "geo_dist_10_antipode_pole_to_pole",
+        "description": "Exact pole-to-pole antipode falls back to spherical Haversine (R = 6,371,000 m).",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": 90.0,
+          "lon_deg": 0.0
+        },
+        "destination": {
+          "lat_deg": -90.0,
+          "lon_deg": 0.0
+        },
+        "expected_distance_m": 20015086.796021,
+        "tolerance_m": 1.0,
+        "expected_distance_nm": null,
+        "tolerance_nm": null
+      },
+      {
+        "id": "geo_dist_11_antipode_equatorial",
+        "description": "Exact equatorial antipode (0 E -> 180 E) falls back to spherical Haversine.",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0
+        },
+        "destination": {
+          "lat_deg": 0.0,
+          "lon_deg": 180.0
+        },
+        "expected_distance_m": 20015086.796021,
+        "tolerance_m": 1.0,
+        "expected_distance_nm": null,
+        "tolerance_nm": null
+      },
+      {
+        "id": "geo_dist_12_near_antipode_vincenty_fallback",
+        "description": "Near-antipodal pair causing Vincenty non-convergence falls back cleanly to spherical Haversine.",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0
+        },
+        "destination": {
+          "lat_deg": 0.5,
+          "lon_deg": 179.7
+        },
+        "expected_distance_m": 19950249.787038,
+        "tolerance_m": 1.0,
+        "expected_distance_nm": null,
+        "tolerance_nm": null
+      }
+    ],
+    "great_circle_bearing": [
+      {
+        "id": "geo_brg_01_cardinal_north",
+        "description": "Due North great-circle bearing from equator.",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0
+        },
+        "destination": {
+          "lat_deg": 10.0,
+          "lon_deg": 0.0
+        },
+        "expected_bearing_deg_true": 0.0,
+        "tolerance_deg": 1e-09
+      },
+      {
+        "id": "geo_brg_02_cardinal_east",
+        "description": "Due East great-circle bearing from equator.",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0
+        },
+        "destination": {
+          "lat_deg": 0.0,
+          "lon_deg": 10.0
+        },
+        "expected_bearing_deg_true": 90.0,
+        "tolerance_deg": 1e-09
+      },
+      {
+        "id": "geo_brg_03_cardinal_south",
+        "description": "Due South great-circle bearing from equator.",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0
+        },
+        "destination": {
+          "lat_deg": -10.0,
+          "lon_deg": 0.0
+        },
+        "expected_bearing_deg_true": 180.0,
+        "tolerance_deg": 1e-09
+      },
+      {
+        "id": "geo_brg_04_cardinal_west",
+        "description": "Due West great-circle bearing from equator.",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0
+        },
+        "destination": {
+          "lat_deg": 0.0,
+          "lon_deg": -10.0
+        },
+        "expected_bearing_deg_true": 270.0,
+        "tolerance_deg": 1e-09
+      },
+      {
+        "id": "geo_brg_05_coastal_la_rochelle_ile_dyeu",
+        "description": "Coastal spherical true bearing from La Rochelle to Ile d'Yeu.",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": 46.1472,
+          "lon_deg": -1.1684
+        },
+        "destination": {
+          "lat_deg": 46.7258,
+          "lon_deg": -2.3489
+        },
+        "expected_bearing_deg_true": 305.84719437,
+        "tolerance_deg": 1e-05
+      },
+      {
+        "id": "geo_brg_06_pacific_antimeridian_crossing",
+        "description": "Great-circle true bearing crossing the +/-180 deg antimeridian eastward.",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": -16.8,
+          "lon_deg": 179.5
+        },
+        "destination": {
+          "lat_deg": -16.85,
+          "lon_deg": -179.5
+        },
+        "expected_bearing_deg_true": 93.13483995,
+        "tolerance_deg": 1e-05
+      },
+      {
+        "id": "geo_brg_07_coincident_undefined",
+        "description": "Coincident points have undefined (null) bearing.",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": 46.1472,
+          "lon_deg": -1.1684
+        },
+        "destination": {
+          "lat_deg": 46.1472,
+          "lon_deg": -1.1684
+        },
+        "expected_bearing_deg_true": null,
+        "tolerance_deg": null
+      }
+    ],
+    "invalid_coordinates": [
+      {
+        "id": "geo_inv_01_lat_above_90",
+        "description": "Latitude > 90 deg is rejected without silent polar clamping.",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": 46.1472,
+          "lon_deg": -1.1684
+        },
+        "destination_lat": {
+          "kind": "finite",
+          "value_deg": 95.0
+        },
+        "destination_lon": {
+          "kind": "finite",
+          "value_deg": 0.0
+        },
+        "expected_geodesic_distance_m": null,
+        "expected_bearing_deg_true": null
+      },
+      {
+        "id": "geo_inv_02_lat_below_minus_90",
+        "description": "Latitude < -90 deg is rejected without silent polar clamping.",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": 46.1472,
+          "lon_deg": -1.1684
+        },
+        "destination_lat": {
+          "kind": "finite",
+          "value_deg": -91.0
+        },
+        "destination_lon": {
+          "kind": "finite",
+          "value_deg": 0.0
+        },
+        "expected_geodesic_distance_m": null,
+        "expected_bearing_deg_true": null
+      },
+      {
+        "id": "geo_inv_03_lon_above_180",
+        "description": "Longitude > 180 deg is rejected.",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": 46.1472,
+          "lon_deg": -1.1684
+        },
+        "destination_lat": {
+          "kind": "finite",
+          "value_deg": 46.0
+        },
+        "destination_lon": {
+          "kind": "finite",
+          "value_deg": 181.0
+        },
+        "expected_geodesic_distance_m": null,
+        "expected_bearing_deg_true": null
+      },
+      {
+        "id": "geo_inv_04_lat_nan",
+        "description": "NaN latitude is rejected.",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": 46.1472,
+          "lon_deg": -1.1684
+        },
+        "destination_lat": {
+          "kind": "nan",
+          "value_deg": null
+        },
+        "destination_lon": {
+          "kind": "finite",
+          "value_deg": -1.0
+        },
+        "expected_geodesic_distance_m": null,
+        "expected_bearing_deg_true": null
+      },
+      {
+        "id": "geo_inv_05_lon_pos_infinity",
+        "description": "+Infinity longitude is rejected.",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": 46.1472,
+          "lon_deg": -1.1684
+        },
+        "destination_lat": {
+          "kind": "finite",
+          "value_deg": 46.0
+        },
+        "destination_lon": {
+          "kind": "pos_infinity",
+          "value_deg": null
+        },
+        "expected_geodesic_distance_m": null,
+        "expected_bearing_deg_true": null
+      }
+    ],
+    "cross_track_error": [
+      {
+        "id": "geo_xte_01_on_track_midpoint",
+        "description": "Vessel exactly on equatorial leg midpoint yields 0 m XTE.",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "leg_origin": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0
+        },
+        "leg_destination": {
+          "lat_deg": 0.0,
+          "lon_deg": 1.0
+        },
+        "vessel": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.5
+        },
+        "expected_xte_m": 0.0,
+        "tolerance_m": 1e-06
+      },
+      {
+        "id": "geo_xte_02_port_0_01_deg",
+        "description": "Vessel 0.01 deg north (port) of eastward equatorial leg yields negative XTE.",
+        "source_test": "SillageTests/Core/Navigation/ActiveLegEvaluatorTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "leg_origin": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0
+        },
+        "leg_destination": {
+          "lat_deg": 0.0,
+          "lon_deg": 1.0
+        },
+        "vessel": {
+          "lat_deg": 0.01,
+          "lon_deg": 0.5
+        },
+        "expected_xte_m": -1111.949266,
+        "tolerance_m": 0.01
+      },
+      {
+        "id": "geo_xte_03_starboard_0_01_deg",
+        "description": "Vessel 0.01 deg south (starboard) of eastward equatorial leg yields positive XTE.",
+        "source_test": "SillageTests/Core/Navigation/ActiveLegEvaluatorTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "leg_origin": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0
+        },
+        "leg_destination": {
+          "lat_deg": 0.0,
+          "lon_deg": 1.0
+        },
+        "vessel": {
+          "lat_deg": -0.01,
+          "lon_deg": 0.5
+        },
+        "expected_xte_m": 1111.949266,
+        "tolerance_m": 0.01
+      },
+      {
+        "id": "geo_xte_04_starboard_exact_1000m",
+        "description": "Vessel exactly 1,000 m to starboard on spherical model.",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "leg_origin": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0
+        },
+        "leg_destination": {
+          "lat_deg": 0.0,
+          "lon_deg": 1.0
+        },
+        "vessel": {
+          "lat_deg": -0.008993216059187306,
+          "lon_deg": 0.5
+        },
+        "expected_xte_m": 1000.0,
+        "tolerance_m": 0.01
+      },
+      {
+        "id": "geo_xte_05_port_exact_1000m",
+        "description": "Vessel exactly 1,000 m to port on spherical model.",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "leg_origin": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0
+        },
+        "leg_destination": {
+          "lat_deg": 0.0,
+          "lon_deg": 1.0
+        },
+        "vessel": {
+          "lat_deg": 0.008993216059187306,
+          "lon_deg": 0.5
+        },
+        "expected_xte_m": -1000.0,
+        "tolerance_m": 0.01
+      },
+      {
+        "id": "geo_xte_06_antimeridian_leg",
+        "description": "Signed XTE on a Pacific leg crossing +/-180 deg.",
+        "source_test": "SillageTests/Core/NavigationMathOptimizationParityTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §4 (Anti-meridian continuity)",
+        "leg_origin": {
+          "lat_deg": -16.8,
+          "lon_deg": 179.5
+        },
+        "leg_destination": {
+          "lat_deg": -16.85,
+          "lon_deg": -179.5
+        },
+        "vessel": {
+          "lat_deg": -16.81,
+          "lon_deg": 179.95
+        },
+        "expected_xte_m": -1454.836637,
+        "tolerance_m": 0.01
+      },
+      {
+        "id": "geo_xte_07_zero_length_leg_indeterminate",
+        "description": "Zero-length leg (origin == destination) yields null XTE.",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "leg_origin": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0
+        },
+        "leg_destination": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0
+        },
+        "vessel": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.5
+        },
+        "expected_xte_m": null,
+        "tolerance_m": null
+      }
+    ],
+    "active_leg_evaluation": [
+      {
+        "id": "leg_eval_01_equatorial_on_track_5kt",
+        "description": "Equatorial 1 deg leg at 5 kt COG 90 deg True: exact Vincenty RNG (111,319.49 m) and TTG (43,277.56 s).",
+        "source_test": "SillageTests/Core/Navigation/ActiveLegEvaluatorTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "leg_origin": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0
+        },
+        "leg_destination": {
+          "lat_deg": 0.0,
+          "lon_deg": 1.0
+        },
+        "arrival_radius_m": 185.2,
+        "vessel": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0,
+          "sog_kt": 5.0,
+          "cog_deg_true": 90.0,
+          "course_state": "active",
+          "gps_state": "active"
+        },
+        "expected": {
+          "eligible_for_origin_lock": true,
+          "has_arrived": false,
+          "btw_deg_true": 90.0,
+          "rng_m": 111319.490793,
+          "xte_m": 0.0,
+          "vmg_kt": 5.0,
+          "ttg_s": 43277.556
+        },
+        "tolerance": {
+          "btw_deg_true": 0.001,
+          "rng_m": 0.01,
+          "xte_m": 0.01,
+          "vmg_kt": 0.001,
+          "ttg_s": 0.1
+        }
+      },
+      {
+        "id": "leg_eval_02_10nm_on_track_5kt",
+        "description": "10 NM equatorial leg on track at 5 kt: VMG = 5.0 kt, TTG = 7,200 s (2 h).",
+        "source_test": "SillageTests/Core/Navigation/ActiveLegEvaluatorTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "leg_origin": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0
+        },
+        "leg_destination": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.166367990619
+        },
+        "arrival_radius_m": 185.2,
+        "vessel": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0,
+          "sog_kt": 5.0,
+          "cog_deg_true": 90.0,
+          "course_state": "active",
+          "gps_state": "active"
+        },
+        "expected": {
+          "eligible_for_origin_lock": true,
+          "has_arrived": false,
+          "btw_deg_true": 90.0,
+          "rng_m": 18520.0,
+          "xte_m": 0.0,
+          "vmg_kt": 5.0,
+          "ttg_s": 7200.0
+        },
+        "tolerance": {
+          "btw_deg_true": 0.001,
+          "rng_m": 0.01,
+          "xte_m": 0.01,
+          "vmg_kt": 0.001,
+          "ttg_s": 0.5
+        }
+      },
+      {
+        "id": "leg_eval_03_10nm_60_deg_off_course",
+        "description": "10 NM leg sailed 60 deg off course at 5 kt: VMG = 2.5 kt, TTG = 14,400 s (4 h).",
+        "source_test": "SillageTests/Core/Navigation/ActiveLegEvaluatorTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "leg_origin": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0
+        },
+        "leg_destination": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.166367990619
+        },
+        "arrival_radius_m": 185.2,
+        "vessel": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0,
+          "sog_kt": 5.0,
+          "cog_deg_true": 30.0,
+          "course_state": "active",
+          "gps_state": "active"
+        },
+        "expected": {
+          "eligible_for_origin_lock": true,
+          "has_arrived": false,
+          "btw_deg_true": 90.0,
+          "rng_m": 18520.0,
+          "xte_m": 0.0,
+          "vmg_kt": 2.5,
+          "ttg_s": 14400.0
+        },
+        "tolerance": {
+          "btw_deg_true": 0.001,
+          "rng_m": 0.01,
+          "xte_m": 0.01,
+          "vmg_kt": 0.001,
+          "ttg_s": 0.5
+        }
+      },
+      {
+        "id": "leg_eval_04_sailing_away_negative_vmg",
+        "description": "Sailing directly away from waypoint (COG 270 vs BRG 90): VMG = -5.0 kt, TTG = null.",
+        "source_test": "SillageTests/Core/Navigation/ActiveLegEvaluatorTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "leg_origin": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0
+        },
+        "leg_destination": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.166367990619
+        },
+        "arrival_radius_m": 185.2,
+        "vessel": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0,
+          "sog_kt": 5.0,
+          "cog_deg_true": 270.0,
+          "course_state": "active",
+          "gps_state": "active"
+        },
+        "expected": {
+          "eligible_for_origin_lock": true,
+          "has_arrived": false,
+          "btw_deg_true": 90.0,
+          "rng_m": 18520.0,
+          "xte_m": 0.0,
+          "vmg_kt": -5.0,
+          "ttg_s": null
+        },
+        "tolerance": {
+          "btw_deg_true": 0.001,
+          "rng_m": 0.01,
+          "xte_m": 0.01,
+          "vmg_kt": 0.001,
+          "ttg_s": null
+        }
+      },
+      {
+        "id": "leg_eval_05_beam_reach_90_deg_fp_noise",
+        "description": "90 deg beam reach (COG 0 vs BRG 90): cos(pi/2) FP residual < 0.1 kt so TTG must be null.",
+        "source_test": "SillageTests/Core/Navigation/ActiveLegEvaluatorTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "leg_origin": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0
+        },
+        "leg_destination": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.166367990619
+        },
+        "arrival_radius_m": 185.2,
+        "vessel": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0,
+          "sog_kt": 5.0,
+          "cog_deg_true": 0.0,
+          "course_state": "active",
+          "gps_state": "active"
+        },
+        "expected": {
+          "eligible_for_origin_lock": true,
+          "has_arrived": false,
+          "btw_deg_true": 90.0,
+          "rng_m": 18520.0,
+          "xte_m": 0.0,
+          "vmg_kt": 0.0,
+          "ttg_s": null
+        },
+        "tolerance": {
+          "btw_deg_true": 0.001,
+          "rng_m": 0.01,
+          "xte_m": 0.01,
+          "vmg_kt": 1e-09,
+          "ttg_s": null
+        }
+      },
+      {
+        "id": "leg_eval_06_stopped_course_clears_vmg_ttg",
+        "description": "Stopped vessel (course_state = stopped, COG = null): VMG and TTG are null.",
+        "source_test": "SillageTests/Core/Navigation/ActiveLegEvaluatorTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "leg_origin": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0
+        },
+        "leg_destination": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.166367990619
+        },
+        "arrival_radius_m": 185.2,
+        "vessel": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0,
+          "sog_kt": 0.0,
+          "cog_deg_true": null,
+          "course_state": "stopped",
+          "gps_state": "active"
+        },
+        "expected": {
+          "eligible_for_origin_lock": true,
+          "has_arrived": false,
+          "btw_deg_true": 90.0,
+          "rng_m": 18520.0,
+          "xte_m": 0.0,
+          "vmg_kt": null,
+          "ttg_s": null
+        },
+        "tolerance": {
+          "btw_deg_true": 0.001,
+          "rng_m": 0.01,
+          "xte_m": 0.01,
+          "vmg_kt": null,
+          "ttg_s": null
+        }
+      },
+      {
+        "id": "leg_eval_07_vmg_below_min_threshold_0_099kt",
+        "description": "VMG = 0.099 kt (< 0.1 kt minimum threshold): TTG must be null.",
+        "source_test": "SillageTests/Core/Navigation/ActiveLegEvaluatorTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "leg_origin": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0
+        },
+        "leg_destination": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.166367990619
+        },
+        "arrival_radius_m": 185.2,
+        "vessel": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0,
+          "sog_kt": 0.099,
+          "cog_deg_true": 90.0,
+          "course_state": "active",
+          "gps_state": "active"
+        },
+        "expected": {
+          "eligible_for_origin_lock": true,
+          "has_arrived": false,
+          "btw_deg_true": 90.0,
+          "rng_m": 18520.0,
+          "xte_m": 0.0,
+          "vmg_kt": 0.099,
+          "ttg_s": null
+        },
+        "tolerance": {
+          "btw_deg_true": 0.001,
+          "rng_m": 0.01,
+          "xte_m": 0.01,
+          "vmg_kt": 1e-06,
+          "ttg_s": null
+        }
+      },
+      {
+        "id": "leg_eval_08_vmg_at_min_threshold_0_1kt",
+        "description": "VMG = 0.1 kt (at minimum threshold) over 10 NM: TTG = 360,000 s (100 h).",
+        "source_test": "SillageTests/Core/Navigation/ActiveLegEvaluatorTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "leg_origin": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0
+        },
+        "leg_destination": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.166367990619
+        },
+        "arrival_radius_m": 185.2,
+        "vessel": {
+          "lat_deg": 0.0,
+          "lon_deg": 0.0,
+          "sog_kt": 0.1,
+          "cog_deg_true": 90.0,
+          "course_state": "active",
+          "gps_state": "active"
+        },
+        "expected": {
+          "eligible_for_origin_lock": true,
+          "has_arrived": false,
+          "btw_deg_true": 90.0,
+          "rng_m": 18520.0,
+          "xte_m": 0.0,
+          "vmg_kt": 0.1,
+          "ttg_s": 360000.0
+        },
+        "tolerance": {
+          "btw_deg_true": 0.001,
+          "rng_m": 0.01,
+          "xte_m": 0.01,
+          "vmg_kt": 1e-06,
+          "ttg_s": 1.0
+        }
+      },
+      {
+        "id": "leg_eval_09_active_inside_arrival_radius",
+        "description": "Active GPS at ~50 m from destination (< 185.2 m arrival radius) declares arrival.",
+        "source_test": "SillageTests/Core/Navigation/ActiveLegEvaluatorTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "leg_origin": {
+          "lat_deg": 46.0,
+          "lon_deg": -1.2
+        },
+        "leg_destination": {
+          "lat_deg": 46.0,
+          "lon_deg": -1.0
+        },
+        "arrival_radius_m": 185.2,
+        "vessel": {
+          "lat_deg": 46.0,
+          "lon_deg": -1.000645,
+          "sog_kt": 5.0,
+          "cog_deg_true": 90.0,
+          "course_state": "active",
+          "gps_state": "active"
+        },
+        "expected": {
+          "eligible_for_origin_lock": true,
+          "has_arrived": true,
+          "btw_deg_true": 89.999768,
+          "rng_m": 49.963828,
+          "xte_m": 0.062348,
+          "vmg_kt": 5.0,
+          "ttg_s": 19.424
+        },
+        "tolerance": {
+          "btw_deg_true": 0.001,
+          "rng_m": 0.01,
+          "xte_m": 0.01,
+          "vmg_kt": 0.001,
+          "ttg_s": 0.1
+        }
+      },
+      {
+        "id": "leg_eval_10_active_without_origin_omits_xte",
+        "description": "Active GPS outside arrival radius (~500 m) with null origin computes BTW/RNG/VMG/TTG and leaves XTE null.",
+        "source_test": "SillageTests/Core/Navigation/ActiveLegEvaluatorTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "leg_origin": null,
+        "leg_destination": {
+          "lat_deg": 46.0,
+          "lon_deg": -1.0
+        },
+        "arrival_radius_m": 185.2,
+        "vessel": {
+          "lat_deg": 46.0,
+          "lon_deg": -1.00645,
+          "sog_kt": 5.0,
+          "cog_deg_true": 90.0,
+          "course_state": "active",
+          "gps_state": "active"
+        },
+        "expected": {
+          "eligible_for_origin_lock": true,
+          "has_arrived": false,
+          "btw_deg_true": 89.99768,
+          "rng_m": 499.638277,
+          "xte_m": null,
+          "vmg_kt": 5.0,
+          "ttg_s": 194.244
+        },
+        "tolerance": {
+          "btw_deg_true": 0.001,
+          "rng_m": 0.01,
+          "xte_m": null,
+          "vmg_kt": 0.001,
+          "ttg_s": 0.1
+        }
+      },
+      {
+        "id": "leg_eval_11_degraded_inside_radius_blocks_lock_and_arrival",
+        "description": "Degraded GPS inside arrival radius still computes metrics (no silent filtering) but forbids origin lock and arrival.",
+        "source_test": "SillageTests/Core/Navigation/ActiveLegEvaluatorTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §2 (No silent filtering; degraded fixes cannot declare arrival)",
+        "leg_origin": {
+          "lat_deg": 46.0,
+          "lon_deg": -1.2
+        },
+        "leg_destination": {
+          "lat_deg": 46.0,
+          "lon_deg": -1.0
+        },
+        "arrival_radius_m": 185.2,
+        "vessel": {
+          "lat_deg": 46.0,
+          "lon_deg": -1.000645,
+          "sog_kt": 5.0,
+          "cog_deg_true": 90.0,
+          "course_state": "active",
+          "gps_state": "degraded"
+        },
+        "expected": {
+          "eligible_for_origin_lock": false,
+          "has_arrived": false,
+          "btw_deg_true": 89.999768,
+          "rng_m": 49.963828,
+          "xte_m": 0.062348,
+          "vmg_kt": 5.0,
+          "ttg_s": 19.424
+        },
+        "tolerance": {
+          "btw_deg_true": 0.001,
+          "rng_m": 0.01,
+          "xte_m": 0.01,
+          "vmg_kt": 0.001,
+          "ttg_s": 0.1
+        }
+      },
+      {
+        "id": "leg_eval_12_stale_gps_clears_all_metrics",
+        "description": "Stale GPS clears all active-leg metrics uniformly so frozen telemetry is never displayed as live.",
+        "source_test": "SillageTests/Core/Navigation/ActiveLegEvaluatorTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §2 (No stale live navigation telemetry)",
+        "leg_origin": {
+          "lat_deg": 46.0,
+          "lon_deg": -1.2
+        },
+        "leg_destination": {
+          "lat_deg": 46.0,
+          "lon_deg": -1.0
+        },
+        "arrival_radius_m": 185.2,
+        "vessel": {
+          "lat_deg": 46.0,
+          "lon_deg": -1.000645,
+          "sog_kt": 5.0,
+          "cog_deg_true": 90.0,
+          "course_state": "active",
+          "gps_state": "stale"
+        },
+        "expected": {
+          "eligible_for_origin_lock": false,
+          "has_arrived": false,
+          "btw_deg_true": null,
+          "rng_m": null,
+          "xte_m": null,
+          "vmg_kt": null,
+          "ttg_s": null
+        },
+        "tolerance": {
+          "btw_deg_true": null,
+          "rng_m": null,
+          "xte_m": null,
+          "vmg_kt": null,
+          "ttg_s": null
+        }
+      },
+      {
+        "id": "leg_eval_13_lost_gps_clears_all_metrics",
+        "description": "Lost GPS clears all active-leg metrics uniformly.",
+        "source_test": "SillageTests/Core/Navigation/ActiveLegEvaluatorTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §2 (No stale live navigation telemetry)",
+        "leg_origin": {
+          "lat_deg": 46.0,
+          "lon_deg": -1.2
+        },
+        "leg_destination": {
+          "lat_deg": 46.0,
+          "lon_deg": -1.0
+        },
+        "arrival_radius_m": 185.2,
+        "vessel": {
+          "lat_deg": 46.0,
+          "lon_deg": -1.000645,
+          "sog_kt": 5.0,
+          "cog_deg_true": 90.0,
+          "course_state": "active",
+          "gps_state": "lost"
+        },
+        "expected": {
+          "eligible_for_origin_lock": false,
+          "has_arrived": false,
+          "btw_deg_true": null,
+          "rng_m": null,
+          "xte_m": null,
+          "vmg_kt": null,
+          "ttg_s": null
+        },
+        "tolerance": {
+          "btw_deg_true": null,
+          "rng_m": null,
+          "xte_m": null,
+          "vmg_kt": null,
+          "ttg_s": null
+        }
+      }
+    ],
+    "projections": [
+      {
+        "id": "proj_01_gc_antimeridian_eastward",
+        "description": "Great-circle projection of 10,000 m due East crossing +180 deg into [-180, 0).",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §4 (Anti-meridian continuity)",
+        "model": "great_circle",
+        "origin": {
+          "lat_deg": 45.0,
+          "lon_deg": 179.95
+        },
+        "distance_m": 10000.0,
+        "bearing_deg_true": 90.0,
+        "expected_destination": {
+          "lat_deg": 44.999929421,
+          "lon_deg": -179.922816823
+        },
+        "tolerance_deg": 1e-09
+      },
+      {
+        "id": "proj_02_rhumb_antimeridian_eastward",
+        "description": "Rhumb-line projection of 10,000 m due East crossing +180 deg into [-180, 0).",
+        "source_test": "SillageTests/Core/NavigationMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §4 (Anti-meridian continuity)",
+        "model": "rhumb_line",
+        "origin": {
+          "lat_deg": 45.0,
+          "lon_deg": 179.95
+        },
+        "distance_m": 10000.0,
+        "bearing_deg_true": 90.0,
+        "expected_destination": {
+          "lat_deg": 45.0,
+          "lon_deg": -179.922816719
+        },
+        "tolerance_deg": 1e-09
+      },
+      {
+        "id": "proj_03_rhumb_westward_multi_wrap_80n",
+        "description": "Westward multi-wrap longitude normalization (< -540 deg) along the 80 deg N parallel.",
+        "source_test": "SillageTests/Core/RhumbLineProjectionTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "model": "rhumb_line",
+        "origin": {
+          "lat_deg": 80.0,
+          "lon_deg": -170.0
+        },
+        "distance_m": 10000000.0,
+        "bearing_deg_true": 270.0,
+        "expected_destination": {
+          "lat_deg": 80.0,
+          "lon_deg": 32.101328098
+        },
+        "tolerance_deg": 1e-09
+      },
+      {
+        "id": "proj_04_rhumb_eastward_multi_wrap_80n",
+        "description": "Eastward multi-wrap longitude normalization (> +540 deg) along the 80 deg N parallel.",
+        "source_test": "SillageTests/Core/RhumbLineProjectionTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "model": "rhumb_line",
+        "origin": {
+          "lat_deg": 80.0,
+          "lon_deg": 170.0
+        },
+        "distance_m": 10000000.0,
+        "bearing_deg_true": 90.0,
+        "expected_destination": {
+          "lat_deg": 80.0,
+          "lon_deg": -32.101328098
+        },
+        "tolerance_deg": 1e-09
+      },
+      {
+        "id": "proj_05_rhumb_polar_clamping_89_9",
+        "description": "Oblique rhumb-line near North Pole clamps destination latitude at 89.9 deg.",
+        "source_test": "SillageTests/Core/RhumbLineProjectionTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "model": "rhumb_line",
+        "origin": {
+          "lat_deg": 89.5,
+          "lon_deg": 170.0
+        },
+        "distance_m": 200000.0,
+        "bearing_deg_true": 45.0,
+        "expected_destination": {
+          "lat_deg": 89.9,
+          "lon_deg": 103.20308648
+        },
+        "tolerance_deg": 1e-09
+      },
+      {
+        "id": "proj_06_rhumb_exact_north_pole_rejected",
+        "description": "Rhumb-line projection rejects exact North Pole (+90 deg) symmetrically.",
+        "source_test": "SillageTests/Core/RhumbLineProjectionTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "model": "rhumb_line",
+        "origin": {
+          "lat_deg": 90.0,
+          "lon_deg": 0.0
+        },
+        "distance_m": 1000.0,
+        "bearing_deg_true": 0.0,
+        "expected_destination": null,
+        "tolerance_deg": null
+      },
+      {
+        "id": "proj_07_rhumb_exact_south_pole_rejected",
+        "description": "Rhumb-line projection rejects exact South Pole (-90 deg) symmetrically.",
+        "source_test": "SillageTests/Core/RhumbLineProjectionTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "model": "rhumb_line",
+        "origin": {
+          "lat_deg": -90.0,
+          "lon_deg": 0.0
+        },
+        "distance_m": 1000.0,
+        "bearing_deg_true": 180.0,
+        "expected_destination": null,
+        "tolerance_deg": null
+      }
+    ],
+    "measure_tool_initial_pin": [
+      {
+        "id": "measure_pin_01_explicit_scale_north_up",
+        "description": "Initial second pin at 120 pt * 5 m/pt = 600 m along 45 deg True when chart is North-Up.",
+        "source_test": "SillageTests/Core/Navigation/MeasureToolGeometryTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": 47.0,
+          "lon_deg": -3.0
+        },
+        "map_scale_m_per_pt": 5.0,
+        "zoom_level": 10.0,
+        "chart_direction_deg": 0.0,
+        "screen_distance_pt": 120.0,
+        "expected_distance_m": 600.0,
+        "tolerance_distance_m": 10.0,
+        "expected_bearing_deg_true": 45.0,
+        "tolerance_bearing_deg": 2.0
+      },
+      {
+        "id": "measure_pin_02_rotated_chart_350_wraps_to_35",
+        "description": "Initial second pin wraps bearing cleanly across 360 deg (350 + 45 -> 35 deg True).",
+        "source_test": "SillageTests/Core/Navigation/MeasureToolGeometryTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": 47.0,
+          "lon_deg": -3.0
+        },
+        "map_scale_m_per_pt": 5.0,
+        "zoom_level": 12.0,
+        "chart_direction_deg": 350.0,
+        "screen_distance_pt": 120.0,
+        "expected_distance_m": 600.0,
+        "tolerance_distance_m": 10.0,
+        "expected_bearing_deg_true": 35.0,
+        "tolerance_bearing_deg": 2.0
+      },
+      {
+        "id": "measure_pin_03_mercator_fallback_zoom_14",
+        "description": "Web Mercator fallback scale at zoom 14 when explicit map scale is unavailable.",
+        "source_test": "SillageTests/Core/Navigation/MeasureToolGeometryTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "origin": {
+          "lat_deg": 47.0,
+          "lon_deg": -3.0
+        },
+        "map_scale_m_per_pt": null,
+        "zoom_level": 14.0,
+        "chart_direction_deg": 0.0,
+        "screen_distance_pt": 120.0,
+        "expected_distance_m": 391.028215,
+        "tolerance_distance_m": 10.0,
+        "expected_bearing_deg_true": 45.0,
+        "tolerance_bearing_deg": 2.0
+      }
+    ],
+    "antimeridian_polyline_split": [
+      {
+        "id": "am_split_01_single_point_empty",
+        "description": "Single-point polyline yields no parts.",
+        "source_test": "SillageTests/Core/Cartography/AntiMeridianSplitterTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §4 (Anti-meridian continuity)",
+        "input_coordinates": [
+          {
+            "lat_deg": 10.0,
+            "lon_deg": 20.0
+          }
+        ],
+        "expected_parts": [],
+        "tolerance_deg": 1e-12
+      },
+      {
+        "id": "am_split_02_eastward_crossing",
+        "description": "Eastward crossing (+179 -> -179) splits at +180 / -180 with interpolated latitude -18.",
+        "source_test": "SillageTests/Core/Cartography/AntiMeridianSplitterTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §4 (Anti-meridian continuity)",
+        "input_coordinates": [
+          {
+            "lat_deg": -17.0,
+            "lon_deg": 179.0
+          },
+          {
+            "lat_deg": -19.0,
+            "lon_deg": -179.0
+          }
+        ],
+        "expected_parts": [
+          [
+            {
+              "lat_deg": -17.0,
+              "lon_deg": 179.0
+            },
+            {
+              "lat_deg": -18.0,
+              "lon_deg": 180.0
+            }
+          ],
+          [
+            {
+              "lat_deg": -18.0,
+              "lon_deg": -180.0
+            },
+            {
+              "lat_deg": -19.0,
+              "lon_deg": -179.0
+            }
+          ]
+        ],
+        "tolerance_deg": 1e-12
+      },
+      {
+        "id": "am_split_03_westward_crossing",
+        "description": "Westward crossing (-179 -> +179) splits at -180 / +180 with interpolated latitude -18.",
+        "source_test": "SillageTests/Core/Cartography/AntiMeridianSplitterTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §4 (Anti-meridian continuity)",
+        "input_coordinates": [
+          {
+            "lat_deg": -19.0,
+            "lon_deg": -179.0
+          },
+          {
+            "lat_deg": -17.0,
+            "lon_deg": 179.0
+          }
+        ],
+        "expected_parts": [
+          [
+            {
+              "lat_deg": -19.0,
+              "lon_deg": -179.0
+            },
+            {
+              "lat_deg": -18.0,
+              "lon_deg": -180.0
+            }
+          ],
+          [
+            {
+              "lat_deg": -18.0,
+              "lon_deg": 180.0
+            },
+            {
+              "lat_deg": -17.0,
+              "lon_deg": 179.0
+            }
+          ]
+        ],
+        "tolerance_deg": 1e-12
+      },
+      {
+        "id": "am_split_04_double_crossing",
+        "description": "Double crossing (170 -> -170 -> 170) splits into three valid parts within [-180, 180].",
+        "source_test": "SillageTests/Core/Cartography/AntiMeridianSplitterTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §4 (Anti-meridian continuity)",
+        "input_coordinates": [
+          {
+            "lat_deg": 0.0,
+            "lon_deg": 170.0
+          },
+          {
+            "lat_deg": 0.0,
+            "lon_deg": -170.0
+          },
+          {
+            "lat_deg": 0.0,
+            "lon_deg": 170.0
+          }
+        ],
+        "expected_parts": [
+          [
+            {
+              "lat_deg": 0.0,
+              "lon_deg": 170.0
+            },
+            {
+              "lat_deg": 0.0,
+              "lon_deg": 180.0
+            }
+          ],
+          [
+            {
+              "lat_deg": 0.0,
+              "lon_deg": -180.0
+            },
+            {
+              "lat_deg": 0.0,
+              "lon_deg": -170.0
+            },
+            {
+              "lat_deg": 0.0,
+              "lon_deg": -180.0
+            }
+          ],
+          [
+            {
+              "lat_deg": 0.0,
+              "lon_deg": 180.0
+            },
+            {
+              "lat_deg": 0.0,
+              "lon_deg": 170.0
+            }
+          ]
+        ],
+        "tolerance_deg": 1e-12
+      },
+      {
+        "id": "am_split_05_exact_180_span_not_split",
+        "description": "Exact 180 deg span (-90 -> +90) does not exceed threshold and stays a single part.",
+        "source_test": "SillageTests/Core/Cartography/AntiMeridianSplitterTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "input_coordinates": [
+          {
+            "lat_deg": 0.0,
+            "lon_deg": -90.0
+          },
+          {
+            "lat_deg": 0.0,
+            "lon_deg": 90.0
+          }
+        ],
+        "expected_parts": [
+          [
+            {
+              "lat_deg": 0.0,
+              "lon_deg": -90.0
+            },
+            {
+              "lat_deg": 0.0,
+              "lon_deg": 90.0
+            }
+          ]
+        ],
+        "tolerance_deg": 1e-12
+      }
+    ],
+    "angle_normalization": [
+      {
+        "id": "angle_norm_01_zero",
+        "description": "0 deg normalizes to 0.0 and formats as 000°.",
+        "source_test": "SillageTests/Core/Formatters/MarineFormattersTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "input_deg": 0.0,
+        "expected_normalized_deg": 0.0,
+        "tolerance_deg": 1e-12,
+        "expected_bearing_formatted": "000°"
+      },
+      {
+        "id": "angle_norm_02_exact_360_wraps_to_zero",
+        "description": "360 deg wraps strictly to 0.0 (never 360.0) and formats as 000°.",
+        "source_test": "SillageTests/Core/Formatters/MarineFormattersTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "input_deg": 360.0,
+        "expected_normalized_deg": 0.0,
+        "tolerance_deg": 1e-12,
+        "expected_bearing_formatted": "000°"
+      },
+      {
+        "id": "angle_norm_03_negative_90_wraps_to_270",
+        "description": "-90 deg wraps to 270.0 and formats as 270°.",
+        "source_test": "SillageTests/Core/Formatters/MarineFormattersTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "input_deg": -90.0,
+        "expected_normalized_deg": 270.0,
+        "tolerance_deg": 1e-12,
+        "expected_bearing_formatted": "270°"
+      },
+      {
+        "id": "angle_norm_04_multi_turn_725",
+        "description": "725.0 deg wraps to 5.0 and formats with leading zeros as 005°.",
+        "source_test": "SillageTests/Core/Formatters/MarineFormattersTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "input_deg": 725.0,
+        "expected_normalized_deg": 5.0,
+        "tolerance_deg": 1e-12,
+        "expected_bearing_formatted": "005°"
+      },
+      {
+        "id": "angle_norm_05_359_6_rounds_to_000",
+        "description": "359.6 deg stays 359.6 in [0, 360) and rounds modulo 360 to 000° (never 360°).",
+        "source_test": "SillageTests/Core/Formatters/MarineFormattersTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "input_deg": 359.6,
+        "expected_normalized_deg": 359.6,
+        "tolerance_deg": 1e-12,
+        "expected_bearing_formatted": "000°"
+      },
+      {
+        "id": "angle_norm_06_tiny_negative_rounds_to_zero",
+        "description": "Tiny negative float (-1e-16 deg) wraps cleanly to 0.0 (never 360.0).",
+        "source_test": "SillageTests/Core/Formatters/MarineFormattersTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "input_deg": -1e-16,
+        "expected_normalized_deg": 0.0,
+        "tolerance_deg": 1e-12,
+        "expected_bearing_formatted": "000°"
+      }
+    ],
+    "true_magnetic_conversion": [
+      {
+        "id": "mag_conv_01_east_declination_subtracts",
+        "description": "East (+) declination: True 090 deg with +2.3 deg E -> Magnetic 087.7 deg.",
+        "source_test": "SillageTests/Core/Formatters/MarineFormattersTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §2 (Zero True / Magnetic confusion)",
+        "true_deg": 90.0,
+        "declination_deg": 2.3,
+        "expected_magnetic_deg": 87.7,
+        "tolerance_deg": 1e-09,
+        "expected_declination_formatted": "2.3° E"
+      },
+      {
+        "id": "mag_conv_02_west_declination_adds",
+        "description": "West (-) declination: True 090 deg with -1.5 deg W -> Magnetic 091.5 deg.",
+        "source_test": "SillageTests/Core/Formatters/MarineFormattersTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §2 (Zero True / Magnetic confusion)",
+        "true_deg": 90.0,
+        "declination_deg": -1.5,
+        "expected_magnetic_deg": 91.5,
+        "tolerance_deg": 1e-09,
+        "expected_declination_formatted": "1.5° W"
+      },
+      {
+        "id": "mag_conv_03_east_wrap_across_zero",
+        "description": "East (+) declination wrapping below 0 deg: True 002 deg with +5.0 deg E -> Magnetic 357.0 deg.",
+        "source_test": "SillageTests/Core/Formatters/MarineFormattersTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §2 (Zero True / Magnetic confusion)",
+        "true_deg": 2.0,
+        "declination_deg": 5.0,
+        "expected_magnetic_deg": 357.0,
+        "tolerance_deg": 1e-09,
+        "expected_declination_formatted": "5.0° E"
+      },
+      {
+        "id": "mag_conv_04_west_wrap_across_360",
+        "description": "West (-) declination wrapping past 360 deg: True 358 deg with -5.0 deg W -> Magnetic 003.0 deg.",
+        "source_test": "SillageTests/Core/Formatters/MarineFormattersTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §2 (Zero True / Magnetic confusion)",
+        "true_deg": 358.0,
+        "declination_deg": -5.0,
+        "expected_magnetic_deg": 3.0,
+        "tolerance_deg": 1e-09,
+        "expected_declination_formatted": "5.0° W"
+      },
+      {
+        "id": "mag_conv_05_near_zero_declination",
+        "description": "Negligible declination (-0.04 deg) formats as 0.0° without cardinal suffix.",
+        "source_test": "SillageTests/Core/Formatters/MarineFormattersTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §2 (Zero True / Magnetic confusion)",
+        "true_deg": 180.0,
+        "declination_deg": -0.04,
+        "expected_magnetic_deg": 180.04,
+        "tolerance_deg": 1e-09,
+        "expected_declination_formatted": "0.0°"
+      }
+    ],
+    "wmm_decimal_year": [
+      {
+        "id": "wmm_year_01_jan_1_2026_utc",
+        "description": "Start of non-leap year 2026 in UTC equals 2026.0.",
+        "source_test": "SillageTests/Services/Magnetism/MagneticDeclinationServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "input_iso8601_utc": "2026-01-01T00:00:00Z",
+        "expected_decimal_year": 2026.0,
+        "tolerance": 1e-09
+      },
+      {
+        "id": "wmm_year_02_mid_2026_utc",
+        "description": "Midpoint of non-leap year 2026 (day 182.5 / 365) in UTC equals 2026.5.",
+        "source_test": "SillageTests/Services/Magnetism/MagneticDeclinationServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "input_iso8601_utc": "2026-07-02T12:00:00Z",
+        "expected_decimal_year": 2026.5,
+        "tolerance": 1e-09
+      },
+      {
+        "id": "wmm_year_03_leap_year_2028_midpoint_utc",
+        "description": "Midpoint of leap year 2028 (day 183 / 366 = 2028-07-02 00:00:00Z) equals 2028.5.",
+        "source_test": "SillageTests/Services/Magnetism/MagneticDeclinationServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "input_iso8601_utc": "2028-07-02T00:00:00Z",
+        "expected_decimal_year": 2028.5,
+        "tolerance": 1e-09
+      }
+    ],
+    "wmm_declination": [
+      {
+        "id": "wmm_01_noaa_official_benchmark",
+        "description": "Official NOAA WMM2025_TestValues.txt benchmark (43 N, 93 E, 65 km altitude, 2025.0).",
+        "source_test": "SillageTests/Services/Magnetism/MagneticDeclinationServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "lat_deg": 43.0,
+        "lon_deg": 93.0,
+        "altitude_m": 65000.0,
+        "decimal_year": 2025.0,
+        "model_present": true,
+        "expected_declination_deg": 0.496358461,
+        "tolerance_deg": 1e-06
+      },
+      {
+        "id": "wmm_02_la_rochelle_2026_0",
+        "description": "Port des Minimes, La Rochelle at epoch 2026.0.",
+        "source_test": "SillageTests/Services/Magnetism/MagneticDeclinationServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "lat_deg": 46.147,
+        "lon_deg": -1.168,
+        "altitude_m": 0.0,
+        "decimal_year": 2026.0,
+        "model_present": true,
+        "expected_declination_deg": 1.077091962,
+        "tolerance_deg": 1e-06
+      },
+      {
+        "id": "wmm_03_la_rochelle_2026_5",
+        "description": "Port des Minimes, La Rochelle at epoch 2026.5.",
+        "source_test": "SillageTests/Services/Magnetism/MagneticDeclinationServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "lat_deg": 46.1472,
+        "lon_deg": -1.1684,
+        "altitude_m": 0.0,
+        "decimal_year": 2026.5,
+        "model_present": true,
+        "expected_declination_deg": 1.152697254,
+        "tolerance_deg": 1e-06
+      },
+      {
+        "id": "wmm_04_equator_prime_meridian",
+        "description": "Equator and Prime Meridian (0, 0) at epoch 2025.0.",
+        "source_test": "SillageTests/Core/NavigationMathOptimizationParityTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "lat_deg": 0.0,
+        "lon_deg": 0.0,
+        "altitude_m": 0.0,
+        "decimal_year": 2025.0,
+        "model_present": true,
+        "expected_declination_deg": -4.016243862,
+        "tolerance_deg": 1e-06
+      },
+      {
+        "id": "wmm_05_ushuaia_southern_hemisphere",
+        "description": "Ushuaia (-54.8019 S, -68.303 W) at epoch 2027.25.",
+        "source_test": "SillageTests/Core/NavigationMathOptimizationParityTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "lat_deg": -54.8019,
+        "lon_deg": -68.303,
+        "altitude_m": 0.0,
+        "decimal_year": 2027.25,
+        "model_present": true,
+        "expected_declination_deg": 11.593297995,
+        "tolerance_deg": 1e-06
+      },
+      {
+        "id": "wmm_06_svalbard_high_latitude",
+        "description": "Svalbard (78.2232 N, 15.6267 E, 100 m) at epoch 2028.0.",
+        "source_test": "SillageTests/Core/NavigationMathOptimizationParityTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "lat_deg": 78.2232,
+        "lon_deg": 15.6267,
+        "altitude_m": 100.0,
+        "decimal_year": 2028.0,
+        "model_present": true,
+        "expected_declination_deg": 13.435081189,
+        "tolerance_deg": 1e-06
+      },
+      {
+        "id": "wmm_07_pacific_antimeridian",
+        "description": "Pacific antimeridian (-16.8 S, 179.9 E) at epoch 2026.0.",
+        "source_test": "SillageTests/Core/NavigationMathOptimizationParityTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "lat_deg": -16.8,
+        "lon_deg": 179.9,
+        "altitude_m": 0.0,
+        "decimal_year": 2026.0,
+        "model_present": true,
+        "expected_declination_deg": 12.628513497,
+        "tolerance_deg": 1e-06
+      },
+      {
+        "id": "wmm_08_near_north_pole",
+        "description": "Near North Pole (89.99 N, -120 W) at epoch 2026.0.",
+        "source_test": "SillageTests/Core/NavigationMathOptimizationParityTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "lat_deg": 89.99,
+        "lon_deg": -120.0,
+        "altitude_m": 0.0,
+        "decimal_year": 2026.0,
+        "model_present": true,
+        "expected_declination_deg": -103.822514086,
+        "tolerance_deg": 1e-06
+      },
+      {
+        "id": "wmm_09_invalid_lat_above_90",
+        "description": "Out-of-range latitude (95 N) returns null (never 0.0).",
+        "source_test": "SillageTests/Services/Magnetism/MagneticDeclinationServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "lat_deg": 95.0,
+        "lon_deg": 0.0,
+        "altitude_m": 0.0,
+        "decimal_year": 2026.0,
+        "model_present": true,
+        "expected_declination_deg": null,
+        "tolerance_deg": null
+      },
+      {
+        "id": "wmm_10_invalid_lat_below_minus_90",
+        "description": "Out-of-range latitude (-91 S) returns null (never 0.0).",
+        "source_test": "SillageTests/Services/Magnetism/MagneticDeclinationServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "lat_deg": -91.0,
+        "lon_deg": 0.0,
+        "altitude_m": 0.0,
+        "decimal_year": 2026.0,
+        "model_present": true,
+        "expected_declination_deg": null,
+        "tolerance_deg": null
+      },
+      {
+        "id": "wmm_11_invalid_lon_above_180",
+        "description": "Out-of-range longitude (185 E) returns null (never 0.0).",
+        "source_test": "SillageTests/Services/Magnetism/MagneticDeclinationServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "lat_deg": 0.0,
+        "lon_deg": 185.0,
+        "altitude_m": 0.0,
+        "decimal_year": 2026.0,
+        "model_present": true,
+        "expected_declination_deg": null,
+        "tolerance_deg": null
+      },
+      {
+        "id": "wmm_12_missing_model_file",
+        "description": "Absent WMM.COF resource returns null (never 0.0).",
+        "source_test": "SillageTests/Services/Magnetism/MagneticDeclinationServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "lat_deg": 46.1603,
+        "lon_deg": -1.1511,
+        "altitude_m": 0.0,
+        "decimal_year": 2026.0,
+        "model_present": false,
+        "expected_declination_deg": null,
+        "tolerance_deg": null
+      }
+    ],
+    "solar_ephemeris": [
+      {
+        "id": "sun_01_la_rochelle_solstice_after_midnight_local",
+        "description": "La Rochelle (46.15 N, -1.15 W) at 2026-06-21 00:30 CEST uses local calendar day June 21.",
+        "source_test": "SillageTests/Services/Astronomical/AstronomicalServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "lat_deg": 46.15,
+        "lon_deg": -1.15,
+        "reference_iso8601_utc": "2026-06-20T22:30:00Z",
+        "time_zone_iana": "Europe/Paris",
+        "expected_daylight_kind": "cycle",
+        "expected_sunrise_iso8601_utc": "2026-06-21T04:13:00Z",
+        "expected_sunset_iso8601_utc": "2026-06-21T19:59:00Z",
+        "expected_twilight_kind": "cycle",
+        "expected_dawn_iso8601_utc": "2026-06-21T02:41:00Z",
+        "expected_dusk_iso8601_utc": "2026-06-21T21:31:00Z",
+        "expected_solar_noon_elevation_deg": 67.29,
+        "time_tolerance_s": 120.0,
+        "elevation_tolerance_deg": 0.5
+      },
+      {
+        "id": "sun_02_papeete_evening_local_day",
+        "description": "Papeete (-17.53 S, -149.57 W) at 2026-11-22 18:00 UTC-10 uses local day Nov 22.",
+        "source_test": "SillageTests/Services/Astronomical/AstronomicalServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "lat_deg": -17.53,
+        "lon_deg": -149.57,
+        "reference_iso8601_utc": "2026-11-23T04:00:00Z",
+        "time_zone_iana": "Pacific/Tahiti",
+        "expected_daylight_kind": "cycle",
+        "expected_sunrise_iso8601_utc": "2026-11-22T15:14:00Z",
+        "expected_sunset_iso8601_utc": "2026-11-23T04:15:00Z",
+        "expected_twilight_kind": "cycle",
+        "expected_dawn_iso8601_utc": "2026-11-22T14:23:00Z",
+        "expected_dusk_iso8601_utc": "2026-11-23T05:06:00Z",
+        "expected_solar_noon_elevation_deg": 87.3,
+        "time_tolerance_s": 120.0,
+        "elevation_tolerance_deg": 0.5
+      },
+      {
+        "id": "sun_03_reykjavik_white_night_next_day_sunset",
+        "description": "Reykjavik (64.15 N, -21.94 W) summer solstice: daylight cycle with post-midnight (+1d) sunset and continuous nautical twilight.",
+        "source_test": "SillageTests/Services/Astronomical/AstronomicalServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "lat_deg": 64.15,
+        "lon_deg": -21.94,
+        "reference_iso8601_utc": "2026-06-21T12:00:00Z",
+        "time_zone_iana": "Atlantic/Reykjavik",
+        "expected_daylight_kind": "cycle",
+        "expected_sunrise_iso8601_utc": "2026-06-21T02:55:00Z",
+        "expected_sunset_iso8601_utc": "2026-06-22T00:04:00Z",
+        "expected_twilight_kind": "continuous_twilight",
+        "expected_dawn_iso8601_utc": null,
+        "expected_dusk_iso8601_utc": null,
+        "expected_solar_noon_elevation_deg": 49.29,
+        "time_tolerance_s": 120.0,
+        "elevation_tolerance_deg": 0.5
+      },
+      {
+        "id": "sun_04_longyearbyen_polar_day",
+        "description": "Longyearbyen (78.22 N, 15.63 E) summer solstice: polar day and continuous nautical twilight.",
+        "source_test": "SillageTests/Services/Astronomical/AstronomicalServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "lat_deg": 78.22,
+        "lon_deg": 15.63,
+        "reference_iso8601_utc": "2026-06-21T10:00:00Z",
+        "time_zone_iana": "Arctic/Longyearbyen",
+        "expected_daylight_kind": "polar_day",
+        "expected_sunrise_iso8601_utc": null,
+        "expected_sunset_iso8601_utc": null,
+        "expected_twilight_kind": "continuous_twilight",
+        "expected_dawn_iso8601_utc": null,
+        "expected_dusk_iso8601_utc": null,
+        "expected_solar_noon_elevation_deg": 35.2,
+        "time_tolerance_s": null,
+        "elevation_tolerance_deg": 0.5
+      },
+      {
+        "id": "sun_05_high_arctic_polar_night",
+        "description": "High Arctic (79.50 N, 15.63 E) winter solstice: polar night and continuous dark (solar noon < -12 deg).",
+        "source_test": "SillageTests/Services/Astronomical/AstronomicalServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "lat_deg": 79.5,
+        "lon_deg": 15.63,
+        "reference_iso8601_utc": "2026-12-21T11:00:00Z",
+        "time_zone_iana": "Arctic/Longyearbyen",
+        "expected_daylight_kind": "polar_night",
+        "expected_sunrise_iso8601_utc": null,
+        "expected_sunset_iso8601_utc": null,
+        "expected_twilight_kind": "continuous_dark",
+        "expected_dawn_iso8601_utc": null,
+        "expected_dusk_iso8601_utc": null,
+        "expected_solar_noon_elevation_deg": -12.94,
+        "time_tolerance_s": null,
+        "elevation_tolerance_deg": 0.5
+      }
+    ],
+    "mbtiles_point_projection": [
+      {
+        "id": "mbtiles_pt_01_origin_z1",
+        "description": "Equator / Prime Meridian (0, 0) at zoom 1 -> Slippy (1, 1), TMS row 0.",
+        "source_test": "SillageTests/Core/Cartography/MBTilesCoordinateMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "lat_deg": 0.0,
+        "lon_deg": 0.0,
+        "zoom": 1,
+        "expected_tile_x": 1,
+        "expected_tile_y": 1,
+        "expected_tms_row": 0
+      },
+      {
+        "id": "mbtiles_pt_02_la_rochelle_z10",
+        "description": "La Rochelle (46.15 N, -1.15 W) at zoom 10 -> Slippy (508, 363), TMS row 660.",
+        "source_test": "SillageTests/Core/Cartography/MBTilesCoordinateMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "lat_deg": 46.15,
+        "lon_deg": -1.15,
+        "zoom": 10,
+        "expected_tile_x": 508,
+        "expected_tile_y": 363,
+        "expected_tms_row": 660
+      },
+      {
+        "id": "mbtiles_pt_03_antimeridian_plus_180_normalizes_to_zero",
+        "description": "Point at longitude +180.0 deg normalizes to column 0 (identical to -180.0 deg).",
+        "source_test": "SillageTests/Core/Cartography/MBTilesCoordinateMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §4 (Anti-meridian continuity)",
+        "lat_deg": 0.0,
+        "lon_deg": 180.0,
+        "zoom": 2,
+        "expected_tile_x": 0,
+        "expected_tile_y": 2,
+        "expected_tms_row": 1
+      },
+      {
+        "id": "mbtiles_pt_04_mercator_north_limit_z3",
+        "description": "Exact Web Mercator northern limit (+85.0511287798066 deg) maps cleanly to Slippy y = 0, TMS row = 7.",
+        "source_test": "SillageTests/Core/Cartography/MBTilesCoordinateMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "lat_deg": 85.0511287798066,
+        "lon_deg": 0.0,
+        "zoom": 3,
+        "expected_tile_x": 4,
+        "expected_tile_y": 0,
+        "expected_tms_row": 7
+      },
+      {
+        "id": "mbtiles_pt_05_beyond_mercator_limit_rejected",
+        "description": "Latitude beyond Web Mercator limit (89.0 N) returns null Y / null TMS row.",
+        "source_test": "SillageTests/Core/Cartography/MBTilesCoordinateMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "lat_deg": 89.0,
+        "lon_deg": 0.0,
+        "zoom": 5,
+        "expected_tile_x": 16,
+        "expected_tile_y": null,
+        "expected_tms_row": null
+      },
+      {
+        "id": "mbtiles_pt_06_zoom_out_of_range_rejected",
+        "description": "Zoom > 30 is rejected cleanly (prevents 1 << z overflow).",
+        "source_test": "SillageTests/Core/Cartography/MBTilesCoordinateMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "lat_deg": 0.0,
+        "lon_deg": 0.0,
+        "zoom": 31,
+        "expected_tile_x": null,
+        "expected_tile_y": null,
+        "expected_tms_row": null
+      }
+    ],
+    "mbtiles_bounds_tiles": [
+      {
+        "id": "mbtiles_bbox_01_antimeridian_includes_west_and_east",
+        "description": "Bounding box crossing +/-180 deg (170 E to 170 W) at zoom 2 covers columns [0, 3].",
+        "source_test": "SillageTests/Core/Cartography/MBTilesCoordinateMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §4 (Anti-meridian continuity)",
+        "south_west": {
+          "lat_deg": -10.0,
+          "lon_deg": 170.0
+        },
+        "north_east": {
+          "lat_deg": 10.0,
+          "lon_deg": -170.0
+        },
+        "zoom": 2,
+        "clamp_latitude": false,
+        "expected_tile_count": 4,
+        "expected_x_columns": [
+          0,
+          3
+        ]
+      },
+      {
+        "id": "mbtiles_bbox_02_polar_unclamped_yields_zero",
+        "description": "Polar bounding box (-89..+89) with clamp_latitude = false yields 0 tiles.",
+        "source_test": "SillageTests/Core/Cartography/MBTilesCoordinateMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "south_west": {
+          "lat_deg": -89.0,
+          "lon_deg": -10.0
+        },
+        "north_east": {
+          "lat_deg": 89.0,
+          "lon_deg": 10.0
+        },
+        "zoom": 1,
+        "clamp_latitude": false,
+        "expected_tile_count": 0,
+        "expected_x_columns": []
+      },
+      {
+        "id": "mbtiles_bbox_03_polar_clamped_covers_all_four",
+        "description": "Polar bounding box (-89..+89) with clamp_latitude = true clamps to Mercator bounds and yields 4 tiles at zoom 1.",
+        "source_test": "SillageTests/Core/Cartography/MBTilesCoordinateMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "south_west": {
+          "lat_deg": -89.0,
+          "lon_deg": -10.0
+        },
+        "north_east": {
+          "lat_deg": 89.0,
+          "lon_deg": 10.0
+        },
+        "zoom": 1,
+        "clamp_latitude": true,
+        "expected_tile_count": 4,
+        "expected_x_columns": null
+      }
+    ],
+    "tile_overzoom_crop": [
+      {
+        "id": "overzoom_01_depth_1_quadrant",
+        "description": "1-level overzoom (z=11 -> ancestor z=10) crops 128x128 quadrant from 256x256 ancestor.",
+        "source_test": "SillageTests/Infrastructure/Network/TileProxyURLProtocolTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §3 (Pixelated local ancestor overzoom)",
+        "target_z": 11,
+        "target_x": 1017,
+        "target_y": 727,
+        "zoom_offset": 1,
+        "tile_width_px": 256,
+        "tile_height_px": 256,
+        "expected_croppable": true,
+        "expected_ancestor_z": 10,
+        "expected_ancestor_x": 508,
+        "expected_ancestor_y": 363,
+        "expected_crop_x_px": 128,
+        "expected_crop_y_px": 128,
+        "expected_crop_width_px": 128,
+        "expected_crop_height_px": 128
+      },
+      {
+        "id": "overzoom_02_depth_8_min_1px_crop",
+        "description": "8-level local offline overzoom on 256x256 ancestor yields exact 1x1 px crop (uncapped local overzoom).",
+        "source_test": "SillageTests/Infrastructure/Network/TileProxyURLProtocolTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §3 (Pixelated local ancestor overzoom without 2-level cap)",
+        "target_z": 18,
+        "target_x": 130053,
+        "target_y": 92930,
+        "zoom_offset": 8,
+        "tile_width_px": 256,
+        "tile_height_px": 256,
+        "expected_croppable": true,
+        "expected_ancestor_z": 10,
+        "expected_ancestor_x": 508,
+        "expected_ancestor_y": 363,
+        "expected_crop_x_px": 5,
+        "expected_crop_y_px": 2,
+        "expected_crop_width_px": 1,
+        "expected_crop_height_px": 1
+      },
+      {
+        "id": "overzoom_03_depth_9_uncroppable_on_256px",
+        "description": "9-level overzoom on 256x256 ancestor yields < 1 px sub-tile and is rejected as uncroppable.",
+        "source_test": "SillageTests/Infrastructure/Network/TileProxyURLProtocolTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §3 (Pixelated local ancestor overzoom)",
+        "target_z": 19,
+        "target_x": 260106,
+        "target_y": 185860,
+        "zoom_offset": 9,
+        "tile_width_px": 256,
+        "tile_height_px": 256,
+        "expected_croppable": false,
+        "expected_ancestor_z": 10,
+        "expected_ancestor_x": 508,
+        "expected_ancestor_y": 363,
+        "expected_crop_x_px": null,
+        "expected_crop_y_px": null,
+        "expected_crop_width_px": null,
+        "expected_crop_height_px": null
+      }
+    ],
+    "geogarage_key_derivation": [
+      {
+        "id": "gg_key_01_canonical_concatenation",
+        "description": "SQLCipher passphrase is the exact canonical concatenation '<customer_id><shared_secret>' (dummy test inputs).",
+        "source_test": "SillageTests/Infrastructure/Security/GeoGarage/GeoGarageKeyDeriverTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "shared_secret": "dummy_secret_xyz",
+        "customer_id": "cus_999",
+        "expected_passphrase": "cus_999dummy_secret_xyz"
+      },
+      {
+        "id": "gg_key_02_order_matters",
+        "description": "Key derivation preserves exact order customer_id followed by shared_secret without separator.",
+        "source_test": "SillageTests/Infrastructure/Security/GeoGarage/GeoGarageKeyDeriverTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "shared_secret": "test_pkg_secret_01",
+        "customer_id": "test_customer_42",
+        "expected_passphrase": "test_customer_42test_pkg_secret_01"
+      }
+    ],
+    "coordinate_structured_parse": [
+      {
+        "id": "coord_struct_01_ddm_dot_north",
+        "description": "Valid DDM latitude with decimal dot.",
+        "source_test": "SillageTests/Core/Navigation/CoordinateParserTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "format": "ddm",
+        "axis": "latitude",
+        "hemisphere": "N",
+        "degrees_text": "46",
+        "minutes_text": "08.268",
+        "seconds_text": null,
+        "expected_decimal_deg": 46.1378,
+        "tolerance_deg": 1e-09,
+        "expected_error": null
+      },
+      {
+        "id": "coord_struct_02_ddm_comma_north",
+        "description": "Valid DDM latitude with European decimal comma.",
+        "source_test": "SillageTests/Core/Navigation/CoordinateParserTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "format": "ddm",
+        "axis": "latitude",
+        "hemisphere": "N",
+        "degrees_text": "46",
+        "minutes_text": "08,268",
+        "seconds_text": null,
+        "expected_decimal_deg": 46.1378,
+        "tolerance_deg": 1e-09,
+        "expected_error": null
+      },
+      {
+        "id": "coord_struct_03_dms_west_comma",
+        "description": "Valid DMS longitude with decimal comma in West hemisphere.",
+        "source_test": "SillageTests/Core/Navigation/CoordinateParserTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "format": "dms",
+        "axis": "longitude",
+        "hemisphere": "W",
+        "degrees_text": "1",
+        "minutes_text": "10",
+        "seconds_text": "45,1",
+        "expected_decimal_deg": -1.1791944444444444,
+        "tolerance_deg": 1e-09,
+        "expected_error": null
+      },
+      {
+        "id": "coord_struct_04_exact_antimeridian_west",
+        "description": "Exact boundary 180 deg 00.000' W parses to -180.0.",
+        "source_test": "SillageTests/Core/Navigation/CoordinateParserTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "format": "ddm",
+        "axis": "longitude",
+        "hemisphere": "W",
+        "degrees_text": "180",
+        "minutes_text": "0",
+        "seconds_text": null,
+        "expected_decimal_deg": -180.0,
+        "tolerance_deg": 1e-12,
+        "expected_error": null
+      },
+      {
+        "id": "coord_struct_05_ddm_90_01_exceeds_max",
+        "description": "90 deg 01' N fails with exceeds_maximum.",
+        "source_test": "SillageTests/Core/Navigation/CoordinateParserTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "format": "ddm",
+        "axis": "latitude",
+        "hemisphere": "N",
+        "degrees_text": "90",
+        "minutes_text": "01",
+        "seconds_text": null,
+        "expected_decimal_deg": null,
+        "tolerance_deg": null,
+        "expected_error": "exceeds_maximum"
+      },
+      {
+        "id": "coord_struct_06_ddm_180_0001_exceeds_max",
+        "description": "180 deg 00.001' W fails with exceeds_maximum even near float rounding boundary.",
+        "source_test": "SillageTests/Core/Navigation/CoordinateParserTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "format": "ddm",
+        "axis": "longitude",
+        "hemisphere": "W",
+        "degrees_text": "180",
+        "minutes_text": "00.001",
+        "seconds_text": null,
+        "expected_decimal_deg": null,
+        "tolerance_deg": null,
+        "expected_error": "exceeds_maximum"
+      },
+      {
+        "id": "coord_struct_07_minutes_60_rejected",
+        "description": "60 arcminutes fails with minutes_out_of_range.",
+        "source_test": "SillageTests/Core/Navigation/CoordinateParserTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "format": "ddm",
+        "axis": "latitude",
+        "hemisphere": "N",
+        "degrees_text": "46",
+        "minutes_text": "60",
+        "seconds_text": null,
+        "expected_decimal_deg": null,
+        "tolerance_deg": null,
+        "expected_error": "minutes_out_of_range"
+      },
+      {
+        "id": "coord_struct_08_seconds_60_rejected",
+        "description": "60 arcseconds fails with seconds_out_of_range.",
+        "source_test": "SillageTests/Core/Navigation/CoordinateParserTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "format": "dms",
+        "axis": "latitude",
+        "hemisphere": "N",
+        "degrees_text": "46",
+        "minutes_text": "08",
+        "seconds_text": "60",
+        "expected_decimal_deg": null,
+        "tolerance_deg": null,
+        "expected_error": "seconds_out_of_range"
+      },
+      {
+        "id": "coord_struct_09_axis_hemisphere_mismatch",
+        "description": "North hemisphere supplied for longitude axis fails with invalid_number.",
+        "source_test": "SillageTests/Core/Navigation/CoordinateParserTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "format": "ddm",
+        "axis": "longitude",
+        "hemisphere": "N",
+        "degrees_text": "46",
+        "minutes_text": "08",
+        "seconds_text": null,
+        "expected_decimal_deg": null,
+        "tolerance_deg": null,
+        "expected_error": "invalid_number"
+      }
+    ],
+    "coordinate_freeform_parse": [
+      {
+        "id": "coord_free_01_ddm_french_cardinal_o",
+        "description": "Smart Paste DDM with French 'O' (Ouest) cardinal and slash separator.",
+        "source_test": "SillageTests/Core/Navigation/CoordinateParserTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "input_text": "46° 08.268' N / 001° 10.752' O",
+        "expected_format": "ddm",
+        "expected_coordinate": {
+          "lat_deg": 46.1378,
+          "lon_deg": -1.1792
+        },
+        "tolerance_deg": 1e-06
+      },
+      {
+        "id": "coord_free_02_ddm_lon_then_lat",
+        "description": "Smart Paste DDM with longitude written before latitude resolves hemispheres correctly.",
+        "source_test": "SillageTests/Core/Navigation/CoordinateParserTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "input_text": "001° 10.752' W / 46° 08.268' N",
+        "expected_format": "ddm",
+        "expected_coordinate": {
+          "lat_deg": 46.1378,
+          "lon_deg": -1.1792
+        },
+        "tolerance_deg": 1e-06
+      },
+      {
+        "id": "coord_free_03_ddm_sub_degree_negative_zero",
+        "description": "Sub-degree signed DDM (-0 deg 08.268', -0 deg 10.752') preserves negative sign.",
+        "source_test": "SillageTests/Core/Navigation/CoordinateParserTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "input_text": "-0° 08.268', -0° 10.752'",
+        "expected_format": "ddm",
+        "expected_coordinate": {
+          "lat_deg": -0.1378,
+          "lon_deg": -0.1792
+        },
+        "tolerance_deg": 1e-06
+      },
+      {
+        "id": "coord_free_04_dms_typographic_primes",
+        "description": "Smart Paste DMS with Unicode prime/double-prime symbols.",
+        "source_test": "SillageTests/Core/Navigation/CoordinateParserTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "input_text": "46° 08′ 16.1″ N / 001° 10′ 45.1″ W",
+        "expected_format": "dms",
+        "expected_coordinate": {
+          "lat_deg": 46.13780555555556,
+          "lon_deg": -1.1791944444444444
+        },
+        "tolerance_deg": 1e-06
+      },
+      {
+        "id": "coord_free_05_dd_google_maps",
+        "description": "Smart Paste decimal degrees copied from standard map format.",
+        "source_test": "SillageTests/Core/Navigation/CoordinateParserTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "input_text": "46.13780, -1.17920",
+        "expected_format": "dd",
+        "expected_coordinate": {
+          "lat_deg": 46.1378,
+          "lon_deg": -1.1792
+        },
+        "tolerance_deg": 1e-06
+      },
+      {
+        "id": "coord_free_06_garbage_rejected",
+        "description": "Unparseable freeform text returns null.",
+        "source_test": "SillageTests/Core/Navigation/CoordinateParserTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "input_text": "not a coordinate",
+        "expected_format": null,
+        "expected_coordinate": null,
+        "tolerance_deg": null
+      }
+    ],
+    "coordinate_rounding_carry": [
+      {
+        "id": "coord_carry_01_ddm_59_9997_promotes_degree",
+        "description": "45 deg 59.9997' N carries cleanly to 46 deg 00.000' N (never emits 60.000').",
+        "source_test": "SillageTests/Core/Navigation/CoordinateParserTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "format": "ddm",
+        "axis": "latitude",
+        "decimal_deg": 45.999995,
+        "expected_hemisphere": "N",
+        "expected_degrees": 46,
+        "expected_minutes_int": null,
+        "expected_minutes_formatted": "00.000",
+        "expected_seconds_formatted": null
+      },
+      {
+        "id": "coord_carry_02_dms_59_59_96_promotes_degree",
+        "description": "45 deg 59' 59.96\" N carries cleanly to 46 deg 00' 00.0\" N.",
+        "source_test": "SillageTests/Core/Navigation/CoordinateParserTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "format": "dms",
+        "axis": "latitude",
+        "decimal_deg": 45.99998888888889,
+        "expected_hemisphere": "N",
+        "expected_degrees": 46,
+        "expected_minutes_int": 0,
+        "expected_minutes_formatted": "00",
+        "expected_seconds_formatted": "00.0"
+      },
+      {
+        "id": "coord_carry_03_dms_near_south_pole",
+        "description": "-89 deg 59' 59.96\" carries cleanly to 90 deg 00' 00.0\" S.",
+        "source_test": "SillageTests/Core/Navigation/CoordinateParserTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "format": "dms",
+        "axis": "latitude",
+        "decimal_deg": -89.9999888888889,
+        "expected_hemisphere": "S",
+        "expected_degrees": 90,
+        "expected_minutes_int": 0,
+        "expected_minutes_formatted": "00",
+        "expected_seconds_formatted": "00.0"
+      }
+    ],
+    "active_route_transitions": [
+      {
+        "id": "route_tr_01_advance_switches_to_planned_leg",
+        "description": "Advancing from waypoint 0 moves to waypoint 1 on the planned previous-point leg.",
+        "source_test": "SillageTests/Core/Navigation/ActiveRouteTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "point_count": 4,
+        "initial": {
+          "direction": "forward",
+          "target_index": 0,
+          "origin_kind": "boat_unlocked",
+          "locked_origin": null
+        },
+        "command": {
+          "kind": "advance",
+          "target_index": null,
+          "coordinate": null
+        },
+        "expected_result": {
+          "direction": "forward",
+          "target_index": 1,
+          "origin_kind": "planned_previous_point",
+          "locked_origin": null
+        }
+      },
+      {
+        "id": "route_tr_02_advance_past_last_finishes_route",
+        "description": "Advancing from the last waypoint (index 3 of 4) returns null (route finished).",
+        "source_test": "SillageTests/Core/Navigation/ActiveRouteTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "point_count": 4,
+        "initial": {
+          "direction": "forward",
+          "target_index": 3,
+          "origin_kind": "planned_previous_point",
+          "locked_origin": null
+        },
+        "command": {
+          "kind": "advance",
+          "target_index": null,
+          "coordinate": null
+        },
+        "expected_result": null
+      },
+      {
+        "id": "route_tr_03_retreat_is_direct_from_boat",
+        "description": "Retreating from index 2 moves to index 1 as an unlocked direct leg from the boat.",
+        "source_test": "SillageTests/Core/Navigation/ActiveRouteTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "point_count": 4,
+        "initial": {
+          "direction": "forward",
+          "target_index": 2,
+          "origin_kind": "planned_previous_point",
+          "locked_origin": null
+        },
+        "command": {
+          "kind": "retreat",
+          "target_index": null,
+          "coordinate": null
+        },
+        "expected_result": {
+          "direction": "forward",
+          "target_index": 1,
+          "origin_kind": "boat_unlocked",
+          "locked_origin": null
+        }
+      },
+      {
+        "id": "route_tr_04_retreat_at_first_point_rejected",
+        "description": "Retreating when already at index 0 returns null.",
+        "source_test": "SillageTests/Core/Navigation/ActiveRouteTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "point_count": 4,
+        "initial": {
+          "direction": "forward",
+          "target_index": 0,
+          "origin_kind": "boat_unlocked",
+          "locked_origin": null
+        },
+        "command": {
+          "kind": "retreat",
+          "target_index": null,
+          "coordinate": null
+        },
+        "expected_result": null
+      },
+      {
+        "id": "route_tr_05_direct_to_valid_target",
+        "description": "Direct To waypoint index 3 opens a direct leg from the boat.",
+        "source_test": "SillageTests/Core/Navigation/ActiveRouteTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "point_count": 4,
+        "initial": {
+          "direction": "forward",
+          "target_index": 0,
+          "origin_kind": "boat_unlocked",
+          "locked_origin": null
+        },
+        "command": {
+          "kind": "direct_to",
+          "target_index": 3,
+          "coordinate": null
+        },
+        "expected_result": {
+          "direction": "forward",
+          "target_index": 3,
+          "origin_kind": "boat_unlocked",
+          "locked_origin": null
+        }
+      },
+      {
+        "id": "route_tr_06_direct_to_out_of_bounds_rejected",
+        "description": "Direct To out-of-bounds index 4 (on 4-point route) returns null.",
+        "source_test": "SillageTests/Core/Navigation/ActiveRouteTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "point_count": 4,
+        "initial": {
+          "direction": "forward",
+          "target_index": 0,
+          "origin_kind": "boat_unlocked",
+          "locked_origin": null
+        },
+        "command": {
+          "kind": "direct_to",
+          "target_index": 4,
+          "coordinate": null
+        },
+        "expected_result": null
+      },
+      {
+        "id": "route_tr_07_turn_back_mid_route",
+        "description": "Turning back while heading for index 2 (forward) flips to backward index 2 (the point just left).",
+        "source_test": "SillageTests/Core/Navigation/ActiveRouteTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "point_count": 4,
+        "initial": {
+          "direction": "forward",
+          "target_index": 2,
+          "origin_kind": "planned_previous_point",
+          "locked_origin": null
+        },
+        "command": {
+          "kind": "turn_back",
+          "target_index": null,
+          "coordinate": null
+        },
+        "expected_result": {
+          "direction": "backward",
+          "target_index": 2,
+          "origin_kind": "boat_unlocked",
+          "locked_origin": null
+        }
+      },
+      {
+        "id": "route_tr_08_turn_back_from_start",
+        "description": "Turning back from index 0 (before passing any waypoint) flips to backward index 3 (the same first point).",
+        "source_test": "SillageTests/Core/Navigation/ActiveRouteTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "point_count": 4,
+        "initial": {
+          "direction": "forward",
+          "target_index": 0,
+          "origin_kind": "boat_unlocked",
+          "locked_origin": null
+        },
+        "command": {
+          "kind": "turn_back",
+          "target_index": null,
+          "coordinate": null
+        },
+        "expected_result": {
+          "direction": "backward",
+          "target_index": 3,
+          "origin_kind": "boat_unlocked",
+          "locked_origin": null
+        }
+      },
+      {
+        "id": "route_tr_09_lock_boat_origin_once",
+        "description": "Locking boat origin on an already-locked leg preserves the first coordinate and ignores overwrites.",
+        "source_test": "SillageTests/Core/Navigation/ActiveRouteTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "point_count": 4,
+        "initial": {
+          "direction": "forward",
+          "target_index": 1,
+          "origin_kind": "boat_locked",
+          "locked_origin": {
+            "lat_deg": 46.0,
+            "lon_deg": -1.35
+          }
+        },
+        "command": {
+          "kind": "lock_boat_origin",
+          "target_index": null,
+          "coordinate": {
+            "lat_deg": 46.1,
+            "lon_deg": -1.35
+          }
+        },
+        "expected_result": {
+          "direction": "forward",
+          "target_index": 1,
+          "origin_kind": "boat_locked",
+          "locked_origin": {
+            "lat_deg": 46.0,
+            "lon_deg": -1.35
+          }
+        }
+      }
+    ],
+    "active_navigation_scenarios": [
+      {
+        "id": "nav_scen_01_normal_arrival_auto_advances",
+        "description": "Starting a route outside arrival radius then sailing within <= 0.1 NM auto-advances to the next waypoint.",
+        "source_test": "SillageTests/Services/Navigation/ActiveNavigationServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "route_points": [
+          {
+            "lat_deg": 46.0,
+            "lon_deg": -1.4
+          },
+          {
+            "lat_deg": 46.0,
+            "lon_deg": -1.3
+          },
+          {
+            "lat_deg": 46.0,
+            "lon_deg": -1.2
+          }
+        ],
+        "steps": [
+          {
+            "event_type": "instrument_update",
+            "direction": null,
+            "target_index": null,
+            "vessel": {
+              "lat_deg": 46.0,
+              "lon_deg": -1.45,
+              "gps_state": "active"
+            },
+            "expected": {
+              "is_active": false,
+              "direction": null,
+              "target_index": null
+            }
+          },
+          {
+            "event_type": "start_route",
+            "direction": "forward",
+            "target_index": 0,
+            "vessel": null,
+            "expected": {
+              "is_active": true,
+              "direction": "forward",
+              "target_index": 0
+            }
+          },
+          {
+            "event_type": "instrument_update",
+            "direction": null,
+            "target_index": null,
+            "vessel": {
+              "lat_deg": 46.0,
+              "lon_deg": -1.4005,
+              "gps_state": "active"
+            },
+            "expected": {
+              "is_active": true,
+              "direction": "forward",
+              "target_index": 1
+            }
+          }
+        ]
+      },
+      {
+        "id": "nav_scen_02_start_route_inside_arrival_radius_respects_intent",
+        "description": "Starting a route while already inside the 0.1 NM arrival radius of waypoint 0 must NOT immediately auto-advance past waypoint 0.",
+        "source_test": null,
+        "conformance_basis": "safety_invariant_target",
+        "safety_invariant": "SAFETY_INVARIANTS.md §4 (Manual route commands respect skipper intent)",
+        "divergence_note": "Code vs invariant gap: ActiveNavigationService.startRoute calls applyInstrumentState immediately without suppressing arrival auto-advance, skipping waypoint 0 when the vessel is already inside the 0.1 NM arrival radius.",
+        "route_points": [
+          {
+            "lat_deg": 46.0,
+            "lon_deg": -1.4
+          },
+          {
+            "lat_deg": 46.0,
+            "lon_deg": -1.3
+          },
+          {
+            "lat_deg": 46.0,
+            "lon_deg": -1.2
+          }
+        ],
+        "steps": [
+          {
+            "event_type": "instrument_update",
+            "direction": null,
+            "target_index": null,
+            "vessel": {
+              "lat_deg": 46.0,
+              "lon_deg": -1.4005,
+              "gps_state": "active"
+            },
+            "expected": {
+              "is_active": false,
+              "direction": null,
+              "target_index": null
+            }
+          },
+          {
+            "event_type": "start_route",
+            "direction": "forward",
+            "target_index": 0,
+            "vessel": null,
+            "expected": {
+              "is_active": true,
+              "direction": "forward",
+              "target_index": 0
+            }
+          }
+        ]
+      },
+      {
+        "id": "nav_scen_03_direct_to_inside_arrival_radius_respects_intent",
+        "description": "Issuing Direct To waypoint 1 while already inside its 0.1 NM arrival radius must hold waypoint 1 without auto-advancing.",
+        "source_test": null,
+        "conformance_basis": "safety_invariant_target",
+        "safety_invariant": "SAFETY_INVARIANTS.md §4 (Manual route commands respect skipper intent)",
+        "divergence_note": "Code vs invariant gap: ActiveNavigationService.directTo calls applyInstrumentState immediately without suppressing arrival auto-advance, skipping past the chosen waypoint when the vessel is already inside 0.1 NM.",
+        "route_points": [
+          {
+            "lat_deg": 46.0,
+            "lon_deg": -1.4
+          },
+          {
+            "lat_deg": 46.0,
+            "lon_deg": -1.3
+          },
+          {
+            "lat_deg": 46.0,
+            "lon_deg": -1.2
+          }
+        ],
+        "steps": [
+          {
+            "event_type": "instrument_update",
+            "direction": null,
+            "target_index": null,
+            "vessel": {
+              "lat_deg": 46.0,
+              "lon_deg": -1.3005,
+              "gps_state": "active"
+            },
+            "expected": {
+              "is_active": false,
+              "direction": null,
+              "target_index": null
+            }
+          },
+          {
+            "event_type": "start_route",
+            "direction": "forward",
+            "target_index": 0,
+            "vessel": null,
+            "expected": {
+              "is_active": true,
+              "direction": "forward",
+              "target_index": 0
+            }
+          },
+          {
+            "event_type": "direct_to",
+            "direction": null,
+            "target_index": 1,
+            "vessel": null,
+            "expected": {
+              "is_active": true,
+              "direction": "forward",
+              "target_index": 1
+            }
+          }
+        ]
+      },
+      {
+        "id": "nav_scen_04_previous_waypoint_inside_arrival_radius_respects_intent",
+        "description": "Stepping back to the previous waypoint while already inside its 0.1 NM arrival radius must hold that waypoint without auto-advancing.",
+        "source_test": null,
+        "conformance_basis": "safety_invariant_target",
+        "safety_invariant": "SAFETY_INVARIANTS.md §4 (Manual route commands respect skipper intent)",
+        "divergence_note": "Code vs invariant gap: ActiveNavigationService.previousWaypoint calls applyInstrumentState immediately without suppressing arrival auto-advance, skipping back forward when the vessel is already inside 0.1 NM of the previous waypoint.",
+        "route_points": [
+          {
+            "lat_deg": 46.0,
+            "lon_deg": -1.4
+          },
+          {
+            "lat_deg": 46.0,
+            "lon_deg": -1.3
+          },
+          {
+            "lat_deg": 46.0,
+            "lon_deg": -1.2
+          }
+        ],
+        "steps": [
+          {
+            "event_type": "instrument_update",
+            "direction": null,
+            "target_index": null,
+            "vessel": {
+              "lat_deg": 46.0,
+              "lon_deg": -1.4005,
+              "gps_state": "active"
+            },
+            "expected": {
+              "is_active": false,
+              "direction": null,
+              "target_index": null
+            }
+          },
+          {
+            "event_type": "start_route",
+            "direction": "forward",
+            "target_index": 1,
+            "vessel": null,
+            "expected": {
+              "is_active": true,
+              "direction": "forward",
+              "target_index": 1
+            }
+          },
+          {
+            "event_type": "previous_waypoint",
+            "direction": null,
+            "target_index": null,
+            "vessel": null,
+            "expected": {
+              "is_active": true,
+              "direction": "forward",
+              "target_index": 0
+            }
+          }
+        ]
+      },
+      {
+        "id": "nav_scen_05_reverse_inside_arrival_radius_respects_intent",
+        "description": "Reversing a route while already inside the 0.1 NM arrival radius of the reversed target waypoint must hold that target without auto-advancing.",
+        "source_test": null,
+        "conformance_basis": "safety_invariant_target",
+        "safety_invariant": "SAFETY_INVARIANTS.md §4 (Manual route commands respect skipper intent)",
+        "divergence_note": "Code vs invariant gap: ActiveNavigationService.reverse calls applyInstrumentState immediately without suppressing arrival auto-advance, skipping past the reversed target when the vessel is already inside 0.1 NM of it.",
+        "route_points": [
+          {
+            "lat_deg": 46.0,
+            "lon_deg": -1.4
+          },
+          {
+            "lat_deg": 46.0,
+            "lon_deg": -1.3
+          },
+          {
+            "lat_deg": 46.0,
+            "lon_deg": -1.2
+          }
+        ],
+        "steps": [
+          {
+            "event_type": "instrument_update",
+            "direction": null,
+            "target_index": null,
+            "vessel": {
+              "lat_deg": 46.0,
+              "lon_deg": -1.3005,
+              "gps_state": "active"
+            },
+            "expected": {
+              "is_active": false,
+              "direction": null,
+              "target_index": null
+            }
+          },
+          {
+            "event_type": "start_route",
+            "direction": "forward",
+            "target_index": 2,
+            "vessel": null,
+            "expected": {
+              "is_active": true,
+              "direction": "forward",
+              "target_index": 2
+            }
+          },
+          {
+            "event_type": "reverse",
+            "direction": null,
+            "target_index": null,
+            "vessel": null,
+            "expected": {
+              "is_active": true,
+              "direction": "backward",
+              "target_index": 1
+            }
+          }
+        ]
+      }
+    ],
+    "instrument_damping_scenarios": [
+      {
+        "id": "inst_damp_01_cog_circular_average_350_to_10",
+        "description": "Vector circular average of COG 350 deg and 10 deg within 2 s damping window wraps cleanly to 0 deg (never 180 deg).",
+        "source_test": "SillageTests/Services/Navigation/InstrumentDampingServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §2 (Instruments, telemetry & GPS accuracy)",
+        "config": {
+          "cog_damping_duration_s": 2.0,
+          "stale_threshold_s": 15.0,
+          "unfiltered_heartbeat": false
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "sog_kt": 2.0,
+              "cog_deg_true": 350.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "gps_state": "active",
+              "course_state": "active",
+              "smoothed_cog_deg_true": 350.0,
+              "cog_tolerance_deg": 0.1,
+              "smoothed_sog_kt": 2.0,
+              "sog_tolerance_kt": 0.05
+            }
+          },
+          {
+            "t_seconds": 1.1,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "sog_kt": 2.0,
+              "cog_deg_true": 10.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "gps_state": "active",
+              "course_state": "active",
+              "smoothed_cog_deg_true": 0.0,
+              "cog_tolerance_deg": 0.1,
+              "smoothed_sog_kt": 2.0,
+              "sog_tolerance_kt": 0.05
+            }
+          }
+        ]
+      },
+      {
+        "id": "inst_damp_02_speed_hysteresis_0_5_to_1_0_kt",
+        "description": "Speed hysteresis: 0.8 kt stays stopped; 1.2 kt activates; 0.8 kt stays active; 0.4 kt returns to stopped and clears COG.",
+        "source_test": "SillageTests/Services/Navigation/InstrumentDampingServiceTests.swift",
+        "conformance_basis": "safety_invariant_target",
+        "safety_invariant": "SAFETY_INVARIANTS.md §2 (Never invent or freeze COG)",
+        "divergence_note": "Code vs invariant gap: when speed drops below 0.5 kt (active -> stopped), InstrumentDampingService clears courseOverGroundBuffer but retains lastSmoothedCourseOverGround in published InstrumentState.smoothedCOG instead of clearing it to nil.",
+        "config": {
+          "cog_damping_duration_s": 2.0,
+          "stale_threshold_s": 15.0,
+          "unfiltered_heartbeat": false
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "sog_kt": 0.8,
+              "cog_deg_true": 90.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "gps_state": "active",
+              "course_state": "stopped",
+              "smoothed_cog_deg_true": null,
+              "cog_tolerance_deg": null,
+              "smoothed_sog_kt": 0.8,
+              "sog_tolerance_kt": 0.05
+            }
+          },
+          {
+            "t_seconds": 1.1,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "sog_kt": 1.2,
+              "cog_deg_true": 90.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "gps_state": "active",
+              "course_state": "active",
+              "smoothed_cog_deg_true": 90.0,
+              "cog_tolerance_deg": 0.1,
+              "smoothed_sog_kt": 1.2,
+              "sog_tolerance_kt": 0.05
+            }
+          },
+          {
+            "t_seconds": 2.2,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "sog_kt": 0.8,
+              "cog_deg_true": 90.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "gps_state": "active",
+              "course_state": "active",
+              "smoothed_cog_deg_true": 90.0,
+              "cog_tolerance_deg": 0.1,
+              "smoothed_sog_kt": 0.8,
+              "sog_tolerance_kt": 0.05
+            }
+          },
+          {
+            "t_seconds": 3.3,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "sog_kt": 0.4,
+              "cog_deg_true": 90.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "gps_state": "active",
+              "course_state": "stopped",
+              "smoothed_cog_deg_true": null,
+              "cog_tolerance_deg": null,
+              "smoothed_sog_kt": 0.4,
+              "sog_tolerance_kt": 0.05
+            }
+          }
+        ]
+      },
+      {
+        "id": "inst_damp_03_unfiltered_silence_watchdog_15s_stale",
+        "description": "Under an unfiltered heartbeat, 15 s of GNSS silence transitions gps_state to stale and clears SOG and COG.",
+        "source_test": "SillageTests/Services/Navigation/InstrumentDampingServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §2 (No stale live navigation telemetry)",
+        "config": {
+          "cog_damping_duration_s": 2.0,
+          "stale_threshold_s": 15.0,
+          "unfiltered_heartbeat": true
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "sog_kt": 5.0,
+              "cog_deg_true": 120.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "gps_state": "active",
+              "course_state": "active",
+              "smoothed_cog_deg_true": 120.0,
+              "cog_tolerance_deg": 0.1,
+              "smoothed_sog_kt": 5.0,
+              "sog_tolerance_kt": 0.05
+            }
+          },
+          {
+            "t_seconds": 16.0,
+            "event_type": "advance_time",
+            "fix": null,
+            "expected": {
+              "gps_state": "stale",
+              "course_state": "stopped",
+              "smoothed_cog_deg_true": null,
+              "cog_tolerance_deg": null,
+              "smoothed_sog_kt": null,
+              "sog_tolerance_kt": null
+            }
+          }
+        ]
+      },
+      {
+        "id": "inst_damp_04_opposite_vectors_cancel_to_invalid",
+        "description": "Opposing COG vectors (0 deg and 180 deg) cancel out (resultant < 1e-6), yielding course_state = invalid and smoothed_cog = null (never defaulting to 000 deg).",
+        "source_test": "SillageTests/Services/Navigation/InstrumentDampingServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §2 (Never invent or freeze COG)",
+        "config": {
+          "cog_damping_duration_s": 2.0,
+          "stale_threshold_s": 15.0,
+          "unfiltered_heartbeat": false
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "sog_kt": 2.0,
+              "cog_deg_true": 0.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "gps_state": "active",
+              "course_state": "active",
+              "smoothed_cog_deg_true": 0.0,
+              "cog_tolerance_deg": 0.1,
+              "smoothed_sog_kt": 2.0,
+              "sog_tolerance_kt": 0.05
+            }
+          },
+          {
+            "t_seconds": 1.1,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "sog_kt": 2.0,
+              "cog_deg_true": 180.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "gps_state": "active",
+              "course_state": "invalid",
+              "smoothed_cog_deg_true": null,
+              "cog_tolerance_deg": null,
+              "smoothed_sog_kt": 2.0,
+              "sog_tolerance_kt": 0.05
+            }
+          }
+        ]
+      },
+      {
+        "id": "inst_damp_05_signal_lost_clears_sog_and_cog",
+        "description": "Explicit GPS signal_lost event transitions gps_state to lost, course_state to stopped, and clears both SOG and COG.",
+        "source_test": null,
+        "conformance_basis": "safety_invariant_target",
+        "safety_invariant": "SAFETY_INVARIANTS.md §2 (Never invent or freeze COG; no stale live navigation telemetry)",
+        "divergence_note": "Code vs invariant gap: InstrumentDampingService.handleLostSignal clears smoothedSOG to nil but retains lastSmoothedCourseOverGround in published InstrumentState.smoothedCOG.",
+        "config": {
+          "cog_damping_duration_s": 2.0,
+          "stale_threshold_s": 15.0,
+          "unfiltered_heartbeat": false
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "sog_kt": 5.0,
+              "cog_deg_true": 215.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "gps_state": "active",
+              "course_state": "active",
+              "smoothed_cog_deg_true": 215.0,
+              "cog_tolerance_deg": 0.1,
+              "smoothed_sog_kt": 5.0,
+              "sog_tolerance_kt": 0.05
+            }
+          },
+          {
+            "t_seconds": 1.0,
+            "event_type": "signal_lost",
+            "fix": null,
+            "expected": {
+              "gps_state": "lost",
+              "course_state": "stopped",
+              "smoothed_cog_deg_true": null,
+              "cog_tolerance_deg": null,
+              "smoothed_sog_kt": null,
+              "sog_tolerance_kt": null
+            }
+          }
+        ]
+      },
+      {
+        "id": "inst_damp_06_stationary_timeout_clears_sog_and_cog",
+        "description": "In unfiltered mode, 4.5 s without a fix triggers the 4 s stationary timeout, dropping SOG and clearing COG.",
+        "source_test": null,
+        "conformance_basis": "safety_invariant_target",
+        "safety_invariant": "SAFETY_INVARIANTS.md §2 (Never invent or freeze COG)",
+        "divergence_note": "Code vs invariant gap: InstrumentDampingService.applyStationary clears smoothedSOG to nil and sets courseState = .stopped, but retains lastSmoothedCourseOverGround in published InstrumentState.smoothedCOG.",
+        "config": {
+          "cog_damping_duration_s": 2.0,
+          "stale_threshold_s": 15.0,
+          "unfiltered_heartbeat": true
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "sog_kt": 4.0,
+              "cog_deg_true": 45.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "gps_state": "active",
+              "course_state": "active",
+              "smoothed_cog_deg_true": 45.0,
+              "cog_tolerance_deg": 0.1,
+              "smoothed_sog_kt": 4.0,
+              "sog_tolerance_kt": 0.05
+            }
+          },
+          {
+            "t_seconds": 5.0,
+            "event_type": "advance_time",
+            "fix": null,
+            "expected": {
+              "gps_state": "active",
+              "course_state": "stopped",
+              "smoothed_cog_deg_true": null,
+              "cog_tolerance_deg": null,
+              "smoothed_sog_kt": null,
+              "sog_tolerance_kt": null
+            }
+          }
+        ]
+      }
+    ],
+    "track_telemetry_scenarios": [
+      {
+        "id": "track_tel_01_distance_time_filters_and_pause_gap",
+        "description": "First fix accepted; <15 m & <60 s jitter filtered; >15 m accepted; >60 s stationary accepted; pause gap excludes elapsed time and distance; stop flushes trailing fix.",
+        "source_test": "SillageTests/Services/Tracking/TrackSessionTelemetryTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §6 (Complete track exports & accurate telemetry)",
+        "filters": {
+          "min_distance_m": 15.0,
+          "min_time_interval_s": 60.0
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "start",
+            "fix": null,
+            "expected": {
+              "outcome": null,
+              "state": "pending",
+              "total_point_count": 0,
+              "total_distance_m": null,
+              "distance_tolerance_m": null,
+              "total_duration_s": null,
+              "duration_tolerance_s": null
+            }
+          },
+          {
+            "t_seconds": 10.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 46.0,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "sog_kt": 5.0
+            },
+            "expected": {
+              "outcome": "recorded",
+              "state": "recording",
+              "total_point_count": 1,
+              "total_distance_m": 0.0,
+              "distance_tolerance_m": 0.01,
+              "total_duration_s": 0.0,
+              "duration_tolerance_s": 0.01
+            }
+          },
+          {
+            "t_seconds": 20.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 46.00005,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "sog_kt": 5.0
+            },
+            "expected": {
+              "outcome": "filtered_out",
+              "state": "recording",
+              "total_point_count": 1,
+              "total_distance_m": 0.0,
+              "distance_tolerance_m": 0.01,
+              "total_duration_s": 0.0,
+              "duration_tolerance_s": 0.01
+            }
+          },
+          {
+            "t_seconds": 25.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 46.0002,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "sog_kt": 5.0
+            },
+            "expected": {
+              "outcome": "recorded",
+              "state": "recording",
+              "total_point_count": 2,
+              "total_distance_m": 22.230264,
+              "distance_tolerance_m": 0.05,
+              "total_duration_s": 15.0,
+              "duration_tolerance_s": 0.01
+            }
+          },
+          {
+            "t_seconds": 90.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 46.0002,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "sog_kt": 0.0
+            },
+            "expected": {
+              "outcome": "recorded",
+              "state": "recording",
+              "total_point_count": 3,
+              "total_distance_m": 22.230264,
+              "distance_tolerance_m": 0.05,
+              "total_duration_s": 80.0,
+              "duration_tolerance_s": 0.01
+            }
+          },
+          {
+            "t_seconds": 95.0,
+            "event_type": "pause",
+            "fix": null,
+            "expected": {
+              "outcome": null,
+              "state": "paused",
+              "total_point_count": 3,
+              "total_distance_m": 22.230264,
+              "distance_tolerance_m": 0.05,
+              "total_duration_s": 80.0,
+              "duration_tolerance_s": 0.01
+            }
+          },
+          {
+            "t_seconds": 195.0,
+            "event_type": "resume",
+            "fix": null,
+            "expected": {
+              "outcome": null,
+              "state": "pending",
+              "total_point_count": 3,
+              "total_distance_m": 22.230264,
+              "distance_tolerance_m": 0.05,
+              "total_duration_s": 80.0,
+              "duration_tolerance_s": 0.01
+            }
+          },
+          {
+            "t_seconds": 200.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 46.001,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "sog_kt": 5.0
+            },
+            "expected": {
+              "outcome": "recorded",
+              "state": "recording",
+              "total_point_count": 4,
+              "total_distance_m": 22.230264,
+              "distance_tolerance_m": 0.05,
+              "total_duration_s": 80.0,
+              "duration_tolerance_s": 0.01
+            }
+          },
+          {
+            "t_seconds": 205.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 46.00105,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "sog_kt": 5.0
+            },
+            "expected": {
+              "outcome": "filtered_out",
+              "state": "recording",
+              "total_point_count": 4,
+              "total_distance_m": 22.230264,
+              "distance_tolerance_m": 0.05,
+              "total_duration_s": 80.0,
+              "duration_tolerance_s": 0.01
+            }
+          },
+          {
+            "t_seconds": 206.0,
+            "event_type": "stop",
+            "fix": null,
+            "expected": {
+              "outcome": null,
+              "state": "stopped",
+              "total_point_count": 5,
+              "total_distance_m": 27.78783,
+              "distance_tolerance_m": 0.05,
+              "total_duration_s": 85.0,
+              "duration_tolerance_s": 0.01
+            }
+          }
+        ]
+      },
+      {
+        "id": "track_tel_02_invalid_state_and_non_monotonic_timestamp",
+        "description": "Fix before start returns invalid_state; duplicate or backward timestamp returns invalid_timestamp; stopping with zero fixes leaves telemetry empty.",
+        "source_test": "SillageTests/Services/Tracking/TrackSessionTelemetryTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "filters": {
+          "min_distance_m": 15.0,
+          "min_time_interval_s": 60.0
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 46.0,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "sog_kt": 5.0
+            },
+            "expected": {
+              "outcome": "invalid_state",
+              "state": "stopped",
+              "total_point_count": 0,
+              "total_distance_m": null,
+              "distance_tolerance_m": null,
+              "total_duration_s": null,
+              "duration_tolerance_s": null
+            }
+          },
+          {
+            "t_seconds": 1.0,
+            "event_type": "start",
+            "fix": null,
+            "expected": {
+              "outcome": null,
+              "state": "pending",
+              "total_point_count": 0,
+              "total_distance_m": null,
+              "distance_tolerance_m": null,
+              "total_duration_s": null,
+              "duration_tolerance_s": null
+            }
+          },
+          {
+            "t_seconds": 2.0,
+            "event_type": "stop",
+            "fix": null,
+            "expected": {
+              "outcome": null,
+              "state": "stopped",
+              "total_point_count": 0,
+              "total_distance_m": null,
+              "distance_tolerance_m": null,
+              "total_duration_s": null,
+              "duration_tolerance_s": null
+            }
+          },
+          {
+            "t_seconds": 3.0,
+            "event_type": "start",
+            "fix": null,
+            "expected": {
+              "outcome": null,
+              "state": "pending",
+              "total_point_count": 0,
+              "total_distance_m": null,
+              "distance_tolerance_m": null,
+              "total_duration_s": null,
+              "duration_tolerance_s": null
+            }
+          },
+          {
+            "t_seconds": 10.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 46.0,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "sog_kt": 5.0
+            },
+            "expected": {
+              "outcome": "recorded",
+              "state": "recording",
+              "total_point_count": 1,
+              "total_distance_m": 0.0,
+              "distance_tolerance_m": 0.01,
+              "total_duration_s": 0.0,
+              "duration_tolerance_s": 0.01
+            }
+          },
+          {
+            "t_seconds": 10.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 46.001,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "sog_kt": 5.0
+            },
+            "expected": {
+              "outcome": "invalid_timestamp",
+              "state": "recording",
+              "total_point_count": 1,
+              "total_distance_m": 0.0,
+              "distance_tolerance_m": 0.01,
+              "total_duration_s": 0.0,
+              "duration_tolerance_s": 0.01
+            }
+          },
+          {
+            "t_seconds": 5.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 46.002,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "sog_kt": 5.0
+            },
+            "expected": {
+              "outcome": "invalid_timestamp",
+              "state": "recording",
+              "total_point_count": 1,
+              "total_distance_m": 0.0,
+              "distance_tolerance_m": 0.01,
+              "total_duration_s": 0.0,
+              "duration_tolerance_s": 0.01
+            }
+          }
+        ]
+      }
+    ],
+    "anchor_watch_scenarios": [
+      {
+        "id": "anchor_seq_01_pending_drop_inaccurate_then_valid",
+        "description": "Pending anchor drop rejects inaccurate fix (> radius / 2) and locks onto the first accurate live fix.",
+        "source_test": "SillageTests/Services/Anchor/AnchorServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §1 (Safe pending anchor drop)",
+        "config": {
+          "anchor": null,
+          "radius_m": 40.0,
+          "required_accuracy_m": 20.0,
+          "fixes_inside_to_resolve": 5
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "drop_without_coordinate",
+            "fix": null,
+            "expected": {
+              "status": "dropped_pending_position",
+              "anchor_coordinate": null,
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 1.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 48.0,
+              "lon_deg": -3.0,
+              "horizontal_accuracy_m": 80.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "dropped_pending_position",
+              "anchor_coordinate": null,
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 2.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 48.001,
+              "lon_deg": -3.0,
+              "horizontal_accuracy_m": 8.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "dropped",
+              "anchor_coordinate": {
+                "lat_deg": 48.001,
+                "lon_deg": -3.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": 0.0,
+              "distance_tolerance_m": 0.01
+            }
+          }
+        ]
+      },
+      {
+        "id": "anchor_seq_02_pending_drop_stale_batch_vs_offset_clock",
+        "description": "Pending drop rejects buffered burst (< 1 s apart), then accepts live GNSS cadence despite +5 min offset system clock.",
+        "source_test": "SillageTests/Services/Anchor/AnchorServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §1 (Safe pending anchor drop)",
+        "config": {
+          "anchor": null,
+          "radius_m": 40.0,
+          "required_accuracy_m": 20.0,
+          "fixes_inside_to_resolve": 5
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "drop_without_coordinate",
+            "fix": null,
+            "expected": {
+              "status": "dropped_pending_position",
+              "anchor_coordinate": null,
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 0.01,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 10.0,
+              "lon_deg": -2.0,
+              "horizontal_accuracy_m": 5.0,
+              "signal_state": "active",
+              "fix_age_s": 600.0
+            },
+            "expected": {
+              "status": "dropped_pending_position",
+              "anchor_coordinate": null,
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 0.02,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 11.0,
+              "lon_deg": -2.0,
+              "horizontal_accuracy_m": 5.0,
+              "signal_state": "active",
+              "fix_age_s": 599.0
+            },
+            "expected": {
+              "status": "dropped_pending_position",
+              "anchor_coordinate": null,
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 0.03,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 12.0,
+              "lon_deg": -2.0,
+              "horizontal_accuracy_m": 5.0,
+              "signal_state": "active",
+              "fix_age_s": 598.0
+            },
+            "expected": {
+              "status": "dropped_pending_position",
+              "anchor_coordinate": null,
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 1.02,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 13.0,
+              "lon_deg": -2.0,
+              "horizontal_accuracy_m": 5.0,
+              "signal_state": "active",
+              "fix_age_s": 300.0
+            },
+            "expected": {
+              "status": "dropped_pending_position",
+              "anchor_coordinate": null,
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 2.02,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 14.0,
+              "lon_deg": -2.0,
+              "horizontal_accuracy_m": 5.0,
+              "signal_state": "active",
+              "fix_age_s": 300.0
+            },
+            "expected": {
+              "status": "dropped",
+              "anchor_coordinate": {
+                "lat_deg": 14.0,
+                "lon_deg": -2.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": 0.0,
+              "distance_tolerance_m": 0.01
+            }
+          }
+        ]
+      },
+      {
+        "id": "anchor_seq_03_drag_exceeds_radius",
+        "description": "Clear drag outside guard circle triggers immediate distance_exceeded alarm, siren, and critical notification.",
+        "source_test": "SillageTests/Services/Anchor/AnchorServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §1 (No silent dead zone & no silent visible drag)",
+        "config": {
+          "anchor": {
+            "lat_deg": 45.0,
+            "lon_deg": -1.0
+          },
+          "radius_m": 50.0,
+          "required_accuracy_m": 25.0,
+          "fixes_inside_to_resolve": 5
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "arm",
+            "fix": null,
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 1.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.001,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 10.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "distance_exceeded",
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": true,
+              "distance_m": 111.132,
+              "distance_tolerance_m": 0.05
+            }
+          }
+        ]
+      },
+      {
+        "id": "anchor_seq_04a_active_fix_poor_accuracy_immediate",
+        "description": "Active fix with accuracy 26 m > radius / 2 (25 m) triggers immediate poor_accuracy alarm.",
+        "source_test": "SillageTests/Services/Anchor/AnchorServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §1 (No silent dead zone)",
+        "config": {
+          "anchor": {
+            "lat_deg": 45.0,
+            "lon_deg": -1.0
+          },
+          "radius_m": 50.0,
+          "required_accuracy_m": 25.0,
+          "fixes_inside_to_resolve": 5
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "arm",
+            "fix": null,
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 1.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.001,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 26.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "poor_accuracy",
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": true,
+              "distance_m": 111.132,
+              "distance_tolerance_m": 0.05
+            }
+          }
+        ]
+      },
+      {
+        "id": "anchor_seq_04b_degraded_stream_debounced_2s_triggers",
+        "description": "Degraded stream (65 m) debounces for 2 s before triggering poor_accuracy alarm and critical notification.",
+        "source_test": "SillageTests/Services/Anchor/AnchorServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §1 (No silent dead zone)",
+        "config": {
+          "anchor": {
+            "lat_deg": 45.0,
+            "lon_deg": -1.0
+          },
+          "radius_m": 50.0,
+          "required_accuracy_m": 25.0,
+          "fixes_inside_to_resolve": 5
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "arm",
+            "fix": null,
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 1.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 65.0,
+              "signal_state": "degraded",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": true,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": 0.0,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 3.0,
+            "event_type": "advance_time",
+            "fix": null,
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "poor_accuracy",
+              "is_muted": false,
+              "is_sensor_degraded": true,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": true,
+              "distance_m": 0.0,
+              "distance_tolerance_m": 0.05
+            }
+          }
+        ]
+      },
+      {
+        "id": "anchor_seq_04c_degraded_stream_recovers_before_2s",
+        "description": "Degraded stream that recovers to accurate active fix within 2 s cancels debounce without alarming.",
+        "source_test": "SillageTests/Services/Anchor/AnchorServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §1 (No silent dead zone)",
+        "config": {
+          "anchor": {
+            "lat_deg": 45.0,
+            "lon_deg": -1.0
+          },
+          "radius_m": 50.0,
+          "required_accuracy_m": 25.0,
+          "fixes_inside_to_resolve": 5
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "arm",
+            "fix": null,
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 1.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 65.0,
+              "signal_state": "degraded",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": true,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": 0.0,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 2.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": 0.0,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 4.0,
+            "event_type": "advance_time",
+            "fix": null,
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": 0.0,
+              "distance_tolerance_m": 0.05
+            }
+          }
+        ]
+      },
+      {
+        "id": "anchor_seq_05a_gps_silence_watchdog_60s",
+        "description": "Continuous GPS silence sets is_signal_uncertain at 10 s and triggers gps_signal_lost alarm at 60 s.",
+        "source_test": "SillageTests/Services/Anchor/AnchorServiceSignalWatchdogTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §0 & §1 (Bounded signal-silence watchdog <= 60 s)",
+        "config": {
+          "anchor": {
+            "lat_deg": 45.0,
+            "lon_deg": -1.0
+          },
+          "radius_m": 50.0,
+          "required_accuracy_m": 25.0,
+          "fixes_inside_to_resolve": 5
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "arm",
+            "fix": null,
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 9.0,
+            "event_type": "advance_time",
+            "fix": null,
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 11.0,
+            "event_type": "advance_time",
+            "fix": null,
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": true,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 59.0,
+            "event_type": "advance_time",
+            "fix": null,
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": true,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 61.0,
+            "event_type": "advance_time",
+            "fix": null,
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "gps_signal_lost",
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": true,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          }
+        ]
+      },
+      {
+        "id": "anchor_seq_05b_gps_silence_reset_on_fresh_fix_clears_distance",
+        "description": "Fresh fix at 30.1 s resets the 60 s silence countdown; expiry at 91.1 s triggers gps_signal_lost and clears distance_m to null.",
+        "source_test": "SillageTests/Services/Anchor/AnchorServiceSignalWatchdogTests.swift",
+        "conformance_basis": "safety_invariant_target",
+        "safety_invariant": "SAFETY_INVARIANTS.md §1 (Bounded signal-silence watchdog & no stale reassuring distance)",
+        "divergence_note": "Code vs invariant gap: AnchorService.handleSignalSilenceExpired triggers gps_signal_lost at 91.1 s as expected, but leaves currentDistance frozen at 0.0 m from the 30.1 s fix instead of clearing it to nil.",
+        "config": {
+          "anchor": {
+            "lat_deg": 45.0,
+            "lon_deg": -1.0
+          },
+          "radius_m": 50.0,
+          "required_accuracy_m": 25.0,
+          "fixes_inside_to_resolve": 5
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "arm",
+            "fix": null,
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 30.0,
+            "event_type": "advance_time",
+            "fix": null,
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": true,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 30.1,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": 0.0,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 89.1,
+            "event_type": "advance_time",
+            "fix": null,
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": true,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": 0.0,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 91.1,
+            "event_type": "advance_time",
+            "fix": null,
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "gps_signal_lost",
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": true,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          }
+        ]
+      },
+      {
+        "id": "anchor_seq_06_silence_gps_alarm_then_recovery_outside_circle",
+        "description": "Silencing a poor_accuracy alarm must be overridden immediately if valid GPS recovers outside the guard circle.",
+        "source_test": null,
+        "conformance_basis": "safety_invariant_target",
+        "safety_invariant": "SAFETY_INVARIANTS.md §1 (Real dragging always overrides a muted GPS alarm)",
+        "divergence_note": "Code vs invariant gap: in the current AnchorEvaluator and AnchorService, poor_accuracy already sets status = .dragging; after user_silence_alarm (is_muted = true), an active fix outside the radius leaves status, is_muted, and trigger_reason unchanged.",
+        "config": {
+          "anchor": {
+            "lat_deg": 45.0,
+            "lon_deg": -1.0
+          },
+          "radius_m": 50.0,
+          "required_accuracy_m": 25.0,
+          "fixes_inside_to_resolve": 5
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "arm",
+            "fix": null,
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 1.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 65.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "poor_accuracy",
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": true,
+              "distance_m": 0.0,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 5.0,
+            "event_type": "user_silence_alarm",
+            "fix": null,
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "poor_accuracy",
+              "is_muted": true,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": 0.0,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 10.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.001,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "distance_exceeded",
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": true,
+              "distance_m": 111.132,
+              "distance_tolerance_m": 0.05
+            }
+          }
+        ]
+      },
+      {
+        "id": "anchor_seq_07_strict_auto_resolution_hysteresis",
+        "description": "Alarm never auto-resolves on a degraded fix; requires 5 consecutive active accurate fixes inside the circle, then clears trigger_reason and stops siren.",
+        "source_test": "SillageTests/Services/Anchor/AnchorServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §1 (No false auto-resolution)",
+        "config": {
+          "anchor": {
+            "lat_deg": 45.0,
+            "lon_deg": -1.0
+          },
+          "radius_m": 50.0,
+          "required_accuracy_m": 25.0,
+          "fixes_inside_to_resolve": 5
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "arm",
+            "fix": null,
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 1.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.001,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 10.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "distance_exceeded",
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": true,
+              "distance_m": 111.132,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 2.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0001,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 10.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "distance_exceeded",
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": false,
+              "distance_m": 11.113,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 3.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0001,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 10.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "distance_exceeded",
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": false,
+              "distance_m": 11.113,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 4.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0001,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 10.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "distance_exceeded",
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": false,
+              "distance_m": 11.113,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 5.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0001,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 10.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "distance_exceeded",
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": false,
+              "distance_m": 11.113,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 6.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 65.0,
+              "signal_state": "degraded",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "distance_exceeded",
+              "is_muted": false,
+              "is_sensor_degraded": true,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": false,
+              "distance_m": 0.0,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 7.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0001,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 10.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "distance_exceeded",
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": false,
+              "distance_m": 11.113,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 8.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0001,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 10.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "distance_exceeded",
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": false,
+              "distance_m": 11.113,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 9.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0001,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 10.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "distance_exceeded",
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": false,
+              "distance_m": 11.113,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 10.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0001,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 10.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "distance_exceeded",
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": false,
+              "distance_m": 11.113,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 11.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0001,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 10.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": 11.113,
+              "distance_tolerance_m": 0.05
+            }
+          }
+        ]
+      },
+      {
+        "id": "anchor_seq_08_no_hidden_premute_when_armed",
+        "description": "Silencing while armed (outside dragging state) never pre-mutes the next real drag alarm.",
+        "source_test": "SillageTests/Services/Anchor/AnchorServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §1 (No hidden pre-mute)",
+        "config": {
+          "anchor": {
+            "lat_deg": 45.0,
+            "lon_deg": -1.0
+          },
+          "radius_m": 50.0,
+          "required_accuracy_m": 25.0,
+          "fixes_inside_to_resolve": 5
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "arm",
+            "fix": null,
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 1.0,
+            "event_type": "user_silence_alarm",
+            "fix": null,
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 2.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.001,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 10.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "distance_exceeded",
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": true,
+              "distance_m": 111.132,
+              "distance_tolerance_m": 0.05
+            }
+          }
+        ]
+      },
+      {
+        "id": "anchor_seq_09_signal_lost_triggers_alarm_and_clears_distance",
+        "description": "GPS stream loss after an accurate fix triggers gps_signal_lost immediately and clears distance_m to null (no stale reassuring distance).",
+        "source_test": null,
+        "conformance_basis": "safety_invariant_target",
+        "safety_invariant": "SAFETY_INVARIANTS.md §1 (No stale reassuring distance)",
+        "divergence_note": "Code vs invariant gap: AnchorService.handleLostFix triggers gps_signal_lost and clears latestFix, but leaves currentDistance frozen at 11.113 m instead of clearing it to nil.",
+        "config": {
+          "anchor": {
+            "lat_deg": 45.0,
+            "lon_deg": -1.0
+          },
+          "radius_m": 50.0,
+          "required_accuracy_m": 25.0,
+          "fixes_inside_to_resolve": 5
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "arm",
+            "fix": null,
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 1.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0001,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": 11.113,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 2.0,
+            "event_type": "signal_lost",
+            "fix": null,
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "gps_signal_lost",
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": true,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          }
+        ]
+      }
+    ],
+    "barometer_evaluation": [
+      {
+        "id": "baro_eval_01_gentle_drop_minus_1_8_hpa_3h",
+        "description": "Gentle -1.8 hPa / 3 h drop triggers vigilance at high sensitivity only.",
+        "source_test": "SillageTests/Services/Barometer/BarometricServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "samples": [
+          {
+            "t_seconds": -10800.0,
+            "pressure_hpa": 1015.0
+          },
+          {
+            "t_seconds": -5400.0,
+            "pressure_hpa": 1014.1
+          },
+          {
+            "t_seconds": 0.0,
+            "pressure_hpa": 1013.2
+          }
+        ],
+        "expected_max_drop_1h_hpa": null,
+        "expected_max_drop_3h_hpa": -1.8,
+        "expected_trend_3h_hpa": -1.8,
+        "tolerance_hpa": 1e-06,
+        "expected_alarm_by_sensitivity": {
+          "high": "vigilance",
+          "medium": null,
+          "low": null
+        }
+      },
+      {
+        "id": "baro_eval_02_fast_drop_minus_2_0_hpa_1h_squall",
+        "description": "Rapid -2.0 hPa / 1 h drop triggers squall at high sensitivity only.",
+        "source_test": "SillageTests/Core/Barometer/BarometerCoreTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "samples": [
+          {
+            "t_seconds": -3600.0,
+            "pressure_hpa": 1014.0
+          },
+          {
+            "t_seconds": 0.0,
+            "pressure_hpa": 1012.0
+          }
+        ],
+        "expected_max_drop_1h_hpa": -2.0,
+        "expected_max_drop_3h_hpa": -2.0,
+        "expected_trend_3h_hpa": null,
+        "tolerance_hpa": 1e-06,
+        "expected_alarm_by_sensitivity": {
+          "high": "squall",
+          "medium": null,
+          "low": null
+        }
+      },
+      {
+        "id": "baro_eval_03_storm_minus_5_5_hpa_3h_uncapped",
+        "description": "Severe -5.5 hPa / 3 h storm drop escalates to storm across all sensitivity levels (never capped).",
+        "source_test": null,
+        "conformance_basis": "safety_invariant_target",
+        "safety_invariant": "SAFETY_INVARIANTS.md §5 (Sensitivity lowers trigger threshold; it never caps severity)",
+        "divergence_note": "Code vs invariant gap: BarometricService.evaluateAlarms currently caps high sensitivity at squall/vigilance and medium sensitivity at gale instead of escalating to storm.",
+        "samples": [
+          {
+            "t_seconds": -10800.0,
+            "pressure_hpa": 1018.0
+          },
+          {
+            "t_seconds": -7200.0,
+            "pressure_hpa": 1016.2
+          },
+          {
+            "t_seconds": -3600.0,
+            "pressure_hpa": 1014.4
+          },
+          {
+            "t_seconds": 0.0,
+            "pressure_hpa": 1012.5
+          }
+        ],
+        "expected_max_drop_1h_hpa": -1.9,
+        "expected_max_drop_3h_hpa": -5.5,
+        "expected_trend_3h_hpa": -5.49,
+        "tolerance_hpa": 1e-06,
+        "expected_alarm_by_sensitivity": {
+          "high": "storm",
+          "medium": "storm",
+          "low": "storm"
+        }
+      },
+      {
+        "id": "baro_eval_04_gale_minus_3_5_hpa_3h_uncapped",
+        "description": "Gale -3.5 hPa / 3 h drop triggers gale in both high and medium sensitivities (filtered in low).",
+        "source_test": null,
+        "conformance_basis": "safety_invariant_target",
+        "safety_invariant": "SAFETY_INVARIANTS.md §5 (Sensitivity lowers trigger threshold; it never caps severity)",
+        "divergence_note": "Code vs invariant gap: BarometricService.evaluateAlarms currently caps high sensitivity at vigilance for a -3.5 hPa / 3 h drop instead of escalating to gale.",
+        "samples": [
+          {
+            "t_seconds": -10800.0,
+            "pressure_hpa": 1016.0
+          },
+          {
+            "t_seconds": -3600.0,
+            "pressure_hpa": 1013.7
+          },
+          {
+            "t_seconds": 0.0,
+            "pressure_hpa": 1012.5
+          }
+        ],
+        "expected_max_drop_1h_hpa": -1.2,
+        "expected_max_drop_3h_hpa": -3.5,
+        "expected_trend_3h_hpa": -3.492857143,
+        "tolerance_hpa": 1e-06,
+        "expected_alarm_by_sensitivity": {
+          "high": "gale",
+          "medium": "gale",
+          "low": null
+        }
+      }
+    ],
+    "barometer_ols_regression": [
+      {
+        "id": "baro_ols_01_noisy_5_samples_3h",
+        "description": "Analytical OLS regression over 5 noisy points spanning 3 h equals -4.12 hPa.",
+        "source_test": "SillageTests/Core/Barometer/BarometerCoreTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "window_duration_s": 10800.0,
+        "samples": [
+          {
+            "t_seconds": 0.0,
+            "pressure_hpa": 1018.4
+          },
+          {
+            "t_seconds": 2700.0,
+            "pressure_hpa": 1016.5
+          },
+          {
+            "t_seconds": 5400.0,
+            "pressure_hpa": 1016.3
+          },
+          {
+            "t_seconds": 8100.0,
+            "pressure_hpa": 1014.6
+          },
+          {
+            "t_seconds": 10800.0,
+            "pressure_hpa": 1014.2
+          }
+        ],
+        "expected_trend_hpa": -4.12,
+        "tolerance_hpa": 1e-06
+      },
+      {
+        "id": "baro_ols_02_coverage_80_pct_accepted",
+        "description": "Sample span covering exactly 80% of 3 h window (8,640 s) projects trend to -6.0 hPa.",
+        "source_test": "SillageTests/Core/Barometer/BarometerCoreTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "window_duration_s": 10800.0,
+        "samples": [
+          {
+            "t_seconds": 0.0,
+            "pressure_hpa": 1020.0
+          },
+          {
+            "t_seconds": 4320.0,
+            "pressure_hpa": 1017.6
+          },
+          {
+            "t_seconds": 8640.0,
+            "pressure_hpa": 1015.2
+          }
+        ],
+        "expected_trend_hpa": -6.0,
+        "tolerance_hpa": 1e-06
+      },
+      {
+        "id": "baro_ols_03_coverage_79_pct_rejected",
+        "description": "Sample span covering 79% of 3 h window (8,532 s < 80%) returns null to prevent unstable extrapolation.",
+        "source_test": "SillageTests/Core/Barometer/BarometerCoreTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "window_duration_s": 10800.0,
+        "samples": [
+          {
+            "t_seconds": 0.0,
+            "pressure_hpa": 1015.0
+          },
+          {
+            "t_seconds": 8532.0,
+            "pressure_hpa": 1010.0
+          }
+        ],
+        "expected_trend_hpa": null,
+        "tolerance_hpa": null
+      }
+    ],
+    "barometer_scenarios": [
+      {
+        "id": "baro_scen_01_deadband_and_outlier_filtering",
+        "description": "Rejects sub-deadband deltas (< 0.05 hPa) and implausible readings outside [800, 1100] hPa.",
+        "source_test": "SillageTests/Services/Barometer/BarometricServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "config": {
+          "sensitivity": "medium",
+          "alarm_enabled": true,
+          "initial_offset_hpa": 0.0
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "sample",
+            "raw_pressure_hpa": 1013.0,
+            "offset_hpa": null,
+            "sensitivity": null,
+            "alarm_enabled": null,
+            "expected": {
+              "published": true,
+              "current_pressure_hpa": 1013.0,
+              "pressure_tolerance_hpa": 1e-06,
+              "sensor_state": "active",
+              "alarm_level": null,
+              "notification_sent": false
+            }
+          },
+          {
+            "t_seconds": 1.0,
+            "event_type": "sample",
+            "raw_pressure_hpa": 1012.98,
+            "offset_hpa": null,
+            "sensitivity": null,
+            "alarm_enabled": null,
+            "expected": {
+              "published": false,
+              "current_pressure_hpa": 1013.0,
+              "pressure_tolerance_hpa": 1e-06,
+              "sensor_state": "active",
+              "alarm_level": null,
+              "notification_sent": false
+            }
+          },
+          {
+            "t_seconds": 11.0,
+            "event_type": "sample",
+            "raw_pressure_hpa": 500.0,
+            "offset_hpa": null,
+            "sensitivity": null,
+            "alarm_enabled": null,
+            "expected": {
+              "published": false,
+              "current_pressure_hpa": 1013.0,
+              "pressure_tolerance_hpa": 1e-06,
+              "sensor_state": "active",
+              "alarm_level": null,
+              "notification_sent": false
+            }
+          },
+          {
+            "t_seconds": 12.0,
+            "event_type": "sample",
+            "raw_pressure_hpa": 1200.0,
+            "offset_hpa": null,
+            "sensitivity": null,
+            "alarm_enabled": null,
+            "expected": {
+              "published": false,
+              "current_pressure_hpa": 1013.0,
+              "pressure_tolerance_hpa": 1e-06,
+              "sensor_state": "active",
+              "alarm_level": null,
+              "notification_sent": false
+            }
+          },
+          {
+            "t_seconds": 131.0,
+            "event_type": "sample",
+            "raw_pressure_hpa": 1014.0,
+            "offset_hpa": null,
+            "sensitivity": null,
+            "alarm_enabled": null,
+            "expected": {
+              "published": true,
+              "current_pressure_hpa": 1014.0,
+              "pressure_tolerance_hpa": 1e-06,
+              "sensor_state": "active",
+              "alarm_level": null,
+              "notification_sent": false
+            }
+          }
+        ]
+      },
+      {
+        "id": "baro_scen_02_calibration_offset_without_false_storm",
+        "description": "Applying a -5.0 hPa calibration offset updates displayed pressure immediately (PO decision Option A) without injecting a false pressure drop or weather alarm.",
+        "source_test": "SillageTests/Services/Barometer/BarometricServiceTests.swift",
+        "conformance_basis": "safety_invariant_target",
+        "safety_invariant": "SAFETY_INVARIANTS.md §5 (Calibration never creates a fake storm)",
+        "divergence_note": "Code vs invariant gap: on a negative offset adjustment (0 -> -5.0 hPa), BarometricService neither immediately republishes the adjusted displayed pressure nor adjusts/resets the 120 s smoothing buffer and persisted 3 h history, creating both a delayed display update and a false -5.0 hPa drop.",
+        "config": {
+          "sensitivity": "medium",
+          "alarm_enabled": true,
+          "initial_offset_hpa": 0.0
+        },
+        "steps": [
+          {
+            "t_seconds": -3600.0,
+            "event_type": "sample",
+            "raw_pressure_hpa": 1015.0,
+            "offset_hpa": null,
+            "sensitivity": null,
+            "alarm_enabled": null,
+            "expected": {
+              "published": true,
+              "current_pressure_hpa": 1015.0,
+              "pressure_tolerance_hpa": 1e-06,
+              "sensor_state": "active",
+              "alarm_level": null,
+              "notification_sent": false
+            }
+          },
+          {
+            "t_seconds": -120.0,
+            "event_type": "sample",
+            "raw_pressure_hpa": 1015.0,
+            "offset_hpa": null,
+            "sensitivity": null,
+            "alarm_enabled": null,
+            "expected": {
+              "published": false,
+              "current_pressure_hpa": 1015.0,
+              "pressure_tolerance_hpa": 1e-06,
+              "sensor_state": "active",
+              "alarm_level": null,
+              "notification_sent": false
+            }
+          },
+          {
+            "t_seconds": 0.0,
+            "event_type": "set_calibration_offset",
+            "raw_pressure_hpa": null,
+            "offset_hpa": -5.0,
+            "sensitivity": null,
+            "alarm_enabled": null,
+            "expected": {
+              "published": true,
+              "current_pressure_hpa": 1010.0,
+              "pressure_tolerance_hpa": 1e-06,
+              "sensor_state": "active",
+              "alarm_level": null,
+              "notification_sent": false
+            }
+          },
+          {
+            "t_seconds": 130.0,
+            "event_type": "sample",
+            "raw_pressure_hpa": 1015.0,
+            "offset_hpa": null,
+            "sensitivity": null,
+            "alarm_enabled": null,
+            "expected": {
+              "published": false,
+              "current_pressure_hpa": 1010.0,
+              "pressure_tolerance_hpa": 1e-06,
+              "sensor_state": "active",
+              "alarm_level": null,
+              "notification_sent": false
+            }
+          }
+        ]
+      },
+      {
+        "id": "baro_scen_03_measurement_gap_resets_notification_state",
+        "description": "A 4 h sensor gap resets prior notification state so a second gale drop triggers a new notification.",
+        "source_test": null,
+        "conformance_basis": "safety_invariant_target",
+        "safety_invariant": "SAFETY_INVARIANTS.md §5 (Immediate settings response & clean gap recovery)",
+        "divergence_note": "Code vs invariant gap: in BarometricService.evaluateAlarms, returning early when d1 == nil && d3 == nil leaves lastNotifiedAlarmLevel unchanged, silently suppressing a subsequent drop of the same severity after a gap.",
+        "config": {
+          "sensitivity": "medium",
+          "alarm_enabled": true,
+          "initial_offset_hpa": 0.0
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "sample",
+            "raw_pressure_hpa": 1018.0,
+            "offset_hpa": null,
+            "sensitivity": null,
+            "alarm_enabled": null,
+            "expected": {
+              "published": true,
+              "current_pressure_hpa": 1018.0,
+              "pressure_tolerance_hpa": 1e-06,
+              "sensor_state": "active",
+              "alarm_level": null,
+              "notification_sent": false
+            }
+          },
+          {
+            "t_seconds": 10800.0,
+            "event_type": "sample",
+            "raw_pressure_hpa": 1014.0,
+            "offset_hpa": null,
+            "sensitivity": null,
+            "alarm_enabled": null,
+            "expected": {
+              "published": true,
+              "current_pressure_hpa": 1014.0,
+              "pressure_tolerance_hpa": 1e-06,
+              "sensor_state": "active",
+              "alarm_level": "gale",
+              "notification_sent": true
+            }
+          },
+          {
+            "t_seconds": 25200.0,
+            "event_type": "sample",
+            "raw_pressure_hpa": 1016.0,
+            "offset_hpa": null,
+            "sensitivity": null,
+            "alarm_enabled": null,
+            "expected": {
+              "published": true,
+              "current_pressure_hpa": 1016.0,
+              "pressure_tolerance_hpa": 1e-06,
+              "sensor_state": "active",
+              "alarm_level": null,
+              "notification_sent": false
+            }
+          },
+          {
+            "t_seconds": 36000.0,
+            "event_type": "sample",
+            "raw_pressure_hpa": 1012.0,
+            "offset_hpa": null,
+            "sensitivity": null,
+            "alarm_enabled": null,
+            "expected": {
+              "published": true,
+              "current_pressure_hpa": 1012.0,
+              "pressure_tolerance_hpa": 1e-06,
+              "sensor_state": "active",
+              "alarm_level": "gale",
+              "notification_sent": true
+            }
+          }
+        ]
+      },
+      {
+        "id": "baro_scen_04_immediate_sensitivity_and_toggle_response",
+        "description": "Changing sensitivity from medium to high immediately surfaces a vigilance alarm for an existing -1.8 hPa / 3 h drop, and disabling alarms clears it immediately.",
+        "source_test": null,
+        "conformance_basis": "safety_invariant_target",
+        "safety_invariant": "SAFETY_INVARIANTS.md §5 (Immediate settings response & clean gap recovery)",
+        "divergence_note": "Code vs invariant gap: BarometricService does not observe baroAlarmSensitivity changes and only re-evaluates activeAlarm on the next 120 s trend update.",
+        "config": {
+          "sensitivity": "medium",
+          "alarm_enabled": true,
+          "initial_offset_hpa": 0.0
+        },
+        "steps": [
+          {
+            "t_seconds": -10800.0,
+            "event_type": "sample",
+            "raw_pressure_hpa": 1015.0,
+            "offset_hpa": null,
+            "sensitivity": null,
+            "alarm_enabled": null,
+            "expected": {
+              "published": true,
+              "current_pressure_hpa": 1015.0,
+              "pressure_tolerance_hpa": 1e-06,
+              "sensor_state": "active",
+              "alarm_level": null,
+              "notification_sent": false
+            }
+          },
+          {
+            "t_seconds": 0.0,
+            "event_type": "sample",
+            "raw_pressure_hpa": 1013.2,
+            "offset_hpa": null,
+            "sensitivity": null,
+            "alarm_enabled": null,
+            "expected": {
+              "published": true,
+              "current_pressure_hpa": 1013.2,
+              "pressure_tolerance_hpa": 1e-06,
+              "sensor_state": "active",
+              "alarm_level": null,
+              "notification_sent": false
+            }
+          },
+          {
+            "t_seconds": 1.0,
+            "event_type": "set_sensitivity",
+            "raw_pressure_hpa": null,
+            "offset_hpa": null,
+            "sensitivity": "high",
+            "alarm_enabled": null,
+            "expected": {
+              "published": false,
+              "current_pressure_hpa": 1013.2,
+              "pressure_tolerance_hpa": 1e-06,
+              "sensor_state": "active",
+              "alarm_level": "vigilance",
+              "notification_sent": true
+            }
+          },
+          {
+            "t_seconds": 2.0,
+            "event_type": "set_alarm_enabled",
+            "raw_pressure_hpa": null,
+            "offset_hpa": null,
+            "sensitivity": null,
+            "alarm_enabled": false,
+            "expected": {
+              "published": false,
+              "current_pressure_hpa": 1013.2,
+              "pressure_tolerance_hpa": 1e-06,
+              "sensor_state": "active",
+              "alarm_level": null,
+              "notification_sent": false
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

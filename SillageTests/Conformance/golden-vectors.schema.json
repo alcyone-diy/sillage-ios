@@ -1,0 +1,1107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://alcyone.local/sillage/golden-vectors.schema.json",
+  "title": "Alcyone Sillage Golden Test Vectors (Schema v4)",
+  "description": "Strict cross-platform conformance oracle schema for iOS (Swift Codable) and Android (Kotlin kotlinx.serialization). Every suite is a homogeneous flat array with explicit physical units, numeric tolerances, and zero-wildcard scenario assertions (null always means expected nil/absent).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "schema_version",
+    "vectors_version",
+    "title",
+    "description",
+    "conventions",
+    "constants",
+    "suites"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "schema_version": {
+      "type": "integer",
+      "const": 4,
+      "description": "Monotonically incremented integer bumped on structural schema changes."
+    },
+    "vectors_version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Monotonically incremented integer bumped on any vector addition or modification."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "conventions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "coordinates",
+        "bearings_and_courses",
+        "magnetic_declination",
+        "true_to_magnetic_formula",
+        "cross_track_error",
+        "timestamps",
+        "null_semantics",
+        "notification_semantics",
+        "conformance_basis_values"
+      ],
+      "properties": {
+        "coordinates": { "type": "string" },
+        "bearings_and_courses": { "type": "string" },
+        "magnetic_declination": { "type": "string" },
+        "true_to_magnetic_formula": { "type": "string" },
+        "cross_track_error": { "type": "string" },
+        "timestamps": { "type": "string" },
+        "null_semantics": { "type": "string" },
+        "notification_semantics": { "type": "string" },
+        "conformance_basis_values": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["verified_in_tests", "safety_invariant_target"],
+          "properties": {
+            "verified_in_tests": { "type": "string" },
+            "safety_invariant_target": { "type": "string" }
+          }
+        }
+      }
+    },
+    "constants": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "geodesy",
+        "wmm_2025",
+        "anchor_watch",
+        "barometer",
+        "instrumentation",
+        "track_recording",
+        "cartography"
+      ],
+      "properties": {
+        "geodesy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "wgs84_semi_major_axis_m",
+            "wgs84_inverse_flattening",
+            "wgs84_semi_minor_axis_m",
+            "spherical_earth_mean_radius_m",
+            "nautical_mile_in_m",
+            "knot_in_m_per_s",
+            "default_arrival_radius_nm",
+            "default_arrival_radius_m",
+            "min_vmg_for_ttg_kt",
+            "min_vmg_for_ttg_m_per_s",
+            "measure_tool_default_screen_distance_pt",
+            "measure_tool_equatorial_m_per_pt_zoom_zero",
+            "measure_tool_min_fallback_m_per_pt",
+            "antimeridian_crossing_threshold_deg"
+          ],
+          "properties": {
+            "wgs84_semi_major_axis_m": { "type": "number" },
+            "wgs84_inverse_flattening": { "type": "number" },
+            "wgs84_semi_minor_axis_m": { "type": "number" },
+            "spherical_earth_mean_radius_m": { "type": "number" },
+            "nautical_mile_in_m": { "type": "number" },
+            "knot_in_m_per_s": { "type": "number" },
+            "default_arrival_radius_nm": { "type": "number" },
+            "default_arrival_radius_m": { "type": "number" },
+            "min_vmg_for_ttg_kt": { "type": "number" },
+            "min_vmg_for_ttg_m_per_s": { "type": "number" },
+            "measure_tool_default_screen_distance_pt": { "type": "number" },
+            "measure_tool_equatorial_m_per_pt_zoom_zero": { "type": "number" },
+            "measure_tool_min_fallback_m_per_pt": { "type": "number" },
+            "antimeridian_crossing_threshold_deg": { "type": "number" }
+          }
+        },
+        "wmm_2025": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "epoch", "max_degree", "coefficients_resource", "sign_convention"],
+          "properties": {
+            "name": { "type": "string" },
+            "epoch": { "type": "number" },
+            "max_degree": { "type": "integer" },
+            "coefficients_resource": { "type": "string" },
+            "sign_convention": { "type": "string" }
+          }
+        },
+        "anchor_watch": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "required_accuracy_ratio",
+            "max_drop_fix_age_s",
+            "pending_drop_min_cadence_elapsed_s",
+            "pending_drop_min_cadence_timestamp_delta_s",
+            "pending_drop_max_cadence_drift_s",
+            "degraded_alert_delay_s",
+            "signal_uncertain_after_s",
+            "signal_silence_timeout_s",
+            "fixes_inside_circle_to_resolve",
+            "min_swing_distance_m",
+            "distance_tolerance_m"
+          ],
+          "properties": {
+            "required_accuracy_ratio": { "type": "number" },
+            "max_drop_fix_age_s": { "type": "number" },
+            "pending_drop_min_cadence_elapsed_s": { "type": "number" },
+            "pending_drop_min_cadence_timestamp_delta_s": { "type": "number" },
+            "pending_drop_max_cadence_drift_s": { "type": "number" },
+            "degraded_alert_delay_s": { "type": "number" },
+            "signal_uncertain_after_s": { "type": "number" },
+            "signal_silence_timeout_s": { "type": "number" },
+            "fixes_inside_circle_to_resolve": { "type": "integer" },
+            "min_swing_distance_m": { "type": "number" },
+            "distance_tolerance_m": { "type": "number" }
+          }
+        },
+        "barometer": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "micro_window_s",
+            "persistence_cadence_s",
+            "deadband_hpa",
+            "min_plausible_hpa",
+            "max_plausible_hpa",
+            "regression_min_coverage_ratio",
+            "high_fast_drop_1h_hpa",
+            "vigilance_3h_hpa",
+            "gale_3h_hpa",
+            "storm_3h_hpa"
+          ],
+          "properties": {
+            "micro_window_s": { "type": "number" },
+            "persistence_cadence_s": { "type": "number" },
+            "deadband_hpa": { "type": "number" },
+            "min_plausible_hpa": { "type": "number" },
+            "max_plausible_hpa": { "type": "number" },
+            "regression_min_coverage_ratio": { "type": "number" },
+            "high_fast_drop_1h_hpa": { "type": "number" },
+            "vigilance_3h_hpa": { "type": "number" },
+            "gale_3h_hpa": { "type": "number" },
+            "storm_3h_hpa": { "type": "number" }
+          }
+        },
+        "instrumentation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "cog_damping_duration_s",
+            "cutoff_speed_kt",
+            "resume_speed_kt",
+            "stale_threshold_s",
+            "watchdog_tick_interval_s",
+            "unfiltered_stationary_timeout_s"
+          ],
+          "properties": {
+            "cog_damping_duration_s": { "type": "number" },
+            "cutoff_speed_kt": { "type": "number" },
+            "resume_speed_kt": { "type": "number" },
+            "stale_threshold_s": { "type": "number" },
+            "watchdog_tick_interval_s": { "type": "number" },
+            "unfiltered_stationary_timeout_s": { "type": "number" }
+          }
+        },
+        "track_recording": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "default_min_distance_m",
+            "default_min_time_interval_s",
+            "default_max_horizontal_accuracy_m",
+            "max_background_flush_interval_s",
+            "max_background_flush_interval_s_note"
+          ],
+          "properties": {
+            "default_min_distance_m": { "type": "number" },
+            "default_min_time_interval_s": { "type": "number" },
+            "default_max_horizontal_accuracy_m": { "type": "number" },
+            "max_background_flush_interval_s": { "type": "number" },
+            "max_background_flush_interval_s_note": { "type": "string" }
+          }
+        },
+        "cartography": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "max_mercator_latitude_deg",
+            "max_tile_zoom",
+            "max_online_overzoom_depth",
+            "min_overzoom_crop_px"
+          ],
+          "properties": {
+            "max_mercator_latitude_deg": { "type": "number" },
+            "max_tile_zoom": { "type": "integer" },
+            "max_online_overzoom_depth": { "type": "integer" },
+            "min_overzoom_crop_px": { "type": "integer" }
+          }
+        }
+      }
+    },
+    "suites": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "geodesic_distance",
+        "great_circle_bearing",
+        "invalid_coordinates",
+        "cross_track_error",
+        "active_leg_evaluation",
+        "projections",
+        "measure_tool_initial_pin",
+        "antimeridian_polyline_split",
+        "angle_normalization",
+        "true_magnetic_conversion",
+        "wmm_decimal_year",
+        "wmm_declination",
+        "solar_ephemeris",
+        "mbtiles_point_projection",
+        "mbtiles_bounds_tiles",
+        "tile_overzoom_crop",
+        "geogarage_key_derivation",
+        "coordinate_structured_parse",
+        "coordinate_freeform_parse",
+        "coordinate_rounding_carry",
+        "active_route_transitions",
+        "active_navigation_scenarios",
+        "instrument_damping_scenarios",
+        "track_telemetry_scenarios",
+        "anchor_watch_scenarios",
+        "barometer_evaluation",
+        "barometer_ols_regression",
+        "barometer_scenarios"
+      ],
+      "properties": {
+        "geodesic_distance": { "type": "array", "items": { "$ref": "#/$defs/GeodesicDistanceVector" } },
+        "great_circle_bearing": { "type": "array", "items": { "$ref": "#/$defs/GreatCircleBearingVector" } },
+        "invalid_coordinates": { "type": "array", "items": { "$ref": "#/$defs/InvalidCoordinateVector" } },
+        "cross_track_error": { "type": "array", "items": { "$ref": "#/$defs/CrossTrackErrorVector" } },
+        "active_leg_evaluation": { "type": "array", "items": { "$ref": "#/$defs/ActiveLegEvaluationVector" } },
+        "projections": { "type": "array", "items": { "$ref": "#/$defs/ProjectionVector" } },
+        "measure_tool_initial_pin": { "type": "array", "items": { "$ref": "#/$defs/MeasureToolInitialPinVector" } },
+        "antimeridian_polyline_split": { "type": "array", "items": { "$ref": "#/$defs/AntiMeridianSplitVector" } },
+        "angle_normalization": { "type": "array", "items": { "$ref": "#/$defs/AngleNormalizationVector" } },
+        "true_magnetic_conversion": { "type": "array", "items": { "$ref": "#/$defs/TrueMagneticConversionVector" } },
+        "wmm_decimal_year": { "type": "array", "items": { "$ref": "#/$defs/WmmDecimalYearVector" } },
+        "wmm_declination": { "type": "array", "items": { "$ref": "#/$defs/WmmDeclinationVector" } },
+        "solar_ephemeris": { "type": "array", "items": { "$ref": "#/$defs/SolarEphemerisVector" } },
+        "mbtiles_point_projection": { "type": "array", "items": { "$ref": "#/$defs/MbtilesPointProjectionVector" } },
+        "mbtiles_bounds_tiles": { "type": "array", "items": { "$ref": "#/$defs/MbtilesBoundsTilesVector" } },
+        "tile_overzoom_crop": { "type": "array", "items": { "$ref": "#/$defs/TileOverzoomCropVector" } },
+        "geogarage_key_derivation": { "type": "array", "items": { "$ref": "#/$defs/GeoGarageKeyDerivationVector" } },
+        "coordinate_structured_parse": { "type": "array", "items": { "$ref": "#/$defs/CoordinateStructuredParseVector" } },
+        "coordinate_freeform_parse": { "type": "array", "items": { "$ref": "#/$defs/CoordinateFreeformParseVector" } },
+        "coordinate_rounding_carry": { "type": "array", "items": { "$ref": "#/$defs/CoordinateRoundingCarryVector" } },
+        "active_route_transitions": { "type": "array", "items": { "$ref": "#/$defs/ActiveRouteTransitionVector" } },
+        "active_navigation_scenarios": { "type": "array", "items": { "$ref": "#/$defs/ActiveNavigationScenarioVector" } },
+        "instrument_damping_scenarios": { "type": "array", "items": { "$ref": "#/$defs/InstrumentDampingScenarioVector" } },
+        "track_telemetry_scenarios": { "type": "array", "items": { "$ref": "#/$defs/TrackTelemetryScenarioVector" } },
+        "anchor_watch_scenarios": { "type": "array", "items": { "$ref": "#/$defs/AnchorWatchScenarioVector" } },
+        "barometer_evaluation": { "type": "array", "items": { "$ref": "#/$defs/BarometerEvaluationVector" } },
+        "barometer_ols_regression": { "type": "array", "items": { "$ref": "#/$defs/BarometerOlsRegressionVector" } },
+        "barometer_scenarios": { "type": "array", "items": { "$ref": "#/$defs/BarometerScenarioVector" } }
+      }
+    }
+  },
+  "$defs": {
+    "VectorMeta": {
+      "type": "object",
+      "required": ["id", "description", "source_test", "conformance_basis"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+        "description": { "type": "string", "minLength": 1 },
+        "source_test": {
+          "type": ["string", "null"],
+          "description": "Repository-relative reference test path (e.g. SillageTests/...), or null when no dedicated unit test covers this safety_invariant_target yet."
+        },
+        "conformance_basis": { "enum": ["verified_in_tests", "safety_invariant_target"] },
+        "safety_invariant": { "type": ["string", "null"] },
+        "divergence_note": { "type": ["string", "null"] }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "conformance_basis": { "const": "safety_invariant_target" } } },
+          "then": {
+            "required": ["safety_invariant", "divergence_note"],
+            "properties": {
+              "safety_invariant": { "type": "string", "minLength": 1 },
+              "divergence_note": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "conformance_basis": { "const": "verified_in_tests" } } },
+          "then": {
+            "properties": {
+              "source_test": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      ]
+    },
+    "Coordinate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lat_deg", "lon_deg"],
+      "properties": {
+        "lat_deg": { "type": "number", "minimum": -90.0, "maximum": 90.0 },
+        "lon_deg": { "type": "number", "minimum": -180.0, "maximum": 180.0 }
+      }
+    },
+    "FloatInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "value_deg"],
+      "properties": {
+        "kind": { "enum": ["finite", "nan", "pos_infinity", "neg_infinity"] },
+        "value_deg": { "type": ["number", "null"] }
+      }
+    },
+    "GeodesicDistanceVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": ["origin", "destination", "expected_distance_m", "tolerance_m", "expected_distance_nm", "tolerance_nm"],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "origin": { "$ref": "#/$defs/Coordinate" },
+        "destination": { "$ref": "#/$defs/Coordinate" },
+        "expected_distance_m": { "type": "number", "minimum": 0 },
+        "tolerance_m": { "type": "number", "minimum": 0 },
+        "expected_distance_nm": { "type": ["number", "null"] },
+        "tolerance_nm": { "type": ["number", "null"] }
+      },
+      "additionalProperties": false
+    },
+    "GreatCircleBearingVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": ["origin", "destination", "expected_bearing_deg_true", "tolerance_deg"],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "origin": { "$ref": "#/$defs/Coordinate" },
+        "destination": { "$ref": "#/$defs/Coordinate" },
+        "expected_bearing_deg_true": { "type": ["number", "null"] },
+        "tolerance_deg": { "type": ["number", "null"] }
+      },
+      "additionalProperties": false
+    },
+    "InvalidCoordinateVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": ["origin", "destination_lat", "destination_lon", "expected_geodesic_distance_m", "expected_bearing_deg_true"],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "origin": { "$ref": "#/$defs/Coordinate" },
+        "destination_lat": { "$ref": "#/$defs/FloatInput" },
+        "destination_lon": { "$ref": "#/$defs/FloatInput" },
+        "expected_geodesic_distance_m": { "type": "null" },
+        "expected_bearing_deg_true": { "type": "null" }
+      },
+      "additionalProperties": false
+    },
+    "CrossTrackErrorVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": ["leg_origin", "leg_destination", "vessel", "expected_xte_m", "tolerance_m"],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "leg_origin": { "$ref": "#/$defs/Coordinate" },
+        "leg_destination": { "$ref": "#/$defs/Coordinate" },
+        "vessel": { "$ref": "#/$defs/Coordinate" },
+        "expected_xte_m": { "type": ["number", "null"] },
+        "tolerance_m": { "type": ["number", "null"] }
+      },
+      "additionalProperties": false
+    },
+    "ActiveLegEvaluationVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": ["leg_origin", "leg_destination", "arrival_radius_m", "vessel", "expected", "tolerance"],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "leg_origin": { "oneOf": [{ "$ref": "#/$defs/Coordinate" }, { "type": "null" }] },
+        "leg_destination": { "$ref": "#/$defs/Coordinate" },
+        "arrival_radius_m": { "type": "number", "minimum": 0 },
+        "vessel": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["lat_deg", "lon_deg", "sog_kt", "cog_deg_true", "course_state", "gps_state"],
+          "properties": {
+            "lat_deg": { "type": "number", "minimum": -90.0, "maximum": 90.0 },
+            "lon_deg": { "type": "number", "minimum": -180.0, "maximum": 180.0 },
+            "sog_kt": { "type": ["number", "null"] },
+            "cog_deg_true": { "type": ["number", "null"] },
+            "course_state": { "enum": ["active", "stopped", "invalid"] },
+            "gps_state": { "enum": ["active", "degraded", "stale", "lost"] }
+          }
+        },
+        "expected": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["eligible_for_origin_lock", "has_arrived", "btw_deg_true", "rng_m", "xte_m", "vmg_kt", "ttg_s"],
+          "properties": {
+            "eligible_for_origin_lock": { "type": "boolean" },
+            "has_arrived": { "type": "boolean" },
+            "btw_deg_true": { "type": ["number", "null"] },
+            "rng_m": { "type": ["number", "null"] },
+            "xte_m": { "type": ["number", "null"] },
+            "vmg_kt": { "type": ["number", "null"] },
+            "ttg_s": { "type": ["number", "null"] }
+          }
+        },
+        "tolerance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["btw_deg_true", "rng_m", "xte_m", "vmg_kt", "ttg_s"],
+          "properties": {
+            "btw_deg_true": { "type": ["number", "null"], "minimum": 0 },
+            "rng_m": { "type": ["number", "null"], "minimum": 0 },
+            "xte_m": { "type": ["number", "null"], "minimum": 0 },
+            "vmg_kt": { "type": ["number", "null"], "minimum": 0 },
+            "ttg_s": { "type": ["number", "null"], "minimum": 0 }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ProjectionVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": ["model", "origin", "distance_m", "bearing_deg_true", "expected_destination", "tolerance_deg"],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "model": { "enum": ["great_circle", "rhumb_line"] },
+        "origin": { "$ref": "#/$defs/Coordinate" },
+        "distance_m": { "type": "number", "minimum": 0 },
+        "bearing_deg_true": { "type": "number" },
+        "expected_destination": { "oneOf": [{ "$ref": "#/$defs/Coordinate" }, { "type": "null" }] },
+        "tolerance_deg": { "type": ["number", "null"] }
+      },
+      "additionalProperties": false
+    },
+    "MeasureToolInitialPinVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": [
+        "origin", "map_scale_m_per_pt", "zoom_level", "chart_direction_deg", "screen_distance_pt",
+        "expected_distance_m", "tolerance_distance_m", "expected_bearing_deg_true", "tolerance_bearing_deg"
+      ],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "origin": { "$ref": "#/$defs/Coordinate" },
+        "map_scale_m_per_pt": { "type": ["number", "null"] },
+        "zoom_level": { "type": "number" },
+        "chart_direction_deg": { "type": "number" },
+        "screen_distance_pt": { "type": "number" },
+        "expected_distance_m": { "type": "number" },
+        "tolerance_distance_m": { "type": "number", "minimum": 0 },
+        "expected_bearing_deg_true": { "type": "number" },
+        "tolerance_bearing_deg": { "type": "number", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "AntiMeridianSplitVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": ["input_coordinates", "expected_parts", "tolerance_deg"],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "input_coordinates": { "type": "array", "items": { "$ref": "#/$defs/Coordinate" } },
+        "expected_parts": {
+          "type": "array",
+          "items": { "type": "array", "items": { "$ref": "#/$defs/Coordinate" } }
+        },
+        "tolerance_deg": { "type": "number", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "AngleNormalizationVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": ["input_deg", "expected_normalized_deg", "tolerance_deg", "expected_bearing_formatted"],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "input_deg": { "type": "number" },
+        "expected_normalized_deg": { "type": "number", "minimum": 0, "exclusiveMaximum": 360 },
+        "tolerance_deg": { "type": "number", "minimum": 0 },
+        "expected_bearing_formatted": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "TrueMagneticConversionVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": ["true_deg", "declination_deg", "expected_magnetic_deg", "tolerance_deg", "expected_declination_formatted"],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "true_deg": { "type": "number", "minimum": 0, "exclusiveMaximum": 360 },
+        "declination_deg": { "type": "number", "minimum": -180, "maximum": 180 },
+        "expected_magnetic_deg": { "type": "number", "minimum": 0, "exclusiveMaximum": 360 },
+        "tolerance_deg": { "type": "number", "minimum": 0 },
+        "expected_declination_formatted": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "WmmDecimalYearVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": ["input_iso8601_utc", "expected_decimal_year", "tolerance"],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "input_iso8601_utc": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$" },
+        "expected_decimal_year": { "type": "number" },
+        "tolerance": { "type": "number", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "WmmDeclinationVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": ["lat_deg", "lon_deg", "altitude_m", "decimal_year", "model_present", "expected_declination_deg", "tolerance_deg"],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "lat_deg": { "type": "number" },
+        "lon_deg": { "type": "number" },
+        "altitude_m": { "type": "number" },
+        "decimal_year": { "type": "number" },
+        "model_present": { "type": "boolean" },
+        "expected_declination_deg": { "type": ["number", "null"] },
+        "tolerance_deg": { "type": ["number", "null"] }
+      },
+      "additionalProperties": false
+    },
+    "SolarEphemerisVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": [
+        "lat_deg", "lon_deg", "reference_iso8601_utc", "time_zone_iana",
+        "expected_daylight_kind", "expected_sunrise_iso8601_utc", "expected_sunset_iso8601_utc",
+        "expected_twilight_kind", "expected_dawn_iso8601_utc", "expected_dusk_iso8601_utc",
+        "expected_solar_noon_elevation_deg", "time_tolerance_s", "elevation_tolerance_deg"
+      ],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "lat_deg": { "type": "number", "minimum": -90.0, "maximum": 90.0 },
+        "lon_deg": { "type": "number", "minimum": -180.0, "maximum": 180.0 },
+        "reference_iso8601_utc": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$" },
+        "time_zone_iana": { "type": "string" },
+        "expected_daylight_kind": { "enum": ["cycle", "polar_day", "polar_night"] },
+        "expected_sunrise_iso8601_utc": { "type": ["string", "null"] },
+        "expected_sunset_iso8601_utc": { "type": ["string", "null"] },
+        "expected_twilight_kind": { "enum": ["cycle", "continuous_twilight", "continuous_dark"] },
+        "expected_dawn_iso8601_utc": { "type": ["string", "null"] },
+        "expected_dusk_iso8601_utc": { "type": ["string", "null"] },
+        "expected_solar_noon_elevation_deg": { "type": "number" },
+        "time_tolerance_s": { "type": ["number", "null"], "minimum": 0 },
+        "elevation_tolerance_deg": { "type": "number", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "MbtilesPointProjectionVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": ["lat_deg", "lon_deg", "zoom", "expected_tile_x", "expected_tile_y", "expected_tms_row"],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "lat_deg": { "type": "number" },
+        "lon_deg": { "type": "number" },
+        "zoom": { "type": "integer" },
+        "expected_tile_x": { "type": ["integer", "null"] },
+        "expected_tile_y": { "type": ["integer", "null"] },
+        "expected_tms_row": { "type": ["integer", "null"] }
+      },
+      "additionalProperties": false
+    },
+    "MbtilesBoundsTilesVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": ["south_west", "north_east", "zoom", "clamp_latitude", "expected_tile_count", "expected_x_columns"],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "south_west": { "$ref": "#/$defs/Coordinate" },
+        "north_east": { "$ref": "#/$defs/Coordinate" },
+        "zoom": { "type": "integer" },
+        "clamp_latitude": { "type": "boolean" },
+        "expected_tile_count": { "type": "integer", "minimum": 0 },
+        "expected_x_columns": { "type": ["array", "null"], "items": { "type": "integer" } }
+      },
+      "additionalProperties": false
+    },
+    "TileOverzoomCropVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": [
+        "target_z", "target_x", "target_y", "zoom_offset", "tile_width_px", "tile_height_px",
+        "expected_croppable", "expected_ancestor_z", "expected_ancestor_x", "expected_ancestor_y",
+        "expected_crop_x_px", "expected_crop_y_px", "expected_crop_width_px", "expected_crop_height_px"
+      ],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "target_z": { "type": "integer" },
+        "target_x": { "type": "integer" },
+        "target_y": { "type": "integer" },
+        "zoom_offset": { "type": "integer" },
+        "tile_width_px": { "type": "integer", "minimum": 1 },
+        "tile_height_px": { "type": "integer", "minimum": 1 },
+        "expected_croppable": { "type": "boolean" },
+        "expected_ancestor_z": { "type": ["integer", "null"] },
+        "expected_ancestor_x": { "type": ["integer", "null"] },
+        "expected_ancestor_y": { "type": ["integer", "null"] },
+        "expected_crop_x_px": { "type": ["integer", "null"] },
+        "expected_crop_y_px": { "type": ["integer", "null"] },
+        "expected_crop_width_px": { "type": ["integer", "null"] },
+        "expected_crop_height_px": { "type": ["integer", "null"] }
+      },
+      "additionalProperties": false
+    },
+    "GeoGarageKeyDerivationVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": ["shared_secret", "customer_id", "expected_passphrase"],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "shared_secret": { "type": "string" },
+        "customer_id": { "type": "string" },
+        "expected_passphrase": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "CoordinateStructuredParseVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": [
+        "format", "axis", "hemisphere", "degrees_text", "minutes_text", "seconds_text",
+        "expected_decimal_deg", "tolerance_deg", "expected_error"
+      ],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "format": { "enum": ["ddm", "dms", "dd"] },
+        "axis": { "enum": ["latitude", "longitude"] },
+        "hemisphere": { "enum": ["N", "S", "E", "W"] },
+        "degrees_text": { "type": "string" },
+        "minutes_text": { "type": ["string", "null"] },
+        "seconds_text": { "type": ["string", "null"] },
+        "expected_decimal_deg": { "type": ["number", "null"] },
+        "tolerance_deg": { "type": ["number", "null"] },
+        "expected_error": {
+          "type": ["string", "null"],
+          "enum": [null, "incomplete", "invalid_number", "degrees_out_of_range", "minutes_out_of_range", "seconds_out_of_range", "exceeds_maximum"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "CoordinateFreeformParseVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": ["input_text", "expected_format", "expected_coordinate", "tolerance_deg"],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "input_text": { "type": "string" },
+        "expected_format": { "type": ["string", "null"], "enum": [null, "ddm", "dms", "dd"] },
+        "expected_coordinate": { "oneOf": [{ "$ref": "#/$defs/Coordinate" }, { "type": "null" }] },
+        "tolerance_deg": { "type": ["number", "null"] }
+      },
+      "additionalProperties": false
+    },
+    "CoordinateRoundingCarryVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": [
+        "format", "axis", "decimal_deg",
+        "expected_hemisphere", "expected_degrees", "expected_minutes_int",
+        "expected_minutes_formatted", "expected_seconds_formatted"
+      ],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "format": { "enum": ["ddm", "dms"] },
+        "axis": { "enum": ["latitude", "longitude"] },
+        "decimal_deg": { "type": "number" },
+        "expected_hemisphere": { "enum": ["N", "S", "E", "W"] },
+        "expected_degrees": { "type": "integer" },
+        "expected_minutes_int": { "type": ["integer", "null"] },
+        "expected_minutes_formatted": { "type": "string" },
+        "expected_seconds_formatted": { "type": ["string", "null"] }
+      },
+      "additionalProperties": false
+    },
+    "ActiveRouteStateSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["direction", "target_index", "origin_kind", "locked_origin"],
+      "properties": {
+        "direction": { "enum": ["forward", "backward"] },
+        "target_index": { "type": "integer", "minimum": 0 },
+        "origin_kind": { "enum": ["boat_unlocked", "boat_locked", "planned_previous_point"] },
+        "locked_origin": { "oneOf": [{ "$ref": "#/$defs/Coordinate" }, { "type": "null" }] }
+      }
+    },
+    "ActiveRouteTransitionVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": ["point_count", "initial", "command", "expected_result"],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "point_count": { "type": "integer", "minimum": 1 },
+        "initial": { "$ref": "#/$defs/ActiveRouteStateSnapshot" },
+        "command": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "target_index", "coordinate"],
+          "properties": {
+            "kind": { "enum": ["advance", "retreat", "direct_to", "turn_back", "lock_boat_origin"] },
+            "target_index": { "type": ["integer", "null"] },
+            "coordinate": { "oneOf": [{ "$ref": "#/$defs/Coordinate" }, { "type": "null" }] }
+          }
+        },
+        "expected_result": { "oneOf": [{ "$ref": "#/$defs/ActiveRouteStateSnapshot" }, { "type": "null" }] }
+      },
+      "additionalProperties": false
+    },
+    "ActiveNavigationScenarioVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": ["route_points", "steps"],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "route_points": {
+          "type": "array",
+          "minItems": 2,
+          "items": { "$ref": "#/$defs/Coordinate" }
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["event_type", "direction", "target_index", "vessel", "expected"],
+            "properties": {
+              "event_type": { "enum": ["instrument_update", "start_route", "direct_to", "previous_waypoint", "reverse"] },
+              "direction": { "type": ["string", "null"], "enum": [null, "forward", "backward"] },
+              "target_index": { "type": ["integer", "null"] },
+              "vessel": {
+                "type": ["object", "null"],
+                "additionalProperties": false,
+                "required": ["lat_deg", "lon_deg", "gps_state"],
+                "properties": {
+                  "lat_deg": { "type": "number", "minimum": -90.0, "maximum": 90.0 },
+                  "lon_deg": { "type": "number", "minimum": -180.0, "maximum": 180.0 },
+                  "gps_state": { "enum": ["active", "degraded", "stale", "lost"] }
+                }
+              },
+              "expected": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["is_active", "direction", "target_index"],
+                "properties": {
+                  "is_active": { "type": "boolean" },
+                  "direction": { "type": ["string", "null"], "enum": [null, "forward", "backward"] },
+                  "target_index": { "type": ["integer", "null"] }
+                }
+              }
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "InstrumentDampingScenarioVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": ["config", "steps"],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "config": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["cog_damping_duration_s", "stale_threshold_s", "unfiltered_heartbeat"],
+          "properties": {
+            "cog_damping_duration_s": { "type": "number" },
+            "stale_threshold_s": { "type": "number" },
+            "unfiltered_heartbeat": { "type": "boolean" }
+          }
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["t_seconds", "event_type", "fix", "expected"],
+            "properties": {
+              "t_seconds": { "type": "number" },
+              "event_type": { "enum": ["fix", "advance_time", "signal_lost"] },
+              "fix": {
+                "type": ["object", "null"],
+                "additionalProperties": false,
+                "required": ["lat_deg", "lon_deg", "horizontal_accuracy_m", "sog_kt", "cog_deg_true", "signal_state", "fix_age_s"],
+                "properties": {
+                  "lat_deg": { "type": "number", "minimum": -90.0, "maximum": 90.0 },
+                  "lon_deg": { "type": "number", "minimum": -180.0, "maximum": 180.0 },
+                  "horizontal_accuracy_m": { "type": "number" },
+                  "sog_kt": { "type": ["number", "null"] },
+                  "cog_deg_true": { "type": ["number", "null"] },
+                  "signal_state": { "enum": ["active", "degraded"] },
+                  "fix_age_s": { "type": "number" }
+                }
+              },
+              "expected": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["gps_state", "course_state", "smoothed_cog_deg_true", "cog_tolerance_deg", "smoothed_sog_kt", "sog_tolerance_kt"],
+                "properties": {
+                  "gps_state": { "enum": ["active", "degraded", "stale", "lost"] },
+                  "course_state": { "enum": ["active", "stopped", "invalid"] },
+                  "smoothed_cog_deg_true": { "type": ["number", "null"] },
+                  "cog_tolerance_deg": { "type": ["number", "null"] },
+                  "smoothed_sog_kt": { "type": ["number", "null"] },
+                  "sog_tolerance_kt": { "type": ["number", "null"] }
+                }
+              }
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "TrackTelemetryScenarioVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": ["filters", "steps"],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "filters": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Pure TrackSessionTelemetry distance/time filter thresholds (accuracy gating lives in TrackRecordingService).",
+          "required": ["min_distance_m", "min_time_interval_s"],
+          "properties": {
+            "min_distance_m": { "type": "number", "minimum": 0 },
+            "min_time_interval_s": { "type": "number", "minimum": 0 }
+          }
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["t_seconds", "event_type", "fix", "expected"],
+            "properties": {
+              "t_seconds": { "type": "number" },
+              "event_type": { "enum": ["start", "fix", "pause", "resume", "stop"] },
+              "fix": {
+                "type": ["object", "null"],
+                "additionalProperties": false,
+                "required": ["lat_deg", "lon_deg", "horizontal_accuracy_m", "sog_kt"],
+                "properties": {
+                  "lat_deg": { "type": "number", "minimum": -90.0, "maximum": 90.0 },
+                  "lon_deg": { "type": "number", "minimum": -180.0, "maximum": 180.0 },
+                  "horizontal_accuracy_m": { "type": "number" },
+                  "sog_kt": { "type": ["number", "null"] }
+                }
+              },
+              "expected": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "outcome", "state", "total_point_count",
+                  "total_distance_m", "distance_tolerance_m",
+                  "total_duration_s", "duration_tolerance_s"
+                ],
+                "properties": {
+                  "outcome": { "type": ["string", "null"], "enum": [null, "recorded", "filtered_out", "invalid_timestamp", "invalid_state"] },
+                  "state": { "enum": ["stopped", "pending", "recording", "paused"] },
+                  "total_point_count": { "type": "integer", "minimum": 0 },
+                  "total_distance_m": { "type": ["number", "null"] },
+                  "distance_tolerance_m": { "type": ["number", "null"] },
+                  "total_duration_s": { "type": ["number", "null"] },
+                  "duration_tolerance_s": { "type": ["number", "null"] }
+                }
+              }
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "AnchorWatchScenarioVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": ["config", "steps"],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "config": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["anchor", "radius_m", "required_accuracy_m", "fixes_inside_to_resolve"],
+          "properties": {
+            "anchor": { "oneOf": [{ "$ref": "#/$defs/Coordinate" }, { "type": "null" }] },
+            "radius_m": { "type": "number", "exclusiveMinimum": 0 },
+            "required_accuracy_m": { "type": "number", "exclusiveMinimum": 0 },
+            "fixes_inside_to_resolve": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["t_seconds", "event_type", "fix", "expected"],
+            "properties": {
+              "t_seconds": { "type": "number" },
+              "event_type": { "enum": ["drop_without_coordinate", "arm", "fix", "advance_time", "signal_lost", "user_silence_alarm"] },
+              "fix": {
+                "type": ["object", "null"],
+                "additionalProperties": false,
+                "required": ["lat_deg", "lon_deg", "horizontal_accuracy_m", "signal_state", "fix_age_s"],
+                "properties": {
+                  "lat_deg": { "type": "number", "minimum": -90.0, "maximum": 90.0 },
+                  "lon_deg": { "type": "number", "minimum": -180.0, "maximum": 180.0 },
+                  "horizontal_accuracy_m": { "type": "number" },
+                  "signal_state": { "enum": ["active", "degraded"] },
+                  "fix_age_s": { "type": "number" }
+                }
+              },
+              "expected": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Complete black-box state after this step (zero wildcards). critical_notification_sent is per-step delta (true iff emitted on this step). Null always means expected nil/absent.",
+                "required": [
+                  "status", "anchor_coordinate", "trigger_reason",
+                  "is_muted", "is_sensor_degraded", "is_signal_uncertain",
+                  "siren_active", "critical_notification_sent",
+                  "distance_m", "distance_tolerance_m"
+                ],
+                "properties": {
+                  "status": { "enum": ["inactive", "dropped_pending_position", "dropped", "armed", "dragging"] },
+                  "anchor_coordinate": { "oneOf": [{ "$ref": "#/$defs/Coordinate" }, { "type": "null" }] },
+                  "trigger_reason": { "type": ["string", "null"], "enum": [null, "distance_exceeded", "poor_accuracy", "gps_signal_lost"] },
+                  "is_muted": { "type": "boolean" },
+                  "is_sensor_degraded": { "type": "boolean" },
+                  "is_signal_uncertain": { "type": "boolean" },
+                  "siren_active": { "type": "boolean" },
+                  "critical_notification_sent": { "type": "boolean" },
+                  "distance_m": { "type": ["number", "null"] },
+                  "distance_tolerance_m": { "type": ["number", "null"] }
+                }
+              }
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "BarometerSample": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["t_seconds", "pressure_hpa"],
+      "properties": {
+        "t_seconds": { "type": "number" },
+        "pressure_hpa": { "type": "number" }
+      }
+    },
+    "BarometerEvaluationVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": [
+        "samples", "expected_max_drop_1h_hpa", "expected_max_drop_3h_hpa",
+        "expected_trend_3h_hpa", "tolerance_hpa", "expected_alarm_by_sensitivity"
+      ],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "samples": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/BarometerSample" } },
+        "expected_max_drop_1h_hpa": { "type": ["number", "null"] },
+        "expected_max_drop_3h_hpa": { "type": ["number", "null"] },
+        "expected_trend_3h_hpa": { "type": ["number", "null"] },
+        "tolerance_hpa": { "type": "number", "minimum": 0 },
+        "expected_alarm_by_sensitivity": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["high", "medium", "low"],
+          "properties": {
+            "high": { "type": ["string", "null"], "enum": [null, "vigilance", "squall", "gale", "storm"] },
+            "medium": { "type": ["string", "null"], "enum": [null, "vigilance", "squall", "gale", "storm"] },
+            "low": { "type": ["string", "null"], "enum": [null, "vigilance", "squall", "gale", "storm"] }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "BarometerOlsRegressionVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": ["window_duration_s", "samples", "expected_trend_hpa", "tolerance_hpa"],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "window_duration_s": { "type": "number", "exclusiveMinimum": 0 },
+        "samples": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/BarometerSample" } },
+        "expected_trend_hpa": { "type": ["number", "null"] },
+        "tolerance_hpa": { "type": ["number", "null"] }
+      },
+      "additionalProperties": false
+    },
+    "BarometerScenarioVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": ["config", "steps"],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "config": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sensitivity", "alarm_enabled", "initial_offset_hpa"],
+          "properties": {
+            "sensitivity": { "enum": ["high", "medium", "low"] },
+            "alarm_enabled": { "type": "boolean" },
+            "initial_offset_hpa": { "type": "number" }
+          }
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["t_seconds", "event_type", "raw_pressure_hpa", "offset_hpa", "sensitivity", "alarm_enabled", "expected"],
+            "properties": {
+              "t_seconds": { "type": "number" },
+              "event_type": { "enum": ["sample", "set_calibration_offset", "set_sensitivity", "set_alarm_enabled"] },
+              "raw_pressure_hpa": { "type": ["number", "null"] },
+              "offset_hpa": { "type": ["number", "null"] },
+              "sensitivity": { "type": ["string", "null"], "enum": [null, "high", "medium", "low"] },
+              "alarm_enabled": { "type": ["boolean", "null"] },
+              "expected": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Complete black-box state after this step (zero wildcards). published and notification_sent are per-step deltas. Null always means expected nil/absent.",
+                "required": [
+                  "published", "current_pressure_hpa", "pressure_tolerance_hpa",
+                  "sensor_state", "alarm_level", "notification_sent"
+                ],
+                "properties": {
+                  "published": { "type": "boolean" },
+                  "current_pressure_hpa": { "type": ["number", "null"] },
+                  "pressure_tolerance_hpa": { "type": ["number", "null"] },
+                  "sensor_state": { "enum": ["idle", "calibrating", "active", "degraded"] },
+                  "alarm_level": { "type": ["string", "null"], "enum": [null, "vigilance", "squall", "gale", "storm"] },
+                  "notification_sent": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

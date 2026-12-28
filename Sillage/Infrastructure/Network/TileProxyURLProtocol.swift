@@ -728,27 +728,75 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
     return .image(image)
   }
 
+  /// Pure pixel crop geometry for overzooming a target `(z, x, y)` tile from an ancestor tile `zoomOffset` levels above.
+  nonisolated struct AncestorCropGeometry: Equatable, Sendable {
+    let ancestorZ: Int
+    let ancestorX: Int
+    let ancestorY: Int
+    let cropX: Int
+    let cropY: Int
+    let cropWidth: Int
+    let cropHeight: Int
+  }
+
+  /// Computes the ancestor tile coordinates and pixel crop rectangle within an ancestor bitmap,
+  /// returning `nil` when `zoomOffset` is out of range or produces a `< 1 px` sub-tile.
+  nonisolated static func ancestorCropGeometry(
+    targetZ: Int,
+    targetX: Int,
+    targetY: Int,
+    zoomOffset: Int,
+    tileWidth: Int,
+    tileHeight: Int
+  ) -> AncestorCropGeometry? {
+    guard zoomOffset > 0, zoomOffset < Int.bitWidth - 1,
+          targetZ >= zoomOffset,
+          targetX >= 0, targetY >= 0,
+          tileWidth > 0, tileHeight > 0 else {
+      return nil
+    }
+    let divisor = 1 << zoomOffset
+    let cropWidth = tileWidth / divisor
+    let cropHeight = tileHeight / divisor
+    guard cropWidth > 0, cropHeight > 0 else { return nil }
+
+    let mask = divisor - 1
+    let subX = targetX & mask
+    let subY = targetY & mask
+
+    return AncestorCropGeometry(
+      ancestorZ: targetZ - zoomOffset,
+      ancestorX: targetX >> zoomOffset,
+      ancestorY: targetY >> zoomOffset,
+      cropX: subX * cropWidth,
+      cropY: subY * cropHeight,
+      cropWidth: cropWidth,
+      cropHeight: cropHeight
+    )
+  }
+
   private static func cropAndScaleImage(
     _ image: CGImage,
     zoomOffset: Int,
     tileX: Int,
     tileY: Int
   ) -> Data? {
-    guard zoomOffset > 0, zoomOffset < Int.bitWidth - 1 else { return nil }
-    let divisor = 1 << zoomOffset
-    let cropWidth = image.width / divisor
-    let cropHeight = image.height / divisor
-    guard cropWidth > 0, cropHeight > 0 else { return nil }
-
-    let mask = divisor - 1
-    let subX = tileX & mask
-    let subY = tileY & mask
+    guard let geometry = ancestorCropGeometry(
+      targetZ: zoomOffset,
+      targetX: tileX,
+      targetY: tileY,
+      zoomOffset: zoomOffset,
+      tileWidth: image.width,
+      tileHeight: image.height
+    ) else {
+      return nil
+    }
 
     let cropRect = CGRect(
-      x: subX * cropWidth,
-      y: subY * cropHeight,
-      width: cropWidth,
-      height: cropHeight
+      x: geometry.cropX,
+      y: geometry.cropY,
+      width: geometry.cropWidth,
+      height: geometry.cropHeight
     )
 
     guard let croppedImage = image.cropping(to: cropRect) else { return nil }

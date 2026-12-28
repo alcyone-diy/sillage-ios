@@ -402,8 +402,8 @@ extension CLLocationCoordinate2D {
   /// - Parameter destination: The target coordinate.
   /// - Returns: The compass bearing as a `Measurement<UnitAngle>` (0 = True North).
   nonisolated func greatCircleBearing(to destination: CLLocationCoordinate2D) -> Measurement<UnitAngle>? {
-    guard self.latitude.isFinite, self.longitude.isFinite,
-          destination.latitude.isFinite, destination.longitude.isFinite else { return nil }
+    guard CLLocationCoordinate2DIsValid(self),
+          CLLocationCoordinate2DIsValid(destination) else { return nil }
     // Technical Design Choice: Indeterminate bearing to identical position returns nil per maritime navigation principles
     guard self.latitude != destination.latitude || self.longitude != destination.longitude else { return nil }
 
@@ -445,8 +445,8 @@ extension CLLocationCoordinate2D {
     from origin: CLLocationCoordinate2D,
     legBearing bearingToDestination: Measurement<UnitAngle>
   ) -> Measurement<UnitLength>? {
-    guard self.latitude.isFinite, self.longitude.isFinite,
-          origin.latitude.isFinite, origin.longitude.isFinite,
+    guard CLLocationCoordinate2DIsValid(self),
+          CLLocationCoordinate2DIsValid(origin),
           bearingToDestination.value.isFinite else {
       return nil
     }
