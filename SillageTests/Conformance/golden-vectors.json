@@ -1,7 +1,7 @@
 {
   "$schema": "./golden-vectors.schema.json",
   "schema_version": 4,
-  "vectors_version": 4,
+  "vectors_version": 5,
   "title": "Golden Test Vectors — Alcyone Sillage",
   "description": "Strict platform-agnostic conformance oracle for iOS (Swift Codable) and Android (Kotlin kotlinx.serialization). Every suite is a homogeneous flat array with explicit physical units, UTC timestamps, numeric tolerances, and zero-wildcard black-box scenario states.",
   "conventions": {
@@ -5008,6 +5008,362 @@
               "critical_notification_sent": true,
               "distance_m": null,
               "distance_tolerance_m": null
+            }
+          }
+        ]
+      },
+      {
+        "id": "anchor_seq_10_large_radius_degraded_inside_then_drag",
+        "description": "Large radius (150 m, required accuracy 75 m) with degraded 60 m fixes stays armed without critical notification inside the circle past 2 s, triggers distance_exceeded immediately on drag, and never auto-resolves on degraded fixes.",
+        "source_test": "SillageTests/Services/Anchor/AnchorServiceDegradedDragTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §0 & §1 (No silent dead zone, no false auto-resolution)",
+        "config": {
+          "anchor": {
+            "lat_deg": 45.0,
+            "lon_deg": -1.0
+          },
+          "radius_m": 150.0,
+          "required_accuracy_m": 75.0,
+          "fixes_inside_to_resolve": 5
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "arm",
+            "fix": null,
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 1.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 60.0,
+              "signal_state": "degraded",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": true,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": 0.0,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 3.5,
+            "event_type": "advance_time",
+            "fix": null,
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": true,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": 0.0,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 4.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.003,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 60.0,
+              "signal_state": "degraded",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "distance_exceeded",
+              "is_muted": false,
+              "is_sensor_degraded": true,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": true,
+              "distance_m": 333.395,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 5.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 60.0,
+              "signal_state": "degraded",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "distance_exceeded",
+              "is_muted": false,
+              "is_sensor_degraded": true,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": false,
+              "distance_m": 0.0,
+              "distance_tolerance_m": 0.05
+            }
+          }
+        ]
+      },
+      {
+        "id": "anchor_seq_10b_large_radius_degraded_drag_immediate_before_2s",
+        "description": "Large radius (150 m, required accuracy 75 m) with a degraded 60 m fix outside the circle during the 2 s debounce window triggers distance_exceeded immediately with zero debounce delay and no secondary notification after 2 s.",
+        "source_test": "SillageTests/Services/Anchor/AnchorServiceDegradedDragTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §1 (No silent dead zone & immediate drag alarm within seconds)",
+        "config": {
+          "anchor": {
+            "lat_deg": 45.0,
+            "lon_deg": -1.0
+          },
+          "radius_m": 150.0,
+          "required_accuracy_m": 75.0,
+          "fixes_inside_to_resolve": 5
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "arm",
+            "fix": null,
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 1.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 60.0,
+              "signal_state": "degraded",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": true,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": 0.0,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 1.5,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.003,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 60.0,
+              "signal_state": "degraded",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "distance_exceeded",
+              "is_muted": false,
+              "is_sensor_degraded": true,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": true,
+              "distance_m": 333.395,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 4.0,
+            "event_type": "advance_time",
+            "fix": null,
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "distance_exceeded",
+              "is_muted": false,
+              "is_sensor_degraded": true,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": false,
+              "distance_m": 333.395,
+              "distance_tolerance_m": 0.05
+            }
+          }
+        ]
+      },
+      {
+        "id": "anchor_seq_11_degraded_during_active_dragging_no_secondary_notification",
+        "description": "Degraded fixes arriving after an active drag alarm has already fired mark sensor degraded without scheduling a secondary notification.",
+        "source_test": "SillageTests/Services/Anchor/AnchorServiceDegradedDragTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §0 & §1 (No spurious secondary notifications during active alarm)",
+        "config": {
+          "anchor": {
+            "lat_deg": 45.0,
+            "lon_deg": -1.0
+          },
+          "radius_m": 150.0,
+          "required_accuracy_m": 75.0,
+          "fixes_inside_to_resolve": 5
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "arm",
+            "fix": null,
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 1.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.003,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 10.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "distance_exceeded",
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": true,
+              "distance_m": 333.395,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 2.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.003,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 60.0,
+              "signal_state": "degraded",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "distance_exceeded",
+              "is_muted": false,
+              "is_sensor_degraded": true,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": false,
+              "distance_m": 333.395,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 5.0,
+            "event_type": "advance_time",
+            "fix": null,
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "distance_exceeded",
+              "is_muted": false,
+              "is_sensor_degraded": true,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": false,
+              "distance_m": 333.395,
+              "distance_tolerance_m": 0.05
             }
           }
         ]

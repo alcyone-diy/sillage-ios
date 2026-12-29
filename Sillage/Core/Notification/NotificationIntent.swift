@@ -14,6 +14,7 @@ public enum NotificationIntent: String {
     case barometerDrop = "sillage.barometer.drop"
     case anchorWatch = "sillage.anchor.watch"
     case anchorDragging = "sillage.anchor.dragging"
+    /// Legacy identifier kept for routing notifications delivered before removal of the suspended-monitoring alert.
     case anchorGPSDegraded = "sillage.anchor.gps_degraded"
     case appTerminated = "sillage.app.terminated"
     case anchorActionSilence = "sillage.anchor.action.silence"

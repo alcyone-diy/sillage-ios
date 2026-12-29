@@ -442,16 +442,6 @@
         }
       }
     },
-    "⚠️ Monitoring Suspended" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "⚠️ Surveillance suspendue"
-          }
-        }
-      }
-    },
     "🔇 Silence" : {
       "localizations" : {
         "fr" : {
@@ -1947,26 +1937,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Procédure d'urgence critique pour la récupération d'un équipier à la mer."
-          }
-        }
-      }
-    },
-    "Critical GPS accuracy (%@). Anchor alarm is temporarily unreliable." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Précision GPS critique (%@). L'alarme de mouillage est temporairement peu fiable."
-          }
-        }
-      }
-    },
-    "Critical GPS accuracy. Anchor alarm is temporarily unreliable." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Précision GPS critique. L'alarme de mouillage est temporairement peu fiable."
           }
         }
       }

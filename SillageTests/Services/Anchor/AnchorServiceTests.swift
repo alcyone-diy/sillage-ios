@@ -1285,18 +1285,20 @@ final class AnchorServiceTests: XCTestCase {
     }
   }
 
-  func testAnchorService_degradedGPS_largeRadius_sendsMonitoringSuspendedAfterDelay() async throws {
+  func testAnchorService_degradedGPS_largeRadiusInsideCircle_staysArmedWithoutCriticalNotification() async throws {
     let debouncedService = try await makeDebouncedService(degradedAlertDelay: .milliseconds(50))
     let anchorCoord = CLLocationCoordinate2D(latitude: 45.0, longitude: -1.0)
-    // Radius 150m -> requiredAccuracy 75m; 65m accuracy stays within requiredAccuracy
+    // Radius 150m -> requiredAccuracy 75m; 65m accuracy stays within requiredAccuracy while inside circle
     debouncedService.arm(coordinate: anchorCoord, radius: Measurement(value: 150, unit: .meters))
 
     mockGPS.locationContinuation?.yield(.degraded(makeFix(coordinate: anchorCoord, horizontalAccuracyMeters: 65.0)))
-    try await waitFor { self.mockNotif.sentNotifications.count == 1 }
+    try await waitFor { debouncedService.isSensorDegraded }
+    try await Task.sleep(for: .milliseconds(100))
 
     XCTAssertEqual(debouncedService.status, .armed)
+    XCTAssertTrue(debouncedService.isSensorDegraded)
     XCTAssertEqual(mockAudio.startSirenCallCount, 0)
-    XCTAssertEqual(mockNotif.sentNotifications.first?.identifier, NotificationIntent.anchorGPSDegraded.rawValue)
+    XCTAssertTrue(mockNotif.sentNotifications.isEmpty)
   }
 
   func testAnchorService_degradedGPS_cancelledByClear() async throws {
@@ -1332,21 +1334,22 @@ final class AnchorServiceTests: XCTestCase {
     XCTAssertEqual(debouncedService.triggerReason, .gpsSignalLost)
   }
 
-  func testAnchorService_degradedGPS_worseningAccuracyAfterMonitoringSuspended_triggersPoorAccuracyAlarm() async throws {
+  func testAnchorService_degradedGPS_worseningAccuracyAfterDebounce_triggersPoorAccuracyAlarm() async throws {
     let debouncedService = try await makeDebouncedService(degradedAlertDelay: .milliseconds(50))
     let anchorCoord = CLLocationCoordinate2D(latitude: 45.0, longitude: -1.0)
     // Radius 150m -> requiredAccuracy 75m
     debouncedService.arm(coordinate: anchorCoord, radius: Measurement(value: 150, unit: .meters))
 
-    // 1. Enter .degraded with 65m accuracy (<= 75m requiredAccuracy) -> sends anchorGPSDegraded after 50ms
+    // 1. Enter .degraded with 65m accuracy (<= 75m requiredAccuracy) inside circle -> stays armed, no spurious notification
     mockGPS.locationContinuation?.yield(.degraded(makeFix(coordinate: anchorCoord, horizontalAccuracyMeters: 65.0)))
-    try await waitFor { self.mockNotif.sentNotifications.count == 1 }
+    try await waitFor { debouncedService.isSensorDegraded }
+    try await Task.sleep(for: .milliseconds(100))
     XCTAssertEqual(debouncedService.status, .armed)
-    XCTAssertEqual(mockNotif.sentNotifications.first?.identifier, NotificationIntent.anchorGPSDegraded.rawValue)
+    XCTAssertTrue(mockNotif.sentNotifications.isEmpty)
 
     // 2. Subsequent .degraded fix worsens to 120m (> 75m requiredAccuracy) -> triggers .poorAccuracy immediately
     mockGPS.locationContinuation?.yield(.degraded(makeFix(coordinate: anchorCoord, horizontalAccuracyMeters: 120.0)))
-    try await waitFor { debouncedService.status == .dragging && self.mockNotif.sentNotifications.count == 2 }
+    try await waitFor { debouncedService.status == .dragging && self.mockNotif.sentNotifications.count == 1 }
 
     XCTAssertEqual(mockAudio.startSirenCallCount, 1)
     XCTAssertEqual(mockNotif.sentNotifications.last?.identifier, NotificationIntent.anchorDragging.rawValue)

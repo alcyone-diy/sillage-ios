@@ -17,7 +17,6 @@ final class AnchorService {
   
   private let positioningService: PositioningService
   private var preferencesService: PreferencesServiceProtocol
-  private let notificationService: NotificationService
   private let permissionService: PermissionServiceProtocol
   private let backgroundMonitoringService: BackgroundMonitoringService
   private let stateStore: AnchorStateStoreProtocol
@@ -240,7 +239,6 @@ final class AnchorService {
   ) {
     self.positioningService = positioningService
     self.preferencesService = preferencesService
-    self.notificationService = notificationService
     self.permissionService = permissionService
     self.backgroundMonitoringService = backgroundMonitoringService
     self.alarmAudioService = alarmAudioService
@@ -707,11 +705,20 @@ final class AnchorService {
   }
 
   /// Handles temporary GPS accuracy degradation during anchor watch.
-  /// Technical Design Choice: Suspends alarm evaluation and debounces via `degradedAlertDelay` (2s default)
-  /// to prevent false alarms and notification flapping on transient GPS accuracy fluctuations.
-  /// If `.active`, `disarm()`, or `clear()` occurs within the window, `degradedAlertTask` is cancelled silently.
-  /// Once the debounce window elapses, subsequent `.degraded` fixes immediately evaluate accuracy thresholds
-  /// (`.poorAccuracy` / `.gpsSignalLost`) while never auto-resolving an active `.dragging` alarm on degraded data.
+  /// Technical Design Choice:
+  /// - Never auto-resolves an active `.dragging` alarm on `.degraded` fixes (`SAFETY_INVARIANTS.md` §1).
+  /// - `CoreLocationPositioningService` marks any fix with `horizontalAccuracy > 50 m` as `.degraded`, whereas
+  ///   `AnchorEvaluator.requiredAccuracy(for:)` scales with `radius / 2` (up to 250 m for a 500 m radius).
+  ///   When a `.degraded` fix still satisfies `AnchorEvaluator.isAccurateEnough(_:for:)` for a large radius,
+  ///   `.distanceExceeded` must trigger immediately so a vessel can never drag silently outside the guard circle.
+  /// - Accuracy alarms (`.poorAccuracy` / `.gpsSignalLost`) debounce over `degradedAlertDelay` (2 s default) to
+  ///   prevent flapping on brief fluctuations; once elapsed, subsequent `.degraded` fixes trigger accuracy alarms
+  ///   immediately. While the vessel remains inside the circle with `accuracy <= radius / 2`, monitoring stays
+  ///   active without firing a spurious critical notification (`isSensorDegraded` surfaces the amber caution on
+  ///   the Live Activity; in-app views and the chart already surface degraded accuracy from `gpsAccuracy` and
+  ///   `InstrumentState.gpsState`).
+  /// - When already `.dragging`, only `consecutiveFixesInsideCircle = 0` and `isSensorDegraded = true` are
+  ///   updated; no debounce task is scheduled so a secondary notification can never stack on an active alarm.
   private func handleDegradedLocationFix(_ fix: NavigationFix) {
     consecutiveFixesInsideCircle = 0
     processLocationFix(fix, evaluateAlarm: false, notify: false)
@@ -722,18 +729,23 @@ final class AnchorService {
     }
     isSensorDegraded = true
 
+    guard status == .armed else {
+      notifyStateChange()
+      return
+    }
+
+    if triggerDegradedAlarmIfNeeded(includeAccuracyAlarms: degradedPhase == .elapsed) {
+      return
+    }
+
     switch degradedPhase {
     case .none:
       degradedPhase = .debouncing
-      Logger.anchor.warning("⚓️ GPS accuracy lost at anchor. Verification temporarily suspended.")
+      Logger.anchor.warning("⚓️ GPS accuracy degraded at anchor. Debouncing accuracy alarm while preserving distance checks when accuracy suffices.")
       scheduleDegradedAlertTask()
       notifyStateChange()
-    case .debouncing:
+    case .debouncing, .elapsed:
       notifyStateChange()
-    case .elapsed:
-      if !triggerDegradedAccuracyAlarmIfNeeded() {
-        notifyStateChange()
-      }
     }
   }
 
@@ -746,40 +758,20 @@ final class AnchorService {
       guard let self = self,
             !Task.isCancelled,
             self.isSensorDegraded,
-            self.status == .armed || self.status == .dragging else { return }
+            self.status == .armed else { return }
 
       self.degradedPhase = .elapsed
-
-      if self.triggerDegradedAccuracyAlarmIfNeeded() {
-        return
-      }
-
-      guard !self.isMuted else { return }
-
-      let bodyText: String
-      if let accuracy = self.gpsAccuracy {
-        let formattedAccuracy = accuracy.marineAnchorDistanceFormatted()
-        bodyText = String(localized: "Critical GPS accuracy (\(formattedAccuracy)). Anchor alarm is temporarily unreliable.")
-      } else {
-        bodyText = String(localized: "Critical GPS accuracy. Anchor alarm is temporarily unreliable.")
-      }
-
-      do {
-        try await self.notificationService.sendCriticalNotification(
-          title: String(localized: "⚠️ Monitoring Suspended"),
-          body: bodyText,
-          identifier: NotificationIntent.anchorGPSDegraded.rawValue
-        )
-      } catch {
-        Logger.anchor.error("Failed to schedule GPS degraded critical notification: \(error.localizedDescription, privacy: .public)")
-      }
+      self.triggerDegradedAlarmIfNeeded(includeAccuracyAlarms: true)
     }
   }
 
-  /// Evaluates whether the latest degraded fix breaches accuracy thresholds while armed.
-  /// Never evaluates `.distanceExceeded` or `.autoResolveAlarm` on degraded GPS data.
+  /// Evaluates whether the latest degraded fix triggers an alarm while armed.
+  /// - `.distanceExceeded` (only emitted by `AnchorEvaluator` when `isAccurateEnough(_:for:)` is true)
+  ///   triggers immediately regardless of debounce phase, closing the 50 m..radius/2 dead zone.
+  /// - `.poorAccuracy` and `.gpsSignalLost` trigger once `includeAccuracyAlarms` is true (after the 2 s debounce).
+  /// - Never evaluates `.autoResolveAlarm` on degraded GPS data.
   @discardableResult
-  private func triggerDegradedAccuracyAlarmIfNeeded() -> Bool {
+  private func triggerDegradedAlarmIfNeeded(includeAccuracyAlarms: Bool) -> Bool {
     guard status == .armed, let watch = activeWatch, let fix = latestFix else {
       return false
     }
@@ -793,10 +785,14 @@ final class AnchorService {
       return false
     }
     switch reason {
-    case .gpsSignalLost, .poorAccuracy:
+    case .distanceExceeded:
       triggerAlarm(reason: reason)
       return true
-    case .distanceExceeded, .debugSimulation:
+    case .gpsSignalLost, .poorAccuracy:
+      guard includeAccuracyAlarms else { return false }
+      triggerAlarm(reason: reason)
+      return true
+    case .debugSimulation:
       return false
     }
   }

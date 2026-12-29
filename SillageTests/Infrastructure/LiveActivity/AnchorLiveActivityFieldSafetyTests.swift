@@ -581,7 +581,7 @@ struct AnchorLiveActivityFieldSafetyTests {
     #expect(AnchorLiveActivitySeverity.resolve(for: lostState, isStale: false) == .critical)
   }
 
-  @Test("sensorDegraded updates Live Activity immediately, notifies or escalates to poorAccuracy after delay, and recovers cleanly")
+  @Test("sensorDegraded updates Live Activity immediately, stays quiet inside tolerance or escalates to poorAccuracy after delay, and recovers cleanly")
   func sensorDegradedEndToEnd() async throws {
     let harness = FieldSafetyHarness(isAppActive: true, alarmKitAuthorized: false, degradedAlertDelay: .seconds(2))
     try await harness.start()
@@ -595,7 +595,8 @@ struct AnchorLiveActivityFieldSafetyTests {
     try await harness.deliverActiveFix(try harness.makeFix(distanceMeters: 10, bearingDegrees: 0, accuracyMeters: 4))
     try await waitUntil { harness.liveActivityClient.requests.count == 1 }
 
-    // Subcase A: Degraded stream with accuracy 15 m (<= 20 m) -> immediate `.degraded` caution + notification after 2 s, stays `.armed`.
+    // Subcase A: Degraded stream with accuracy 15 m (<= 20 m) inside circle -> immediate `.degraded` caution,
+    // stays `.armed` past the 2 s debounce with no siren or spurious critical notification.
     harness.currentDate = harness.currentDate.addingTimeInterval(1)
     try await harness.deliverDegradedFix(try harness.makeFix(distanceMeters: 10, bearingDegrees: 0, accuracyMeters: 15))
     try await waitUntil { harness.liveActivityClient.updates.last?.contentState.signalHealth == .degraded }
@@ -606,11 +607,9 @@ struct AnchorLiveActivityFieldSafetyTests {
     #expect(harness.audio.startSirenCallCount == 0)
 
     await harness.advance(seconds: 2)
-    try await waitUntil {
-      harness.notifications.sent.contains { $0.identifier == NotificationIntent.anchorGPSDegraded.rawValue }
-    }
     #expect(harness.anchorService.status == .armed)
     #expect(harness.audio.startSirenCallCount == 0)
+    #expect(harness.notifications.sent.isEmpty)
 
     // Good `.active` fix clears `isSensorDegraded` and restores `.nominal` on Live Activity.
     harness.currentDate = harness.currentDate.addingTimeInterval(1)
