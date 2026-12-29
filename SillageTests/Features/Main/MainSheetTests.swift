@@ -188,4 +188,64 @@ struct MainSheetTests {
     let ids = Set([gateA.id, gateB.id, draftA.id, draftB.id, checklists.id])
     #expect(ids.count == 5)
   }
+
+  @Test
+  func commandSheetYieldsImmediatelyWhenAnchorAlertEscalatesFromSilencedDragging() {
+    // 1. GPS alarm silenced (`status == .dragging`, `isAlertSilenced == true`): alert cover hidden, Command Panel sheet allowed.
+    let silencedAlertActive = ContentView.isAnchorAlertPresented(status: .dragging, isAlertSilenced: true)
+    #expect(silencedAlertActive == false)
+    #expect(
+      ContentView.isCommandSheetPresented(
+        isLocalSheetPresented: true,
+        isAnchorAlertPresented: silencedAlertActive
+      ) == true
+    )
+
+    // 2. Escalation to `.distanceExceeded` flips `isAlertSilenced` back to `false` while `status` stays `.dragging`:
+    //    alert cover activates AND Command Panel sheet yields on the same render pass so UIKit never blocks the alert.
+    let escalatedAlertActive = ContentView.isAnchorAlertPresented(status: .dragging, isAlertSilenced: false)
+    #expect(escalatedAlertActive == true)
+    #expect(
+      ContentView.isCommandSheetPresented(
+        isLocalSheetPresented: true,
+        isAnchorAlertPresented: escalatedAlertActive
+      ) == false
+    )
+  }
+
+  @Test
+  func floatingCardImportAlertAndNotificationIntentsYieldWhenAnchorAlertIsActive() {
+    // 1. iPad / foldable floating card unmounts immediately while `AnchorAlertView` is active.
+    #expect(
+      ContentView.isFloatingCardPresented(
+        presentation: .floatingCard,
+        activePanel: .command,
+        isAnchorAlertPresented: false
+      ) == true
+    )
+    #expect(
+      ContentView.isFloatingCardPresented(
+        presentation: .floatingCard,
+        activePanel: .command,
+        isAnchorAlertPresented: true
+      ) == false
+    )
+    #expect(
+      ContentView.isFloatingCardPresented(
+        presentation: .nativeSheet,
+        activePanel: .command,
+        isAnchorAlertPresented: false
+      ) == false
+    )
+
+    // 2. Root chart import alert yields immediately while `AnchorAlertView` is active.
+    #expect(ContentView.isImportErrorAlertPresented(showImportError: true, isAnchorAlertPresented: false) == true)
+    #expect(ContentView.isImportErrorAlertPresented(showImportError: true, isAnchorAlertPresented: true) == false)
+
+    // 3. Notification / Live Activity deep-links (including `.barometerDrop`) never arm a panel beneath `AnchorAlertView`.
+    for intent in [NotificationIntent.anchorDragging, .anchorWatch, .anchorGPSDegraded, .barometerDrop] {
+      #expect(ContentView.shouldDispatchNotificationIntent(intent, isAnchorAlertPresented: true) == false)
+      #expect(ContentView.shouldDispatchNotificationIntent(intent, isAnchorAlertPresented: false) == true)
+    }
+  }
 }

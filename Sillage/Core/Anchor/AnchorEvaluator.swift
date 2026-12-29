@@ -41,6 +41,8 @@ public struct AnchorEvaluator: Sendable {
   ///   - fix: The incoming domain GPS fix containing coordinates, SOG, COG, and horizontal accuracy.
   ///   - watch: The active anchor watch containing target anchor coordinate and configured radius.
   ///   - currentStatus: The current anchor watch status (.armed, .dragging, etc.).
+  ///   - currentTriggerReason: The active alarm reason when `currentStatus == .dragging`, allowing a prior
+  ///     GPS sensor alarm (`.poorAccuracy` or `.gpsSignalLost`) to escalate to `.distanceExceeded`.
   ///   - precomputedDistance: Optional geodesic distance already computed between `watch.coordinate` and `fix.coordinate`
   ///     to avoid a redundant Vincenty calculation on the 1 Hz anchor loop.
   /// - Returns: An `AnchorEvaluationResult` indicating the state transition decision.
@@ -48,6 +50,7 @@ public struct AnchorEvaluator: Sendable {
     fix: NavigationFix,
     watch: AnchorWatch,
     currentStatus: AnchorStatus,
+    currentTriggerReason: AnchorTriggerReason? = nil,
     precomputedDistance: Measurement<UnitLength>? = nil
   ) -> AnchorEvaluationResult {
     guard let targetCoordinate = watch.coordinate else {
@@ -104,7 +107,9 @@ public struct AnchorEvaluator: Sendable {
 
     // State Transition Rules
     if currentDistance > watch.radius {
-      if currentStatus == .armed {
+      // Real physical dragging always overrides an active or silenced GPS sensor alarm (`SAFETY_INVARIANTS.md` §1).
+      if currentStatus == .armed
+          || (currentStatus == .dragging && currentTriggerReason?.canEscalateToDistanceExceeded == true) {
         return .triggerAlarm(reason: .distanceExceeded(distance: currentDistance, radius: watch.radius))
       }
     } else {

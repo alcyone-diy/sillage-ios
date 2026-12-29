@@ -17,4 +17,15 @@ nonisolated public enum AnchorTriggerReason: Codable, Sendable, Equatable {
   case poorAccuracy(accuracy: Measurement<UnitLength>, requiredAccuracy: Measurement<UnitLength>)
   case gpsSignalLost
   case debugSimulation
+
+  /// `true` when the alarm was raised by degraded or lost GNSS rather than confirmed physical drift,
+  /// so a subsequent trustworthy fix outside the guard circle must escalate to `.distanceExceeded`.
+  public var canEscalateToDistanceExceeded: Bool {
+    switch self {
+    case .poorAccuracy, .gpsSignalLost:
+      return true
+    case .distanceExceeded, .debugSimulation:
+      return false
+    }
+  }
 }

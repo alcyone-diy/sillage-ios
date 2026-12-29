@@ -88,6 +88,13 @@ struct ContentView: View {
     chartViewModel.interactionState
   }
 
+  private var isAnchorAlertActive: Bool {
+    Self.isAnchorAlertPresented(
+      status: anchorViewModel.status,
+      isAlertSilenced: anchorViewModel.isAlertSilenced
+    )
+  }
+
   var body: some View {
     GeometryReader { geo in
       let presentation = PanelPresentation.resolve(
@@ -97,7 +104,11 @@ struct ContentView: View {
       // `nil` on every screen without a side column or a fold: the two bottom corners are used, as before.
       let controlsLayout = mapControlsLayout(safeArea: geo.safeAreaInsets)
       let windowControlsInset = Self.windowControlsTopInset(geo)
-      let isFloatingCardOpen = presentation == .floatingCard && panelManagerViewModel.activePanel != .none
+      let isFloatingCardOpen = Self.isFloatingCardPresented(
+        presentation: presentation,
+        activePanel: panelManagerViewModel.activePanel,
+        isAnchorAlertPresented: isAnchorAlertActive
+      )
       let floatingCardWidth = PanelPresentation.floatingCardWidth(windowWidth: geo.size.width)
       // Room taken on the trailing side by a floating card beside the chart, `0` when it is closed or spans the
       // window: a full-width card covers the bottom of the chart like the iPhone sheet, so nothing moves aside.
@@ -160,7 +171,8 @@ struct ContentView: View {
         
         MapCalloutView(
           calloutViewModel: chartViewModel.calloutViewModel,
-          chartViewModel: chartViewModel
+          chartViewModel: chartViewModel,
+          isSuppressed: isAnchorAlertActive
         )
         .ignoresSafeArea()
         .onChange(of: panelManagerViewModel.activePanel) { _, newPanel in
@@ -177,11 +189,6 @@ struct ContentView: View {
         }
         .onChange(of: interactionState.isActionConfirmationCardActive) { _, isActive in
           if isActive {
-            spotlightMetric = nil
-          }
-        }
-        .onChange(of: anchorViewModel.status) { _, status in
-          if status == .dragging {
             spotlightMetric = nil
           }
         }
@@ -329,23 +336,32 @@ struct ContentView: View {
         }
 
         // 2. Maps-style floating card (`PanelPresentation.floatingCard`: iPad, iPhone Duo inner screen)
-        if isFloatingCardOpen {
-          FloatingPanelCard(
-            detent: floatingCardDetentBinding,
-            availableHeight: geo.size.height - 2 * MarineTheme.Spacing.floatingCardMargin,
-            onClose: { panelManagerViewModel.closePanel() }
-          ) {
-            panelView
+        // Wrap the conditional outside `if isFloatingCardOpen` so SwiftUI still evaluates `.transaction`
+        // on the removal pass (`true -> false`) even if preempted during an animated parent transaction.
+        Group {
+          if isFloatingCardOpen {
+            FloatingPanelCard(
+              detent: floatingCardDetentBinding,
+              availableHeight: geo.size.height - 2 * MarineTheme.Spacing.floatingCardMargin,
+              onClose: { panelManagerViewModel.closePanel() }
+            ) {
+              panelView
+            }
+            // A new identity per opening, set in the same update as `activePanel`: reopening while the previous card is
+            // still leaving never inherits its frozen closing drag.
+            .id(panelManagerViewModel.openGeneration)
+            .frame(width: floatingCardWidth)
+            .padding(MarineTheme.Spacing.floatingCardMargin)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
           }
-          // A new identity per opening, set in the same update as `activePanel`: reopening while the previous card is
-          // still leaving never inherits its frozen closing drag.
-          .id(panelManagerViewModel.openGeneration)
-          .frame(width: floatingCardWidth)
-          .padding(MarineTheme.Spacing.floatingCardMargin)
-          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-          .transition(.move(edge: .bottom).combined(with: .opacity))
-          .zIndex(1)
         }
+        .transaction { transaction in
+          if isAnchorAlertActive {
+            transaction.disablesAnimations = true
+          }
+        }
+        .zIndex(1)
 
       }
       .environment(\.physicalSafeArea, geo.safeAreaInsets)
@@ -354,14 +370,16 @@ struct ContentView: View {
         ScreenRegionsReader { screenRegions = $0 }
       }
       .onChange(of: panelManagerViewModel.activePanel, initial: true) { _, newPanel in
-        if useNativeSheet { localSheetPresented = (newPanel != .none) }
+        if useNativeSheet && !isAnchorAlertActive {
+          localSheetPresented = (newPanel != .none)
+        }
       }
       .onChange(of: useNativeSheet) { _, isNowSheet in
         var transaction = Transaction()
         transaction.disablesAnimations = true
 
         withTransaction(transaction) {
-          if isNowSheet {
+          if isNowSheet && !isAnchorAlertActive {
             // Regular -> compact width: the floating card vanishes instantly, the native sheet appears instantly.
             localSheetPresented = (panelManagerViewModel.activePanel != .none)
           } else {
@@ -384,7 +402,7 @@ struct ContentView: View {
       }
       // 3. The native sheet (`PanelPresentation.nativeSheet`: iPhone, iPhone Duo outer screen, compact iPad windows)
       .sheet(
-        isPresented: $localSheetPresented,
+        isPresented: commandSheetBinding,
         onDismiss: {
           panelManagerViewModel.handleSheetDismissed()
         }
@@ -405,12 +423,7 @@ struct ContentView: View {
       } // End of Main ZStack
     .fullScreenCover(
       isPresented: Binding(
-        get: {
-          Self.isAnchorAlertPresented(
-            status: anchorViewModel.status,
-            isAlertSilenced: anchorViewModel.isAlertSilenced
-          )
-        },
+        get: { isAnchorAlertActive },
         set: { _ in }
       )
     ) {
@@ -427,23 +440,50 @@ struct ContentView: View {
         activeTrackViewModel.pendingPermissionGate = nil
       }
     }
-    .onChange(of: anchorViewModel.status) { _, status in
-      if status == .dragging {
+    // Observe `isAnchorAlertActive` (not `anchorViewModel.status` alone) so escalating a silenced GPS alarm
+    // (`status` already `.dragging`, `isAlertSilenced` flipping `true -> false`) dismisses open panels, sheets,
+    // spotlights, and adjustment HUDs instead of leaving UIKit unable to present `AnchorAlertView`.
+    .onChange(of: isAnchorAlertActive, initial: true) { _, isActive in
+      guard isActive else { return }
+      spotlightMetric = nil
+      if localSheetPresented {
+        localSheetPresented = false
+      }
+      if panelManagerViewModel.activePanel != .none || panelManagerViewModel.isSuspended {
         panelManagerViewModel.closePanel()
-        // Dismiss any active root sheet so it cannot block the critical dragging-anchor fullScreenCover
-        // or unexpectedly reappear once the sailor silences the alert to inspect the chart.
-        dismissAllRootSheets()
-        // Clear any active position picker after closing the panel so it does not remain as a zombie HUD
-        // once the sailor silences the dragging alert to inspect the chart.
-        if chartViewModel.waypointAdjustmentSession != nil {
-          chartViewModel.cancelWaypointPositionAdjustment()
-        }
+      }
+      // Dismiss any active root sheet, callout/measure sheet, or child panel modal so none of them can block
+      // the critical dragging-anchor fullScreenCover or reappear once the sailor silences the alert.
+      dismissAllRootSheets()
+      chartViewModel.dismissTransientTools()
+      panelManagerViewModel.cancelPendingAction()
+      anchorViewModel.cancelPendingAction()
+      activeTrackViewModel.cancelPendingLocationAction()
+      if activeTrackViewModel.pendingPermissionGate != nil {
+        activeTrackViewModel.pendingPermissionGate = nil
+      }
+      if activeTrackViewModel.showStopConfirmation {
+        activeTrackViewModel.showStopConfirmation = false
+      }
+      if activeTrackViewModel.recordingError != nil {
+        activeTrackViewModel.recordingError = nil
+      }
+      // Clear any active position picker or anchor adjustment HUD after closing the panel so it does not
+      // remain as a zombie HUD once the sailor silences the dragging alert to inspect the chart.
+      if chartViewModel.waypointAdjustmentSession != nil {
+        chartViewModel.cancelWaypointPositionAdjustment()
+      }
+      if anchorViewModel.isAdjustingAnchor {
+        anchorViewModel.cancelAdjustAnchor()
+      }
+      if anchorViewModel.isPreparingDropAnchor {
+        anchorViewModel.cancelPreparingDropAnchor()
       }
     }
 
 
     .alert(
-      isPresented: Bindable(appViewModel).showImportError,
+      isPresented: importErrorAlertBinding,
       error: appViewModel.importError
     ) { _ in
       Button("OK", role: .cancel) { }
@@ -499,7 +539,12 @@ struct ContentView: View {
     .environment(panelManagerViewModel)
     .onChange(of: appViewModel.pendingNotificationIntent, initial: true) { _, intent in
       guard let intent else { return }
-      panelManagerViewModel.dispatchNotificationIntent(intent)
+      // Why: consume without opening a panel (even for `.barometerDrop`) while `AnchorAlertView` is active;
+      // arming `activePanel = .command` underneath collides with `fullScreenCover` dismissal and covers the
+      // live chart upon "SILENCE ALERT", whereas weather alerts stay visible via `MessageService`'s badge.
+      if Self.shouldDispatchNotificationIntent(intent, isAnchorAlertPresented: isAnchorAlertActive) {
+        panelManagerViewModel.dispatchNotificationIntent(intent)
+      }
       appViewModel.pendingNotificationIntent = nil
     }
     .task {
@@ -525,11 +570,74 @@ struct ContentView: View {
     #endif
   }
 
-  private var activeSheetBinding: Binding<MainSheet?> {
-    let isAnchorAlertActive = Self.isAnchorAlertPresented(
-      status: anchorViewModel.status,
-      isAlertSilenced: anchorViewModel.isAlertSilenced
+  private var commandSheetBinding: Binding<Bool> {
+    let isShown = Self.isCommandSheetPresented(
+      isLocalSheetPresented: localSheetPresented,
+      isAnchorAlertPresented: isAnchorAlertActive
     )
+    return Binding(
+      get: { isShown },
+      set: { newValue in
+        if !newValue && localSheetPresented {
+          localSheetPresented = false
+        } else if newValue && !isAnchorAlertActive {
+          localSheetPresented = true
+        }
+      }
+    )
+  }
+
+  static func isCommandSheetPresented(
+    isLocalSheetPresented: Bool,
+    isAnchorAlertPresented: Bool
+  ) -> Bool {
+    // Yield immediately on the same render pass as the critical dragging-anchor fullScreenCover
+    // so an open Command Panel sheet never blocks UIKit presentation on initial trigger or escalation.
+    !isAnchorAlertPresented && isLocalSheetPresented
+  }
+
+  static func isFloatingCardPresented(
+    presentation: PanelPresentation,
+    activePanel: PanelManagerViewModel.ActivePanel,
+    isAnchorAlertPresented: Bool
+  ) -> Bool {
+    // Unmount immediately on the same render pass as `AnchorAlertView` so child sheets/alerts inside
+    // `FloatingPanelCard` (which share the root `UIHostingController` on iPad) yield synchronously.
+    presentation == .floatingCard && activePanel != .none && !isAnchorAlertPresented
+  }
+
+  private var importErrorAlertBinding: Binding<Bool> {
+    let isShown = Self.isImportErrorAlertPresented(
+      showImportError: appViewModel.showImportError,
+      isAnchorAlertPresented: isAnchorAlertActive
+    )
+    return Binding(
+      get: { isShown },
+      set: { newValue in
+        if !newValue && appViewModel.showImportError {
+          appViewModel.showImportError = false
+        } else if newValue && !isAnchorAlertActive {
+          appViewModel.showImportError = true
+        }
+      }
+    )
+  }
+
+  static func isImportErrorAlertPresented(
+    showImportError: Bool,
+    isAnchorAlertPresented: Bool
+  ) -> Bool {
+    !isAnchorAlertPresented && showImportError
+  }
+
+  static func shouldDispatchNotificationIntent(
+    _ intent: NotificationIntent,
+    isAnchorAlertPresented: Bool
+  ) -> Bool {
+    !isAnchorAlertPresented
+  }
+
+  private var activeSheetBinding: Binding<MainSheet?> {
     let currentSheet = Self.resolveActiveSheet(
       permissionGate: permissionGateType,
       waypointDraft: appViewModel.waypointDraft,
@@ -593,6 +701,11 @@ struct ContentView: View {
   private func dismissAllRootSheets() {
     if permissionGateType != nil {
       permissionGateType = nil
+      panelManagerViewModel.cancelPendingAction()
+    }
+    if appViewModel.showImportError {
+      appViewModel.showImportError = false
+      appViewModel.importError = nil
     }
     if appViewModel.waypointDraft != nil {
       appViewModel.waypointDraft = nil
@@ -797,12 +910,20 @@ struct ContentView: View {
     // to present the new `.alert`.
     // By attaching these modals directly to the content of the `.sheet` (`panelView`), the alert is presented
     // BY the sheet's UIViewController, safely layering over it without dismissing the panel.
-    .permissionGateSheet(item: Bindable(activeTrackViewModel).pendingPermissionGate) {
+    .permissionGateSheet(
+      item: Binding(
+        get: { isAnchorAlertActive ? nil : activeTrackViewModel.pendingPermissionGate },
+        set: { activeTrackViewModel.pendingPermissionGate = $0 }
+      )
+    ) {
       activeTrackViewModel.cancelPendingLocationAction()
     }
     .alert(
       "Stop Track Recording",
-      isPresented: Bindable(activeTrackViewModel).showStopConfirmation
+      isPresented: Binding(
+        get: { !isAnchorAlertActive && activeTrackViewModel.showStopConfirmation },
+        set: { activeTrackViewModel.showStopConfirmation = $0 }
+      )
     ) {
       Button("Stop", role: .destructive) {
         activeTrackViewModel.confirmStopRecording()

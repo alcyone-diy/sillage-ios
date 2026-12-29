@@ -1,7 +1,7 @@
 {
   "$schema": "./golden-vectors.schema.json",
   "schema_version": 4,
-  "vectors_version": 5,
+  "vectors_version": 6,
   "title": "Golden Test Vectors — Alcyone Sillage",
   "description": "Strict platform-agnostic conformance oracle for iOS (Swift Codable) and Android (Kotlin kotlinx.serialization). Every suite is a homogeneous flat array with explicit physical units, UTC timestamps, numeric tolerances, and zero-wildcard black-box scenario states.",
   "conventions": {
@@ -4411,10 +4411,9 @@
       {
         "id": "anchor_seq_06_silence_gps_alarm_then_recovery_outside_circle",
         "description": "Silencing a poor_accuracy alarm must be overridden immediately if valid GPS recovers outside the guard circle.",
-        "source_test": null,
-        "conformance_basis": "safety_invariant_target",
+        "source_test": "SillageTests/Services/Anchor/AnchorServiceAlarmEscalationTests.swift",
+        "conformance_basis": "verified_in_tests",
         "safety_invariant": "SAFETY_INVARIANTS.md §1 (Real dragging always overrides a muted GPS alarm)",
-        "divergence_note": "Code vs invariant gap: in the current AnchorEvaluator and AnchorService, poor_accuracy already sets status = .dragging; after user_silence_alarm (is_muted = true), an active fix outside the radius leaves status, is_muted, and trigger_reason unchanged.",
         "config": {
           "anchor": {
             "lat_deg": 45.0,
@@ -4514,6 +4513,266 @@
               "siren_active": true,
               "critical_notification_sent": true,
               "distance_m": 111.132,
+              "distance_tolerance_m": 0.05
+            }
+          }
+        ]
+      },
+      {
+        "id": "anchor_seq_06b_silence_gps_lost_then_recovery_outside_circle",
+        "description": "Silencing a gps_signal_lost alarm is overridden immediately when accurate GPS recovers outside the guard circle, without re-triggering on subsequent outside fixes.",
+        "source_test": "SillageTests/Services/Anchor/AnchorServiceAlarmEscalationTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §1 (Real dragging always overrides a muted GPS alarm)",
+        "config": {
+          "anchor": {
+            "lat_deg": 45.0,
+            "lon_deg": -1.0
+          },
+          "radius_m": 50.0,
+          "required_accuracy_m": 25.0,
+          "fixes_inside_to_resolve": 5
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "arm",
+            "fix": null,
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 2.0,
+            "event_type": "signal_lost",
+            "fix": null,
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "gps_signal_lost",
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": true,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 5.0,
+            "event_type": "user_silence_alarm",
+            "fix": null,
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "gps_signal_lost",
+              "is_muted": true,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 9.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.001,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "distance_exceeded",
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": true,
+              "distance_m": 111.132,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 10.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.002,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 5.0,
+              "signal_state": "active",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "distance_exceeded",
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": false,
+              "distance_m": 222.264,
+              "distance_tolerance_m": 0.05
+            }
+          }
+        ]
+      },
+      {
+        "id": "anchor_seq_06c_large_radius_silence_poor_accuracy_then_degraded_recovery_outside_circle",
+        "description": "For a 150 m radius (required accuracy 75 m), silencing a 120 m poor_accuracy alarm is immediately overridden when a 60 m degraded fix (still <= 75 m required) proves the vessel is outside the circle.",
+        "source_test": "SillageTests/Services/Anchor/AnchorServiceAlarmEscalationTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §1 (Real dragging always overrides a muted GPS alarm & no silent dead zone)",
+        "config": {
+          "anchor": {
+            "lat_deg": 45.0,
+            "lon_deg": -1.0
+          },
+          "radius_m": 150.0,
+          "required_accuracy_m": 75.0,
+          "fixes_inside_to_resolve": 5
+        },
+        "steps": [
+          {
+            "t_seconds": 0.0,
+            "event_type": "arm",
+            "fix": null,
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": false,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": null,
+              "distance_tolerance_m": null
+            }
+          },
+          {
+            "t_seconds": 1.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.0,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 120.0,
+              "signal_state": "degraded",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "armed",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": null,
+              "is_muted": false,
+              "is_sensor_degraded": true,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": 0.0,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 3.5,
+            "event_type": "advance_time",
+            "fix": null,
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "poor_accuracy",
+              "is_muted": false,
+              "is_sensor_degraded": true,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": true,
+              "distance_m": 0.0,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 5.0,
+            "event_type": "user_silence_alarm",
+            "fix": null,
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "poor_accuracy",
+              "is_muted": true,
+              "is_sensor_degraded": true,
+              "is_signal_uncertain": false,
+              "siren_active": false,
+              "critical_notification_sent": false,
+              "distance_m": 0.0,
+              "distance_tolerance_m": 0.05
+            }
+          },
+          {
+            "t_seconds": 7.0,
+            "event_type": "fix",
+            "fix": {
+              "lat_deg": 45.003,
+              "lon_deg": -1.0,
+              "horizontal_accuracy_m": 60.0,
+              "signal_state": "degraded",
+              "fix_age_s": 0.0
+            },
+            "expected": {
+              "status": "dragging",
+              "anchor_coordinate": {
+                "lat_deg": 45.0,
+                "lon_deg": -1.0
+              },
+              "trigger_reason": "distance_exceeded",
+              "is_muted": false,
+              "is_sensor_degraded": true,
+              "is_signal_uncertain": false,
+              "siren_active": true,
+              "critical_notification_sent": true,
+              "distance_m": 333.395,
               "distance_tolerance_m": 0.05
             }
           }

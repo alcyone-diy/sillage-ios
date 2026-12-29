@@ -28,6 +28,8 @@ struct MapCalloutView: View {
 
   @Bindable var calloutViewModel: MapCalloutViewModel
   var chartViewModel: ChartViewModel
+  /// Immediately hides the root-hosted callout/measure sheet while a critical full-screen alert is active.
+  var isSuppressed: Bool = false
 
   // Kept below the shortest callout or standalone measure sheet height so the sheet grows to fit
   // rather than opening oversized (which causes UIKit to report an inflated initial `safeAreaInsets.top`).
@@ -66,7 +68,9 @@ struct MapCalloutView: View {
 
   private var isSheetPresented: Binding<Bool> {
     Binding(
-      get: { calloutViewModel.isCalloutVisible || chartViewModel.measureToolViewModel.isActive },
+      get: {
+        !isSuppressed && (calloutViewModel.isCalloutVisible || chartViewModel.measureToolViewModel.isActive)
+      },
       set: { isPresented in
         if !isPresented {
           chartViewModel.dismissTransientTools()

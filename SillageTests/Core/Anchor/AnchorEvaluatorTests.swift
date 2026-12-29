@@ -329,4 +329,72 @@ final class AnchorEvaluatorTests: XCTestCase {
       .maintainState
     )
   }
+
+  func testEvaluate_whenAlreadyDraggingFromGpsAlarm_escalatesToDistanceExceededOutsideRadius() throws {
+    let watch = AnchorWatch(
+      coordinate: centerCoord,
+      radius: Measurement(value: 40.0, unit: .meters)
+    )
+    let outsideCoord = try XCTUnwrap(
+      centerCoord.greatCircleCoordinate(
+        atDistance: Measurement(value: 75.0, unit: .meters),
+        bearing: Measurement(value: 45.0, unit: .degrees)
+      )
+    )
+    let accurateOutsideFix = NavigationFix(
+      coordinate: outsideCoord,
+      horizontalAccuracy: Measurement(value: 5.0, unit: .meters),
+      courseOverGround: nil,
+      courseOverGroundAccuracy: nil,
+      speedOverGround: nil,
+      speedOverGroundAccuracy: nil,
+      timestamp: Date()
+    )
+
+    let sensorReasons: [AnchorTriggerReason] = [
+      .poorAccuracy(
+        accuracy: Measurement(value: 30.0, unit: .meters),
+        requiredAccuracy: Measurement(value: 20.0, unit: .meters)
+      ),
+      .gpsSignalLost
+    ]
+
+    for priorReason in sensorReasons {
+      let result = evaluator.evaluate(
+        fix: accurateOutsideFix,
+        watch: watch,
+        currentStatus: .dragging,
+        currentTriggerReason: priorReason
+      )
+      guard case .triggerAlarm(let newReason) = result,
+            case .distanceExceeded(let distance, let radius) = newReason else {
+        XCTFail("Expected .distanceExceeded escalation from \(priorReason), got \(result)")
+        return
+      }
+      XCTAssertGreaterThan(distance, watch.radius)
+      XCTAssertEqual(radius, watch.radius)
+    }
+
+    // Confirmed physical drag, debug simulation, or unknown legacy nil reason must NOT re-trigger on every 1 Hz fix.
+    let nonEscalatingReasons: [AnchorTriggerReason?] = [
+      .distanceExceeded(
+        distance: Measurement(value: 60.0, unit: .meters),
+        radius: watch.radius
+      ),
+      .debugSimulation,
+      nil
+    ]
+
+    for priorReason in nonEscalatingReasons {
+      XCTAssertEqual(
+        evaluator.evaluate(
+          fix: accurateOutsideFix,
+          watch: watch,
+          currentStatus: .dragging,
+          currentTriggerReason: priorReason
+        ),
+        .maintainState
+      )
+    }
+  }
 }

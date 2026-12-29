@@ -525,8 +525,7 @@ final class AnchorService {
       // A relaunch gets a fresh silence window to obtain its first fix.
       restartSignalWatchdog()
     case .dragging:
-      // `AnchorEvaluator` only emits `.triggerAlarm` on transitions out of `.armed`;
-      // relaunching directly into persisted `.dragging` must explicitly restart the active alert channel
+      // Relaunching directly into persisted `.dragging` must explicitly restart the active alert channel
       // unless bootstrap defers activation to `resumeDraggingAlertIfNeeded()`.
       if !isMuted {
         if deferDraggingAlertResume {
@@ -717,8 +716,9 @@ final class AnchorService {
   ///   active without firing a spurious critical notification (`isSensorDegraded` surfaces the amber caution on
   ///   the Live Activity; in-app views and the chart already surface degraded accuracy from `gpsAccuracy` and
   ///   `InstrumentState.gpsState`).
-  /// - When already `.dragging`, only `consecutiveFixesInsideCircle = 0` and `isSensorDegraded = true` are
-  ///   updated; no debounce task is scheduled so a secondary notification can never stack on an active alarm.
+  /// - When already `.dragging`, no debounce task is scheduled so a secondary accuracy notification can never
+  ///   stack on an active alarm, while a trustworthy fix (`accuracy <= radius / 2`) outside the circle still
+  ///   escalates a prior `.poorAccuracy` or `.gpsSignalLost` alarm immediately to `.distanceExceeded`.
   private func handleDegradedLocationFix(_ fix: NavigationFix) {
     consecutiveFixesInsideCircle = 0
     processLocationFix(fix, evaluateAlarm: false, notify: false)
@@ -729,12 +729,12 @@ final class AnchorService {
     }
     isSensorDegraded = true
 
-    guard status == .armed else {
-      notifyStateChange()
+    if triggerDegradedAlarmIfNeeded(includeAccuracyAlarms: status == .armed && degradedPhase == .elapsed) {
       return
     }
 
-    if triggerDegradedAlarmIfNeeded(includeAccuracyAlarms: degradedPhase == .elapsed) {
+    guard status == .armed else {
+      notifyStateChange()
       return
     }
 
@@ -765,20 +765,24 @@ final class AnchorService {
     }
   }
 
-  /// Evaluates whether the latest degraded fix triggers an alarm while armed.
+  /// Evaluates whether the latest degraded fix triggers or escalates an alarm.
   /// - `.distanceExceeded` (only emitted by `AnchorEvaluator` when `isAccurateEnough(_:for:)` is true)
-  ///   triggers immediately regardless of debounce phase, closing the 50 m..radius/2 dead zone.
-  /// - `.poorAccuracy` and `.gpsSignalLost` trigger once `includeAccuracyAlarms` is true (after the 2 s debounce).
+  ///   triggers immediately regardless of debounce phase, closing the 50 m..radius/2 dead zone both on initial
+  ///   arming and when escalating a silenced `.poorAccuracy` / `.gpsSignalLost` alarm.
+  /// - `.poorAccuracy` and `.gpsSignalLost` trigger only while `.armed` once `includeAccuracyAlarms` is true.
   /// - Never evaluates `.autoResolveAlarm` on degraded GPS data.
   @discardableResult
   private func triggerDegradedAlarmIfNeeded(includeAccuracyAlarms: Bool) -> Bool {
-    guard status == .armed, let watch = activeWatch, let fix = latestFix else {
+    guard status == .armed || (status == .dragging && triggerReason?.canEscalateToDistanceExceeded == true),
+          let watch = activeWatch,
+          let fix = latestFix else {
       return false
     }
     let evaluationResult = evaluator.evaluate(
       fix: fix,
       watch: watch,
-      currentStatus: .armed,
+      currentStatus: status,
+      currentTriggerReason: triggerReason,
       precomputedDistance: currentDistance
     )
     guard case .triggerAlarm(let reason) = evaluationResult else {
@@ -789,7 +793,7 @@ final class AnchorService {
       triggerAlarm(reason: reason)
       return true
     case .gpsSignalLost, .poorAccuracy:
-      guard includeAccuracyAlarms else { return false }
+      guard status == .armed, includeAccuracyAlarms else { return false }
       triggerAlarm(reason: reason)
       return true
     case .debugSimulation:
@@ -851,6 +855,7 @@ final class AnchorService {
         fix: fix,
         watch: watch,
         currentStatus: status,
+        currentTriggerReason: triggerReason,
         precomputedDistance: distance
       )
       
@@ -1006,12 +1011,12 @@ final class AnchorService {
     }
     self.triggerReason = reason
     self.status = .dragging
+    // Real dragging overriding a silenced GPS alarm must always unmute and re-alert (`SAFETY_INVARIANTS.md` §1).
+    self.isMuted = false
     self.hasPendingDeferredDraggingAlert = false
     persistState()
     
-    if !isMuted {
-      alertOrchestrator.triggerDraggingAlert(makeAlertPayload(for: reason, isResumed: false))
-    }
+    alertOrchestrator.triggerDraggingAlert(makeAlertPayload(for: reason, isResumed: false))
     
     notifyStateChange()
   }

@@ -307,4 +307,28 @@ final class PanelManagerViewModelTests: XCTestCase {
     viewModel.commandPath.append(.offlineCharts)
     XCTAssertEqual(viewModel.commandPath.last, .offlineCharts)
   }
+
+  // MARK: - Pending Permission Action Cancellation
+
+  func testCancelPendingActionPreventsDeferredExecutionAfterAuthorization() {
+    let permissionService = PermissionService(
+      positioningService: MockPositioningService(),
+      notificationService: MockNotificationService()
+    )
+    var executedCount = 0
+
+    let gate = viewModel.executeOrRequestPermission(
+      type: .location(trigger: .mapTracking),
+      in: permissionService
+    ) {
+      executedCount += 1
+    }
+    XCTAssertEqual(gate, .location(trigger: .mapTracking))
+    XCTAssertEqual(executedCount, 0)
+
+    viewModel.cancelPendingAction()
+    viewModel.finalizePendingLocationAction()
+
+    XCTAssertEqual(executedCount, 0)
+  }
 }

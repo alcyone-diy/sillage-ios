@@ -279,4 +279,10 @@ public final class PanelManagerViewModel {
           pendingGateType = nil
       }
   }
+
+  /// Clears any deferred permission-gated action without executing it (e.g. when preempted by a critical alarm).
+  func cancelPendingAction() {
+      pendingAction = nil
+      pendingGateType = nil
+  }
 }
