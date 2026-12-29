@@ -1,6 +1,6 @@
 # Product Safety Invariants — Alcyone Sillage
 
-**Version:** 1
+**Version:** 2
 
 This document defines Alcyone Sillage's **non-negotiable, platform-agnostic product guarantees** in plain nautical and product language (no OS or implementation details).
 Engineering priorities and agent workflow rules live in each repository's `AGENTS.md`.
@@ -60,6 +60,7 @@ Engineering priorities and agent workflow rules live in each repository's `AGENT
 
 - **North-Up always means North at the top (`0°`):** switching to North-Up from Course-Up or Free mode must immediately reset chart rotation to `0°`, even without an active GPS fix.
 - **Manual route commands respect skipper intent:** starting a route, going to the previous waypoint, reversing a route, or starting a Direct To must never immediately auto-advance past the chosen waypoint or cancel the route simply because the vessel is already inside the arrival radius.
+- **Active navigation target & route lock:** while a Go To is active on a waypoint, that waypoint must never be deleted, moved, or hidden on the chart; likewise, while a route is actively being navigated, that route must never be deleted, hidden, or have its geometry modified (including moving any waypoint linked to it)—the skipper must stop active navigation first so live guidance and cross-track reference are never dropped or shifted by accident.
 - **Route integrity on waypoint edits and deletion:** deleting a waypoint linked to a saved or active route must never break or shorten the route (the route point keeps its coordinates as a standalone point); moving or editing a linked waypoint must always preserve route validity.
 - **Anti-meridian (`±180°`) continuity:** across the date line, camera framing, offline zone selection, routes, tracks, COG vector, ruler, and circles must cross `±180°` cleanly without drawing lines backward around the globe or flipping hemispheres.
 - **Crosshair picker accuracy:** confirming a position via crosshair (anchor, waypoint, route builder) must save the exact coordinate visible under the crosshair at confirmation time, not a lagging throttled value.
