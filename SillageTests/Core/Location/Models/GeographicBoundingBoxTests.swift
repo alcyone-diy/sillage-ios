@@ -649,6 +649,14 @@ struct GeographicBoundingBoxTests {
       southWest: CLLocationCoordinate2D(latitude: 47.2, longitude: -3.8),
       northEast: CLLocationCoordinate2D(latitude: 95.0, longitude: -3.2)
     )
+    let outerNaN = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: .nan, longitude: -4.0),
+      northEast: CLLocationCoordinate2D(latitude: 48.0, longitude: -3.0)
+    )
+    let outerOutOfRangeLon = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: 47.0, longitude: -4.0),
+      northEast: CLLocationCoordinate2D(latitude: 48.0, longitude: 195.0)
+    )
 
     #expect(outer.contains(interior))
     #expect(outer.contains(outer))
@@ -658,6 +666,8 @@ struct GeographicBoundingBoxTests {
     #expect(!outer.contains(otherInvertedLat))
     #expect(!outer.contains(otherNaN))
     #expect(!outer.contains(otherOutOfRangeLat))
+    #expect(!outerNaN.contains(interior))
+    #expect(!outerOutOfRangeLon.contains(interior))
   }
 
   @Test("Strict bounding box containment across the ±180° anti-meridian")

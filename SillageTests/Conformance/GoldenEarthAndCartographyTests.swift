@@ -184,6 +184,10 @@ struct GoldenEarthAndCartographyTests {
         #expect(abs(bounds.northEast.latitude - expectedNE.latDeg) <= tol, "[\(v.id)] NE lat mismatch")
         #expect(abs(bounds.northEast.longitude - expectedNE.lonDeg) <= tol, "[\(v.id)] NE lon mismatch")
       } else {
+        #expect(
+          v.expectedSouthWest == nil && v.expectedNorthEast == nil && v.toleranceDeg == nil,
+          "[\(v.id)] inconsistent nullability in mbtiles_tile_bounds vector"
+        )
         #expect(actual == nil, "[\(v.id)] expected nil tile bounds, got \(String(describing: actual))")
       }
     }

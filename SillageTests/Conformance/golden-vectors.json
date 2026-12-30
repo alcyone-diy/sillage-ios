@@ -1,7 +1,7 @@
 {
   "$schema": "./golden-vectors.schema.json",
   "schema_version": 5,
-  "vectors_version": 7,
+  "vectors_version": 8,
   "title": "Golden Test Vectors — Alcyone Sillage",
   "description": "Strict platform-agnostic conformance oracle for iOS (Swift Codable) and Android (Kotlin kotlinx.serialization). Every suite is a homogeneous flat array with explicit physical units, UTC timestamps, numeric tolerances, and zero-wildcard black-box scenario states.",
   "conventions": {
@@ -2448,6 +2448,44 @@
           "south_west_lat": { "kind": "finite", "value_deg": 47.2 },
           "south_west_lon": { "kind": "finite", "value_deg": -3.8 },
           "north_east_lat": { "kind": "finite", "value_deg": 95.0 },
+          "north_east_lon": { "kind": "finite", "value_deg": -3.2 }
+        },
+        "expected_contains": false
+      },
+      {
+        "id": "bbox_contains_14_invalid_outer_nan",
+        "description": "Outer box containing NaN latitude is rejected as invalid.",
+        "source_test": "SillageTests/Core/Location/Models/GeographicBoundingBoxTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "outer": {
+          "south_west_lat": { "kind": "nan", "value_deg": null },
+          "south_west_lon": { "kind": "finite", "value_deg": -4.0 },
+          "north_east_lat": { "kind": "finite", "value_deg": 48.0 },
+          "north_east_lon": { "kind": "finite", "value_deg": -3.0 }
+        },
+        "inner": {
+          "south_west_lat": { "kind": "finite", "value_deg": 47.2 },
+          "south_west_lon": { "kind": "finite", "value_deg": -3.8 },
+          "north_east_lat": { "kind": "finite", "value_deg": 47.8 },
+          "north_east_lon": { "kind": "finite", "value_deg": -3.2 }
+        },
+        "expected_contains": false
+      },
+      {
+        "id": "bbox_contains_15_invalid_outer_out_of_range_lon",
+        "description": "Outer box containing longitude > 180 deg is rejected as invalid.",
+        "source_test": "SillageTests/Core/Location/Models/GeographicBoundingBoxTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "outer": {
+          "south_west_lat": { "kind": "finite", "value_deg": 47.0 },
+          "south_west_lon": { "kind": "finite", "value_deg": -4.0 },
+          "north_east_lat": { "kind": "finite", "value_deg": 48.0 },
+          "north_east_lon": { "kind": "finite", "value_deg": 195.0 }
+        },
+        "inner": {
+          "south_west_lat": { "kind": "finite", "value_deg": 47.2 },
+          "south_west_lon": { "kind": "finite", "value_deg": -3.8 },
+          "north_east_lat": { "kind": "finite", "value_deg": 47.8 },
           "north_east_lon": { "kind": "finite", "value_deg": -3.2 }
         },
         "expected_contains": false

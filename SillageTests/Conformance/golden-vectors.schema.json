@@ -663,6 +663,22 @@
         "expected_north_east": { "oneOf": [{ "$ref": "#/$defs/Coordinate" }, { "type": "null" }] },
         "tolerance_deg": { "type": ["number", "null"], "minimum": 0 }
       },
+      "oneOf": [
+        {
+          "properties": {
+            "expected_south_west": { "$ref": "#/$defs/Coordinate" },
+            "expected_north_east": { "$ref": "#/$defs/Coordinate" },
+            "tolerance_deg": { "type": "number", "minimum": 0 }
+          }
+        },
+        {
+          "properties": {
+            "expected_south_west": { "type": "null" },
+            "expected_north_east": { "type": "null" },
+            "tolerance_deg": { "type": "null" }
+          }
+        }
+      ],
       "additionalProperties": false
     },
     "BoundingBoxContainsVector": {
