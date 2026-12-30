@@ -614,5 +614,84 @@ struct GeographicBoundingBoxTests {
     #expect(box.estimatedArea.value > expectedFullBandArea * 0.95)
     #expect(box.estimatedArea.value <= expectedFullBandArea)
   }
+
+  @Test("Strict bounding box containment handles interior, border, outside, and invalid boxes")
+  func testContainsBoundingBoxStandard() {
+    let outer = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: 47.0, longitude: -4.0),
+      northEast: CLLocationCoordinate2D(latitude: 48.0, longitude: -3.0)
+    )
+    let interior = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: 47.2, longitude: -3.8),
+      northEast: CLLocationCoordinate2D(latitude: 47.8, longitude: -3.2)
+    )
+    let straddlingWestBorder = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: 47.2, longitude: -4.05),
+      northEast: CLLocationCoordinate2D(latitude: 47.8, longitude: -3.95)
+    )
+    let outside = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: 47.2, longitude: -2.9),
+      northEast: CLLocationCoordinate2D(latitude: 47.8, longitude: -2.5)
+    )
+    let invertedLat = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: 48.0, longitude: -4.0),
+      northEast: CLLocationCoordinate2D(latitude: 47.0, longitude: -3.0)
+    )
+    let otherInvertedLat = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: 47.8, longitude: -3.8),
+      northEast: CLLocationCoordinate2D(latitude: 47.2, longitude: -3.2)
+    )
+    let otherNaN = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: .nan, longitude: -3.8),
+      northEast: CLLocationCoordinate2D(latitude: 47.8, longitude: -3.2)
+    )
+    let otherOutOfRangeLat = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: 47.2, longitude: -3.8),
+      northEast: CLLocationCoordinate2D(latitude: 95.0, longitude: -3.2)
+    )
+
+    #expect(outer.contains(interior))
+    #expect(outer.contains(outer))
+    #expect(!outer.contains(straddlingWestBorder))
+    #expect(!outer.contains(outside))
+    #expect(!invertedLat.contains(interior))
+    #expect(!outer.contains(otherInvertedLat))
+    #expect(!outer.contains(otherNaN))
+    #expect(!outer.contains(otherOutOfRangeLat))
+  }
+
+  @Test("Strict bounding box containment across the ±180° anti-meridian")
+  func testContainsBoundingBoxAntiMeridian() {
+    let fijiPack = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: -18.0, longitude: 179.0),
+      northEast: CLLocationCoordinate2D(latitude: -16.0, longitude: -179.0)
+    )
+    let westOfDateLineTile = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: -17.5, longitude: 179.5),
+      northEast: CLLocationCoordinate2D(latitude: -16.5, longitude: 180.0)
+    )
+    let eastOfDateLineTile = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: -17.5, longitude: -180.0),
+      northEast: CLLocationCoordinate2D(latitude: -16.5, longitude: -179.5)
+    )
+    let crossingInterior = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: -17.5, longitude: 179.5),
+      northEast: CLLocationCoordinate2D(latitude: -16.5, longitude: -179.5)
+    )
+    let straddlingBorder = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: -17.5, longitude: 178.9),
+      northEast: CLLocationCoordinate2D(latitude: -16.5, longitude: 179.1)
+    )
+    let fullWorld = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: -17.5, longitude: -180.0),
+      northEast: CLLocationCoordinate2D(latitude: -16.5, longitude: 180.0)
+    )
+
+    #expect(fijiPack.contains(westOfDateLineTile))
+    #expect(fijiPack.contains(eastOfDateLineTile))
+    #expect(fijiPack.contains(crossingInterior))
+    #expect(!fijiPack.contains(straddlingBorder))
+    #expect(!fijiPack.contains(fullWorld))
+  }
 }
 

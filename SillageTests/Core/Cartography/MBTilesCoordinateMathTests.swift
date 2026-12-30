@@ -141,4 +141,32 @@ final class MBTilesCoordinateMathTests: XCTestCase {
     XCTAssertTrue(MBTilesCoordinateMath.allTileCoordinates(for: harborBounds, minZoom: -1, maxZoom: 2).isEmpty)
     XCTAssertTrue(MBTilesCoordinateMath.allTileCoordinates(for: harborBounds, minZoom: 0, maxZoom: 31).isEmpty)
   }
+
+  func testTileBoundsInverseProjectionAndValidation() throws {
+    // Zoom 0 covers [-180, 180] and [-85.05112878, +85.05112878]
+    let z0 = try XCTUnwrap(MBTilesCoordinateMath.tileBounds(zoom: 0, x: 0, y: 0))
+    XCTAssertEqual(z0.southWest.longitude, -180.0, accuracy: 1e-12)
+    XCTAssertEqual(z0.northEast.longitude, 180.0, accuracy: 1e-12)
+    XCTAssertEqual(z0.southWest.latitude, -85.0511287798066, accuracy: 1e-9)
+    XCTAssertEqual(z0.northEast.latitude, 85.0511287798066, accuracy: 1e-9)
+
+    // Zoom 1 SE quadrant (x=1, y=1) covers [0, 180] x [-85.0511..., 0]
+    let z1SE = try XCTUnwrap(MBTilesCoordinateMath.tileBounds(zoom: 1, x: 1, y: 1))
+    XCTAssertEqual(z1SE.southWest.longitude, 0.0, accuracy: 1e-12)
+    XCTAssertEqual(z1SE.northEast.longitude, 180.0, accuracy: 1e-12)
+    XCTAssertEqual(z1SE.northEast.latitude, 0.0, accuracy: 1e-12)
+    XCTAssertEqual(z1SE.southWest.latitude, -85.0511287798066, accuracy: 1e-9)
+
+    // Round-trip tile center at z=12 back to exact (x, y)
+    let tileBox = try XCTUnwrap(MBTilesCoordinateMath.tileBounds(zoom: 12, x: 2048, y: 1360))
+    XCTAssertEqual(MBTilesCoordinateMath.tileX(longitude: tileBox.center.longitude, zoom: 12), 2048)
+    XCTAssertEqual(MBTilesCoordinateMath.tileY(latitude: tileBox.center.latitude, zoom: 12), 1360)
+
+    // Out-of-bounds zoom/x/y return nil
+    XCTAssertNil(MBTilesCoordinateMath.tileBounds(zoom: -1, x: 0, y: 0))
+    XCTAssertNil(MBTilesCoordinateMath.tileBounds(zoom: 31, x: 0, y: 0))
+    XCTAssertNil(MBTilesCoordinateMath.tileBounds(zoom: 2, x: -1, y: 0))
+    XCTAssertNil(MBTilesCoordinateMath.tileBounds(zoom: 2, x: 4, y: 0))
+    XCTAssertNil(MBTilesCoordinateMath.tileBounds(zoom: 2, x: 0, y: 4))
+  }
 }

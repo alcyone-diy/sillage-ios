@@ -54,6 +54,10 @@ struct GeoGarageOfflineCoordinatorTests {
       false
     }
 
+    func coversTile(layerID: String, z: Int, x: Int, y: Int) async -> Bool {
+      false
+    }
+
     func tile(layerID: String, z: Int, x: Int, y: Int) async -> Data? {
       nil
     }
@@ -508,7 +512,7 @@ struct GeoGarageOfflineCoordinatorTests {
     #expect(fixture.tileProvider.closeCount == 0)
   }
 
-  @Test("Metadata-only download updates do not trigger reloadDownloads, while (id, layerID, relativePath, md5) changes do")
+  @Test("Metadata-only download updates do not trigger reloadDownloads, while reader/coverage identity changes do")
   func metadataOnlyUpdatesSkipReload() async throws {
     let fixture = try makeFixture()
     defer {
@@ -602,10 +606,50 @@ struct GeoGarageOfflineCoordinatorTests {
     }
     #expect(reloadedAfterLayerChange)
 
+    // Changing zoomMax or boundsWKT (even with identical md5 and relativePath) MUST trigger a reload
+    // so `coversTile` immediately reflects updated geographic/zoom coverage.
+    let updatedZoomMax = OfflineChartDownload(
+      id: movedLayer.id,
+      layerID: movedLayer.layerID,
+      layerName: movedLayer.layerName,
+      downloadDate: movedLayer.downloadDate,
+      relativePath: movedLayer.relativePath,
+      md5: movedLayer.md5,
+      zoomMax: movedLayer.zoomMax + 1,
+      boundsWKT: movedLayer.boundsWKT,
+      fileSize: movedLayer.fileSize,
+      customName: movedLayer.customName,
+      requiresV3Compatibility: movedLayer.requiresV3Compatibility
+    )
+    try await fixture.downloadRepository.save(updatedZoomMax)
+    let reloadedAfterZoomMaxChange = await waitUntil {
+      fixture.tileProvider.reloads.count == 5
+    }
+    #expect(reloadedAfterZoomMaxChange)
+
+    let updatedBoundsWKT = OfflineChartDownload(
+      id: updatedZoomMax.id,
+      layerID: updatedZoomMax.layerID,
+      layerName: updatedZoomMax.layerName,
+      downloadDate: updatedZoomMax.downloadDate,
+      relativePath: updatedZoomMax.relativePath,
+      md5: updatedZoomMax.md5,
+      zoomMax: updatedZoomMax.zoomMax,
+      boundsWKT: "POLYGON((-4.0 47.0, -3.0 47.0, -3.0 48.0, -4.0 48.0, -4.0 47.0))",
+      fileSize: updatedZoomMax.fileSize,
+      customName: updatedZoomMax.customName,
+      requiresV3Compatibility: updatedZoomMax.requiresV3Compatibility
+    )
+    try await fixture.downloadRepository.save(updatedBoundsWKT)
+    let reloadedAfterBoundsChange = await waitUntil {
+      fixture.tileProvider.reloads.count == 6
+    }
+    #expect(reloadedAfterBoundsChange)
+
     // Deleting the download MUST trigger a reload.
-    try await fixture.downloadRepository.delete(id: movedLayer.id)
+    try await fixture.downloadRepository.delete(id: updatedBoundsWKT.id)
     let reloadedAfterDelete = await waitUntil {
-      fixture.tileProvider.reloads.count == 5 && fixture.tileProvider.reloads.last?.downloadIDs == []
+      fixture.tileProvider.reloads.count == 7 && fixture.tileProvider.reloads.last?.downloadIDs == []
     }
     #expect(reloadedAfterDelete)
   }
@@ -708,6 +752,10 @@ struct GeoGarageOfflineCoordinatorTests {
 
       func hasPackages(forLayerID layerID: String) async -> Bool {
         await inner.hasPackages(forLayerID: layerID)
+      }
+
+      func coversTile(layerID: String, z: Int, x: Int, y: Int) async -> Bool {
+        await inner.coversTile(layerID: layerID, z: z, x: x, y: y)
       }
 
       func tile(layerID: String, z: Int, x: Int, y: Int) async -> Data? {

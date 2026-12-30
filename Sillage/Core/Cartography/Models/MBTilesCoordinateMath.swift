@@ -108,6 +108,30 @@ nonisolated public enum MBTilesCoordinateMath {
     return maxTiles - 1 - tmsRow
   }
 
+  /// Computes the WGS84 geographic bounding box of a single Slippy Map XYZ tile.
+  /// Returns `nil` if `zoom`, `x`, or `y` is out of valid Web Mercator bounds.
+  public static func tileBounds(zoom: Int, x: Int, y: Int) -> GeographicBoundingBox? {
+    guard zoom >= 0 && zoom <= 30 else { return nil }
+    let tileCount = 1 << zoom
+    guard x >= 0 && x < tileCount && y >= 0 && y < tileCount else { return nil }
+
+    let n = Double(tileCount)
+    let westLon = Double(x) / n * 360.0 - 180.0
+    let eastLon = Double(x + 1) / n * 360.0 - 180.0
+
+    let northLatRadians = atan(sinh(Double.pi * (1.0 - 2.0 * Double(y) / n)))
+    let southLatRadians = atan(sinh(Double.pi * (1.0 - 2.0 * Double(y + 1) / n)))
+    let northLat = Measurement<UnitAngle>(value: northLatRadians, unit: .radians).converted(to: .degrees).value
+    let southLat = Measurement<UnitAngle>(value: southLatRadians, unit: .radians).converted(to: .degrees).value
+
+    let southWest = CLLocationCoordinate2D(latitude: southLat, longitude: westLon)
+    let northEast = CLLocationCoordinate2D(latitude: northLat, longitude: eastLon)
+    guard CLLocationCoordinate2DIsValid(southWest), CLLocationCoordinate2DIsValid(northEast) else {
+      return nil
+    }
+    return GeographicBoundingBox(southWest: southWest, northEast: northEast)
+  }
+
   /// Computes the Slippy Map X/Y tile index ranges for a non-anti-meridian-crossing segment.
   /// Handles the eastern boundary `northEast.longitude == 180.0` (with `southWest.longitude < 180.0`)
   /// by mapping it to the rightmost column `(1 << zoom) - 1`.

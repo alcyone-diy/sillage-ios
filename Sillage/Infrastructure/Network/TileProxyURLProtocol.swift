@@ -302,16 +302,42 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
 
     // 1. Safe parsing of XYZ tile coordinates and offline-first exact tile lookup.
     let components = Self.parseTileURL(url)
+    var didExhaustLocalAncestors = false
     if let components,
-       let offlineProvider = dependencies.offlineTileProvider,
-       let offlineData = await offlineProvider.tile(
-         layerID: components.layerID,
-         z: components.z,
-         x: components.x,
-         y: components.y
-       ),
-       !offlineData.isEmpty {
-      return (offlineData, .localPackage)
+       let offlineProvider = dependencies.offlineTileProvider {
+      if let offlineData = await offlineProvider.tile(
+           layerID: components.layerID,
+           z: components.z,
+           x: components.x,
+           y: components.y
+         ),
+         !offlineData.isEmpty {
+        return (offlineData, .localPackage)
+      }
+
+      try Task.checkCancellation()
+
+      // 1b. Strictly-covered offline zone fast path (`SAFETY_INVARIANTS.md` §3):
+      //     When a downloaded package already covers this tile's full geographic footprint up to
+      //     `zoomMax >= z` (e.g. hydrographic charts capping at z12–z14 inside a z16 download),
+      //     serve local ancestor overzoom immediately without hitting the network so weak/stalled
+      //     coastal cellular connections never block zoomed-in offline charts waiting on 404/timeout.
+      if components.z >= 1,
+         await offlineProvider.coversTile(
+           layerID: components.layerID,
+           z: components.z,
+           x: components.x,
+           y: components.y
+         ) {
+        didExhaustLocalAncestors = true
+        if let localFallback = try await Self.generateLocalAncestorFallbackTile(
+          components: components,
+          hasKnownLocalPackages: true,
+          dependencies: dependencies
+        ) {
+          return localFallback
+        }
+      }
     }
 
     try Task.checkCancellation()
@@ -327,10 +353,11 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
       remoteAttempt = try await Self.attemptRemoteTile(for: url, dependencies: dependencies)
     } catch {
       if Self.isCancellationError(error) { throw error }
-      if let fallback = try await Self.generateLocalAncestorFallbackTile(
-        components: components,
-        dependencies: dependencies
-      ) {
+      if !didExhaustLocalAncestors,
+         let fallback = try await Self.generateLocalAncestorFallbackTile(
+           components: components,
+           dependencies: dependencies
+         ) {
         // Still notify the rate-limited auth refresh handler on 401/403 so online streaming
         // recovers once back in range, even though the local ancestor keeps the chart visible.
         if case TileProxyError.authenticationRequired = error {
@@ -352,13 +379,15 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
         components: components,
         accessToken: accessToken,
         networkManager: networkManager,
+        skipLocalAncestors: didExhaustLocalAncestors,
         dependencies: dependencies
       )
     case .unavailable(let warning):
-      if let fallback = try await Self.generateLocalAncestorFallbackTile(
-        components: components,
-        dependencies: dependencies
-      ) {
+      if !didExhaustLocalAncestors,
+         let fallback = try await Self.generateLocalAncestorFallbackTile(
+           components: components,
+           dependencies: dependencies
+         ) {
         return fallback
       }
       if let warning {
@@ -571,10 +600,11 @@ final class TileProxyURLProtocol: URLProtocol, @unchecked Sendable {
     components: TileURLComponents,
     accessToken: String,
     networkManager: any TileProxyManagerProtocol,
+    skipLocalAncestors: Bool = false,
     dependencies: Dependencies
   ) async throws -> (Data, TilePayloadSource)? {
     let hasLocalPackages: Bool
-    if let offlineProvider = dependencies.offlineTileProvider {
+    if !skipLocalAncestors, let offlineProvider = dependencies.offlineTileProvider {
       hasLocalPackages = await offlineProvider.hasPackages(forLayerID: components.layerID)
     } else {
       hasLocalPackages = false

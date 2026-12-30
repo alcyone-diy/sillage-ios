@@ -102,6 +102,32 @@ public struct GeographicBoundingBox: Sendable, Equatable, Hashable {
     }
   }
 
+  /// Returns whether this bounding box completely contains `other`, including across the `±180°` anti-meridian.
+  /// Rejects invalid coordinates or inverted latitude spans rather than matching permissively.
+  public nonisolated func contains(_ other: GeographicBoundingBox) -> Bool {
+    guard CLLocationCoordinate2DIsValid(southWest),
+          CLLocationCoordinate2DIsValid(northEast),
+          CLLocationCoordinate2DIsValid(other.southWest),
+          CLLocationCoordinate2DIsValid(other.northEast),
+          southWest.latitude <= northEast.latitude,
+          other.southWest.latitude <= other.northEast.latitude else {
+      return false
+    }
+    guard other.southWest.latitude >= southWest.latitude,
+          other.northEast.latitude <= northEast.latitude else {
+      return false
+    }
+
+    let selfSegments = splitAtAntiMeridian()
+    let otherSegments = other.splitAtAntiMeridian()
+    return otherSegments.allSatisfy { otherSegment in
+      selfSegments.contains { selfSegment in
+        otherSegment.southWest.longitude >= selfSegment.southWest.longitude
+          && otherSegment.northEast.longitude <= selfSegment.northEast.longitude
+      }
+    }
+  }
+
   /// Indicates whether the bounding box crosses the international anti-meridian (-180° / +180° longitude).
   public nonisolated var crossesAntiMeridian: Bool {
     southWest.longitude > northEast.longitude

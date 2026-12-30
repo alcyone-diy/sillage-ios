@@ -30,7 +30,8 @@ final class GeoGarageOfflineCoordinator {
   private let onOfflineReadersOpened: @MainActor () -> Void
   private let onProtectedDataHydrationRequired: @MainActor () -> Void
 
-  /// Download attributes that affect which MBTiles readers are open and their lookup precedence.
+  /// Download attributes that affect which MBTiles readers are open, their lookup precedence,
+  /// and their pre-parsed `coversTile` geographic coverage metadata (`zoomMax`, `boundsWKT`).
   /// Including `md5` ensures an in-place archive replacement at the same `relativePath` reopens
   /// the SQLite handle instead of reading a stale unlinked inode, while metadata-only edits
   /// (`customName`, `fileSize`, `requiresV3Compatibility`) do not trigger redundant reloads.
@@ -39,12 +40,16 @@ final class GeoGarageOfflineCoordinator {
     let layerID: String
     let relativePath: String
     let md5: String
+    let zoomMax: Int
+    let boundsWKT: String
 
     init(_ download: OfflineChartDownload) {
       self.id = download.id
       self.layerID = download.layerID
       self.relativePath = download.relativePath
       self.md5 = download.md5
+      self.zoomMax = download.zoomMax
+      self.boundsWKT = download.boundsWKT
     }
   }
 

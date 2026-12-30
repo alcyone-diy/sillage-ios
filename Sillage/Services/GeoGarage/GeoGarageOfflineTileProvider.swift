@@ -37,6 +37,8 @@ final class GeoGarageOfflineTileProvider: GeoGarageOfflineTileProviderProtocol, 
     let fileURL: URL
     let md5: String
     let encryptionKey: String
+    let zoomMax: Int
+    let coverageBounds: GeographicBoundingBox?
   }
 
   /// Lazily opens and caches a single package reader on first tile access, coalescing concurrent
@@ -57,6 +59,8 @@ final class GeoGarageOfflineTileProvider: GeoGarageOfflineTileProviderProtocol, 
     let cacheKey: ReaderCacheKey
     let layerName: String
     let expectedRequiresV3Compatibility: Bool
+    var zoomMax: Int { cacheKey.zoomMax }
+    var coverageBounds: GeographicBoundingBox? { cacheKey.coverageBounds }
 
     private let readerFactory: ReaderFactory
     private let stateLock = Mutex<SlotState>(.unopened)
@@ -413,6 +417,27 @@ final class GeoGarageOfflineTileProvider: GeoGarageOfflineTileProviderProtocol, 
   }
 
   @concurrent
+  func coversTile(layerID: String, z: Int, x: Int, y: Int) async -> Bool {
+    guard !layerID.isEmpty,
+          let tileBounds = MBTilesCoordinateMath.tileBounds(zoom: z, x: x, y: y) else {
+      return false
+    }
+
+    await awaitInitialSyncIfNeeded()
+    guard !Task.isCancelled else { return false }
+
+    let normalizedKey = layerID.lowercased()
+    let slots = registryLock.withLock { state in
+      state.slotsByLayer[normalizedKey] ?? []
+    }
+    return slots.contains { slot in
+      slot.isReusable
+        && slot.zoomMax >= z
+        && (slot.coverageBounds?.contains(tileBounds) ?? false)
+    }
+  }
+
+  @concurrent
   func tile(layerID: String, z: Int, x: Int, y: Int) async -> Data? {
     guard !layerID.isEmpty, z >= 0, x >= 0, y >= 0 else { return nil }
 
@@ -508,7 +533,9 @@ final class GeoGarageOfflineTileProvider: GeoGarageOfflineTileProviderProtocol, 
         downloadID: download.id,
         fileURL: fileURL,
         md5: download.md5,
-        encryptionKey: encryptionKey
+        encryptionKey: encryptionKey,
+        zoomMax: download.zoomMax,
+        coverageBounds: download.geographicBounds
       )
       guard seenKeys.insert(cacheKey).inserted else { continue }
 

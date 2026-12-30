@@ -10,6 +10,7 @@
 
 import XCTest
 import CoreGraphics
+import CoreLocation
 import ImageIO
 import UniformTypeIdentifiers
 import SQLCipher
@@ -589,6 +590,325 @@ extension TileProxyURLProtocolTests {
     XCTAssertEqual(pixel2.r, expected.r)
     XCTAssertEqual(pixel2.g, expected.g)
     XCTAssertEqual(pixel2.b, expected.b)
+
+    await realProvider.close()
+    didCloseProvider = true
+  }
+
+  // MARK: - Strictly-Covered Offline Zone Fast Path Tests
+
+  func testTileProxyURLProtocol_coveredOfflineZoneShortCircuitsNetworkWithoutKeychainOrTimeout() async throws {
+    let mockOfflineProvider = try XCTUnwrap(mockOfflineProvider)
+    let mockNetworkManager = try XCTUnwrap(mockNetworkManager)
+    let mockKeychain = try XCTUnwrap(mockKeychain)
+    let customSession = try XCTUnwrap(customSession)
+
+    // Local package covers z=15 strictly and contains a z=12 ancestor (simulating SHOM offshore cap).
+    let ancestorPNG = try XCTUnwrap(makePixelIndexedPNG(size: 256))
+    let subX = 5
+    let subY = 3
+    let tileX = (100 << 3) + subX
+    let tileY = (200 << 3) + subY
+    mockOfflineProvider.setTileData(ancestorPNG, layerID: "shom", z: 12, x: 100, y: 200)
+    mockOfflineProvider.setCoversTile(true, layerID: "shom", z: 15, x: tileX, y: tileY)
+
+    // Simulate a stalled coastal 4G/5G link: any network call would fail the test.
+    mockNetworkManager.setBeforeReturnHook { url in
+      XCTFail("Covered offline zone must serve local overzoom immediately without hitting network (\(url.path))")
+    }
+    mockNetworkManager.setError(URLError(.timedOut))
+
+    let tileURL = try XCTUnwrap(URL(string: "https://tiles.geogarage.com/cus_999/shom/15/\(tileX)/\(tileY).png"))
+    let (data, response) = try await customSession.data(from: tileURL)
+    let httpResponse = try XCTUnwrap(response as? HTTPURLResponse)
+
+    XCTAssertEqual(httpResponse.statusCode, 200)
+    XCTAssertEqual(httpResponse.allHeaderFields["Cache-Control"] as? String, "no-store")
+    XCTAssertEqual(mockNetworkManager.callCount, 0, "Zero network calls permitted inside covered offline zone")
+    XCTAssertEqual(mockKeychain.retrieveCallCount, 0, "Zero Keychain lookups needed when served locally")
+
+    let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+    let resultImage = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+    let pixel = try XCTUnwrap(sampleExactPixelRGBA(of: resultImage, x: 0, y: 0))
+    let expected = expectedPixelIndexedRGBA(x: subX * 32, y: subY * 32)
+    XCTAssertEqual(pixel.r, expected.r)
+    XCTAssertEqual(pixel.g, expected.g)
+    XCTAssertEqual(pixel.b, expected.b)
+    XCTAssertEqual(pixel.a, expected.a)
+  }
+
+  func testTileProxyURLProtocol_coveredOfflineZoneWithoutLocalAncestorFallsThroughWithoutDuplicateLocalWalk() async throws {
+    let mockOfflineProvider = try XCTUnwrap(mockOfflineProvider)
+    let mockNetworkManager = try XCTUnwrap(mockNetworkManager)
+    let customSession = try XCTUnwrap(customSession)
+
+    // Covered zone, but no local tiles exist for (z=3, x=7, y=7) or its ancestors (e.g. corrupt archive or empty ocean).
+    mockOfflineProvider.setHasPackages(true, forLayerID: "shom")
+    mockOfflineProvider.setCoversTile(true, layerID: "shom", z: 3, x: 7, y: 7)
+    mockNetworkManager.setError(TileProxyError.httpError(statusCode: 503))
+
+    let tileURL = try XCTUnwrap(URL(string: "https://tiles.geogarage.com/cus_999/shom/3/7/7.png"))
+    do {
+      _ = try await customSession.data(from: tileURL)
+      XCTFail("Expected 503 to propagate when covered zone has no local ancestor")
+    } catch {
+      XCTAssertEqual(mockNetworkManager.callCount, 1)
+      XCTAssertEqual(
+        mockOfflineProvider.requestedKeys,
+        ["shom/3/7/7", "shom/2/3/3", "shom/1/1/1", "shom/0/0/0"],
+        "Exhausted local ancestor walk must not be repeated after remote failure"
+      )
+    }
+  }
+
+  func testTileProxyURLProtocol_coveredOfflineZoneWithoutLocalAncestorOn404SkipsDuplicateLocalWalkAndUsesRemoteFallback() async throws {
+    let mockOfflineProvider = try XCTUnwrap(mockOfflineProvider)
+    let mockNetworkManager = try XCTUnwrap(mockNetworkManager)
+    let customSession = try XCTUnwrap(customSession)
+
+    // 1. Covered zone with no local tiles: remote z=3 returns 404, remote z=2 returns valid quadrant PNG.
+    //    `generateFallbackTile(..., skipLocalAncestors: true)` must NOT re-query local ancestors and must
+    //    still crop the remote z=2 ancestor cleanly.
+    let remoteParentPNG = try XCTUnwrap(makeQuadrantTestPNG())
+    mockOfflineProvider.setHasPackages(true, forLayerID: "shom")
+    mockOfflineProvider.setCoversTile(true, layerID: "shom", z: 3, x: 4, y: 4)
+    mockNetworkManager.setResponseData(nil)
+    mockNetworkManager.setResponseData(remoteParentPNG, forPath: "/cus_999/shom/2/2/2.png")
+
+    let tileURL = try XCTUnwrap(URL(string: "https://tiles.geogarage.com/cus_999/shom/3/4/4.png"))
+    let (data, response) = try await customSession.data(from: tileURL)
+    let httpResponse = try XCTUnwrap(response as? HTTPURLResponse)
+    XCTAssertEqual(httpResponse.statusCode, 200)
+    XCTAssertEqual(httpResponse.allHeaderFields["Cache-Control"] as? String, "no-store")
+    XCTAssertEqual(
+      mockOfflineProvider.requestedKeys,
+      ["shom/3/4/4", "shom/2/2/2", "shom/1/1/1", "shom/0/0/0"],
+      "Exhausted local walk must not be repeated inside generateFallbackTile on 404"
+    )
+    XCTAssertEqual(
+      mockNetworkManager.requestedPaths,
+      ["/cus_999/shom/3/4/4.png", "/cus_999/shom/2/2/2.png"]
+    )
+    let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+    let resultImage = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+    let pixel = try XCTUnwrap(sampleExactPixelRGBA(of: resultImage, x: 0, y: 0))
+    XCTAssertGreaterThan(pixel.r, 200)
+    XCTAssertLessThan(pixel.b, 50)
+
+    // 2. Covered zone with no local tiles and all remote 404s (z=4, z=3, z=2): must return transparent PNG
+    //    without repeating the local walk beyond maxOnlineOverzoomDepth.
+    mockOfflineProvider.setCoversTile(true, layerID: "shom", z: 4, x: 15, y: 15)
+    let uncovered404URL = try XCTUnwrap(URL(string: "https://tiles.geogarage.com/cus_999/shom/4/15/15.png"))
+    let localCountBefore = mockOfflineProvider.requestedKeys.count
+    let (transparentData, transparentResp) = try await customSession.data(from: uncovered404URL)
+    let transparentHTTP = try XCTUnwrap(transparentResp as? HTTPURLResponse)
+    XCTAssertEqual(transparentHTTP.statusCode, 200)
+    let addedLocalKeys = Array(mockOfflineProvider.requestedKeys.dropFirst(localCountBefore))
+    XCTAssertEqual(
+      addedLocalKeys,
+      ["shom/4/15/15", "shom/3/7/7", "shom/2/3/3", "shom/1/1/1", "shom/0/0/0"],
+      "Each local zoom level must be queried at most once when all remote ancestors 404"
+    )
+    let transparentSource = try XCTUnwrap(CGImageSourceCreateWithData(transparentData as CFData, nil))
+    let transparentImage = try XCTUnwrap(CGImageSourceCreateImageAtIndex(transparentSource, 0, nil))
+    let transparentPixel = try XCTUnwrap(sampleTopLeftPixelRGBA(of: transparentImage))
+    XCTAssertEqual(transparentPixel.a, 0)
+  }
+
+  func testTileProxyURLProtocol_realOfflineProviderChainShortCircuitsInteriorAndAntiMeridianButFetchesBorderOutsideAndPartial() async throws {
+    let mockNetworkManager = try XCTUnwrap(mockNetworkManager)
+    let mockKeychain = try XCTUnwrap(mockKeychain)
+    let customSession = try XCTUnwrap(customSession)
+
+    let appSupportDir = try XCTUnwrap(
+      FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+    )
+    let testSubdir = "TileProxyCoveredZoneRealChain_\(UUID().uuidString)"
+    let tempDir = appSupportDir.appendingPathComponent(testSubdir, isDirectory: true)
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let sharedSecret = "partnerSecretCoveredZone"
+    let customerID = "cus_covered_zone"
+    let encryptionKey = GeoGarageKeyDeriver.derivePassphrase(sharedSecret: sharedSecret, customerID: customerID)
+    let localAncestorPNG = try XCTUnwrap(makePixelIndexedPNG(size: 256))
+    let remoteCrispPNG = try XCTUnwrap(makeQuadrantTestPNG())
+
+    // 1. Belle-Ile z16 pack containing a z13 ancestor (and a broad z10 overview tile extending outside the box).
+    let belleIleBox = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: 47.20, longitude: -3.30),
+      northEast: CLLocationCoordinate2D(latitude: 47.45, longitude: -3.00)
+    )
+    let interiorZ15X = try XCTUnwrap(MBTilesCoordinateMath.tileX(longitude: -3.15, zoom: 15))
+    let interiorZ15Y = try XCTUnwrap(MBTilesCoordinateMath.tileY(latitude: 47.32, zoom: 15))
+    let borderZ15X = try XCTUnwrap(MBTilesCoordinateMath.tileX(longitude: -3.30, zoom: 15))
+    let outsideZ15X = try XCTUnwrap(MBTilesCoordinateMath.tileX(longitude: -2.90, zoom: 15))
+
+    let belleIleMBTiles = try createEncryptedMBTiles(
+      in: tempDir,
+      fileName: "shom_belle_ile_z16.mbtiles",
+      encryptionKey: encryptionKey,
+      tiles: [
+        (z: 13, x: interiorZ15X >> 2, y: interiorZ15Y >> 2, data: localAncestorPNG),
+        (z: 10, x: outsideZ15X >> 5, y: interiorZ15Y >> 5, data: localAncestorPNG)
+      ]
+    )
+
+    // 2. Fiji z16 pack crossing the ±180° anti-meridian with z12 ancestors on both sides of the date line.
+    let fijiBox = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: -18.0, longitude: 179.0),
+      northEast: CLLocationCoordinate2D(latitude: -16.0, longitude: -179.0)
+    )
+    let fijiZ15Y = try XCTUnwrap(MBTilesCoordinateMath.tileY(latitude: -17.0, zoom: 15))
+    let fijiWestZ15X = (1 << 15) - 1
+    let fijiEastZ15X = 0
+
+    let fijiMBTiles = try createEncryptedMBTiles(
+      in: tempDir,
+      fileName: "shom_fiji_z16.mbtiles",
+      encryptionKey: encryptionKey,
+      tiles: [
+        (z: 12, x: fijiWestZ15X >> 3, y: fijiZ15Y >> 3, data: localAncestorPNG),
+        (z: 12, x: fijiEastZ15X >> 3, y: fijiZ15Y >> 3, data: localAncestorPNG)
+      ]
+    )
+
+    // 3. Legacy/partial UKHO z12 pack covering an area where z15 > zoomMax must still fetch online.
+    let partialBox = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: 46.00, longitude: -1.50),
+      northEast: CLLocationCoordinate2D(latitude: 46.30, longitude: -1.00)
+    )
+    let partialZ15X = try XCTUnwrap(MBTilesCoordinateMath.tileX(longitude: -1.25, zoom: 15))
+    let partialZ15Y = try XCTUnwrap(MBTilesCoordinateMath.tileY(latitude: 46.15, zoom: 15))
+    let partialMBTiles = try createEncryptedMBTiles(
+      in: tempDir,
+      fileName: "ukho_partial_z12.mbtiles",
+      encryptionKey: encryptionKey,
+      tiles: [
+        (z: 12, x: partialZ15X >> 3, y: partialZ15Y >> 3, data: localAncestorPNG)
+      ]
+    )
+
+    let realProvider = GeoGarageOfflineTileProvider()
+    let downloads = [
+      OfflineChartDownload(
+        id: UUID(),
+        layerID: "shom",
+        layerName: "SHOM Belle-Ile",
+        downloadDate: Date(),
+        relativePath: "\(testSubdir)/\(belleIleMBTiles.lastPathComponent)",
+        md5: "md5_belle_ile",
+        zoomMax: 16,
+        boundsWKT: belleIleBox.toWKT(),
+        requiresV3Compatibility: true
+      ),
+      OfflineChartDownload(
+        id: UUID(),
+        layerID: "shom",
+        layerName: "SHOM Fiji",
+        downloadDate: Date(),
+        relativePath: "\(testSubdir)/\(fijiMBTiles.lastPathComponent)",
+        md5: "md5_fiji",
+        zoomMax: 16,
+        boundsWKT: fijiBox.toWKT(),
+        requiresV3Compatibility: true
+      ),
+      OfflineChartDownload(
+        id: UUID(),
+        layerID: "ukho",
+        layerName: "UKHO Partial",
+        downloadDate: Date(),
+        relativePath: "\(testSubdir)/\(partialMBTiles.lastPathComponent)",
+        md5: "md5_ukho_partial",
+        zoomMax: 12,
+        boundsWKT: partialBox.toWKT(),
+        requiresV3Compatibility: true
+      )
+    ]
+    await realProvider.reloadDownloads(downloads, sharedSecret: sharedSecret, customerID: customerID)
+    var didCloseProvider = false
+    defer {
+      if !didCloseProvider {
+        Task { await realProvider.close() }
+      }
+    }
+
+    TileProxyURLProtocol.configure(
+      offlineTileProvider: realProvider,
+      tileProxyManager: mockNetworkManager,
+      keychainManager: mockKeychain
+    )
+    mockNetworkManager.setResponseData(remoteCrispPNG)
+
+    // A. Interior z15 tile in Belle-Ile z16 pack -> instant local overzoom from z13, ZERO network calls!
+    let interiorURL = try XCTUnwrap(
+      URL(string: "https://tiles.geogarage.com/\(customerID)/shom/15/\(interiorZ15X)/\(interiorZ15Y).png")
+    )
+    let (interiorData, interiorResp) = try await customSession.data(from: interiorURL)
+    let interiorHTTP = try XCTUnwrap(interiorResp as? HTTPURLResponse)
+    XCTAssertEqual(interiorHTTP.statusCode, 200)
+    XCTAssertEqual(interiorHTTP.allHeaderFields["Cache-Control"] as? String, "no-store")
+    XCTAssertEqual(mockNetworkManager.callCount, 0, "Interior z15 tile in z16 pack must never hit network")
+
+    let interiorSource = try XCTUnwrap(CGImageSourceCreateWithData(interiorData as CFData, nil))
+    let interiorImg = try XCTUnwrap(CGImageSourceCreateImageAtIndex(interiorSource, 0, nil))
+    let interiorPixel = try XCTUnwrap(sampleExactPixelRGBA(of: interiorImg, x: 0, y: 0))
+    let expectedInterior = expectedPixelIndexedRGBA(
+      x: (interiorZ15X & 3) * 64,
+      y: (interiorZ15Y & 3) * 64
+    )
+    XCTAssertEqual(interiorPixel.r, expectedInterior.r)
+    XCTAssertEqual(interiorPixel.g, expectedInterior.g)
+    XCTAssertEqual(interiorPixel.b, expectedInterior.b)
+
+    // B. Anti-meridian z15 tiles on both West (+180°) and East (-180°) sides of Fiji z16 pack -> ZERO network calls!
+    for fijiX in [fijiWestZ15X, fijiEastZ15X] {
+      let fijiURL = try XCTUnwrap(
+        URL(string: "https://tiles.geogarage.com/\(customerID)/shom/15/\(fijiX)/\(fijiZ15Y).png")
+      )
+      let (fijiData, fijiResp) = try await customSession.data(from: fijiURL)
+      let fijiHTTP = try XCTUnwrap(fijiResp as? HTTPURLResponse)
+      XCTAssertEqual(fijiHTTP.statusCode, 200)
+      XCTAssertEqual(mockNetworkManager.callCount, 0, "Anti-meridian interior tile x=\(fijiX) must never hit network")
+
+      let fijiSource = try XCTUnwrap(CGImageSourceCreateWithData(fijiData as CFData, nil))
+      let fijiImg = try XCTUnwrap(CGImageSourceCreateImageAtIndex(fijiSource, 0, nil))
+      let fijiPixel = try XCTUnwrap(sampleExactPixelRGBA(of: fijiImg, x: 0, y: 0))
+      let expectedFiji = expectedPixelIndexedRGBA(x: (fijiX & 7) * 32, y: (fijiZ15Y & 7) * 32)
+      XCTAssertEqual(fijiPixel.r, expectedFiji.r)
+      XCTAssertEqual(fijiPixel.g, expectedFiji.g)
+      XCTAssertEqual(fijiPixel.b, expectedFiji.b)
+    }
+
+    // C. Border-straddling z15 tile -> MUST still hit network (strict containment).
+    let borderURL = try XCTUnwrap(
+      URL(string: "https://tiles.geogarage.com/\(customerID)/shom/15/\(borderZ15X)/\(interiorZ15Y).png")
+    )
+    let (borderData, borderResp) = try await customSession.data(from: borderURL)
+    let borderHTTP = try XCTUnwrap(borderResp as? HTTPURLResponse)
+    XCTAssertEqual(borderHTTP.statusCode, 200)
+    XCTAssertEqual(borderData, remoteCrispPNG)
+    XCTAssertEqual(mockNetworkManager.callCount, 1, "Border tile straddling pack boundary must still fetch online")
+
+    // D. Outside z15 tile (even with overlapping local z10 overview tile) -> MUST still fetch crisp online z15.
+    let outsideURL = try XCTUnwrap(
+      URL(string: "https://tiles.geogarage.com/\(customerID)/shom/15/\(outsideZ15X)/\(interiorZ15Y).png")
+    )
+    let (outsideData, outsideResp) = try await customSession.data(from: outsideURL)
+    let outsideHTTP = try XCTUnwrap(outsideResp as? HTTPURLResponse)
+    XCTAssertEqual(outsideHTTP.statusCode, 200)
+    XCTAssertEqual(outsideData, remoteCrispPNG)
+    XCTAssertEqual(mockNetworkManager.callCount, 2, "Outside tile must still fetch crisp online z15")
+
+    // E. Partial pack (zoomMax = 12) requested at z15 -> MUST still fetch crisp online z15.
+    let partialURL = try XCTUnwrap(
+      URL(string: "https://tiles.geogarage.com/\(customerID)/ukho/15/\(partialZ15X)/\(partialZ15Y).png")
+    )
+    let (partialData, partialResp) = try await customSession.data(from: partialURL)
+    let partialHTTP = try XCTUnwrap(partialResp as? HTTPURLResponse)
+    XCTAssertEqual(partialHTTP.statusCode, 200)
+    XCTAssertEqual(partialData, remoteCrispPNG)
+    XCTAssertEqual(mockNetworkManager.callCount, 3, "Requested zoom above package zoomMax must still fetch online")
 
     await realProvider.close()
     didCloseProvider = true

@@ -9,6 +9,7 @@
 //
 
 import XCTest
+import CoreLocation
 import SQLCipher
 import os
 @testable import Sillage
@@ -1392,6 +1393,229 @@ final class GeoGarageOfflineTileProviderTests: XCTestCase {
 
     let afterFailedOpen = await provider.hasPackages(forLayerID: "shom")
     XCTAssertFalse(afterFailedOpen, "hasPackages must return false once all layer slots are in terminal .failed state")
+
+    await provider.close()
+  }
+
+  func testCoversTile_checksStrictBoundsZoomMaxAntiMeridianAndDoesNotOpenReader() async throws {
+    let tempDirURL = try XCTUnwrap(self.tempDirURL)
+    let belleIleFile = tempDirURL.appendingPathComponent("belle_ile.mbtiles")
+    let fijiFile = tempDirURL.appendingPathComponent("fiji_antimeridian.mbtiles")
+    let partialFile = tempDirURL.appendingPathComponent("partial_z12.mbtiles")
+    try Data("stub".utf8).write(to: belleIleFile)
+    try Data("stub".utf8).write(to: fijiFile)
+    try Data("stub".utf8).write(to: partialFile)
+
+    let provider = GeoGarageOfflineTileProvider(
+      readerFactory: { _, _, _ in
+        XCTFail("coversTile must not eagerly open SQLCipher readers")
+        throw CaasError.fileSystemError(underlying: "Unexpected reader open")
+      }
+    )
+
+    let belleIleBox = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: 47.20, longitude: -3.30),
+      northEast: CLLocationCoordinate2D(latitude: 47.45, longitude: -3.00)
+    )
+    let fijiBox = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: -18.0, longitude: 179.0),
+      northEast: CLLocationCoordinate2D(latitude: -16.0, longitude: -179.0)
+    )
+    let partialBox = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: 46.00, longitude: -1.50),
+      northEast: CLLocationCoordinate2D(latitude: 46.30, longitude: -1.00)
+    )
+
+    let downloads = [
+      OfflineChartDownload(
+        id: UUID(),
+        layerID: "shom",
+        layerName: "Belle-Ile",
+        downloadDate: Date(),
+        relativePath: "\(testSubdirName)/\(belleIleFile.lastPathComponent)",
+        md5: "md5_bi",
+        zoomMax: 16,
+        boundsWKT: belleIleBox.toWKT()
+      ),
+      OfflineChartDownload(
+        id: UUID(),
+        layerID: "shom",
+        layerName: "Fiji",
+        downloadDate: Date(),
+        relativePath: "\(testSubdirName)/\(fijiFile.lastPathComponent)",
+        md5: "md5_fiji",
+        zoomMax: 16,
+        boundsWKT: fijiBox.toWKT()
+      ),
+      OfflineChartDownload(
+        id: UUID(),
+        layerID: "ukho",
+        layerName: "Partial",
+        downloadDate: Date(),
+        relativePath: "\(testSubdirName)/\(partialFile.lastPathComponent)",
+        md5: "md5_partial",
+        zoomMax: 12,
+        boundsWKT: partialBox.toWKT()
+      )
+    ]
+
+    await provider.reloadDownloads(downloads, sharedSecret: "sec", customerID: "cust")
+
+    // 1. Interior z=15 tile inside Belle-Ile z16 pack -> covered (case-insensitive layerID).
+    let interiorX = try XCTUnwrap(MBTilesCoordinateMath.tileX(longitude: -3.15, zoom: 15))
+    let interiorY = try XCTUnwrap(MBTilesCoordinateMath.tileY(latitude: 47.32, zoom: 15))
+    let interiorCovered = await provider.coversTile(layerID: "SHOM", z: 15, x: interiorX, y: interiorY)
+    XCTAssertTrue(interiorCovered)
+
+    // 2. Border-straddling tile (contains west boundary longitude -3.30) -> NOT strictly covered.
+    let borderX = try XCTUnwrap(MBTilesCoordinateMath.tileX(longitude: -3.30, zoom: 15))
+    let borderCovered = await provider.coversTile(layerID: "shom", z: 15, x: borderX, y: interiorY)
+    XCTAssertFalse(borderCovered, "Border-straddling tiles must fail open to network")
+
+    // 3. Outside tile -> NOT covered.
+    let outsideX = try XCTUnwrap(MBTilesCoordinateMath.tileX(longitude: -2.80, zoom: 15))
+    let outsideCovered = await provider.coversTile(layerID: "shom", z: 15, x: outsideX, y: interiorY)
+    XCTAssertFalse(outsideCovered)
+
+    // 4. Anti-meridian crossing pack: tiles strictly inside on both West (+180°) and East (-180°) sides.
+    let fijiY = try XCTUnwrap(MBTilesCoordinateMath.tileY(latitude: -17.0, zoom: 15))
+    let westDateLineX = (1 << 15) - 1
+    let eastDateLineX = 0
+    let westCovered = await provider.coversTile(layerID: "shom", z: 15, x: westDateLineX, y: fijiY)
+    let eastCovered = await provider.coversTile(layerID: "shom", z: 15, x: eastDateLineX, y: fijiY)
+    XCTAssertTrue(westCovered, "Rightmost tile ending at +180° inside anti-meridian pack must be covered")
+    XCTAssertTrue(eastCovered, "Leftmost tile starting at -180° inside anti-meridian pack must be covered")
+
+    // 5. Partial pack (zoomMax = 12): z=12 is covered, z=15 exceeds zoomMax -> NOT covered.
+    let partialZ12X = try XCTUnwrap(MBTilesCoordinateMath.tileX(longitude: -1.25, zoom: 12))
+    let partialZ12Y = try XCTUnwrap(MBTilesCoordinateMath.tileY(latitude: 46.15, zoom: 12))
+    let partialZ12Covered = await provider.coversTile(layerID: "ukho", z: 12, x: partialZ12X, y: partialZ12Y)
+    XCTAssertTrue(partialZ12Covered)
+
+    let partialZ15X = try XCTUnwrap(MBTilesCoordinateMath.tileX(longitude: -1.25, zoom: 15))
+    let partialZ15Y = try XCTUnwrap(MBTilesCoordinateMath.tileY(latitude: 46.15, zoom: 15))
+    let partialZ15Covered = await provider.coversTile(layerID: "ukho", z: 15, x: partialZ15X, y: partialZ15Y)
+    XCTAssertFalse(partialZ15Covered, "Requested zoom above package zoomMax must not short-circuit online fetch")
+
+    await provider.close()
+  }
+
+  func testCoversTile_returnsFalseWhenSlotFailedToOpen() async throws {
+    let tempDirURL = try XCTUnwrap(self.tempDirURL)
+    let fileURL = tempDirURL.appendingPathComponent("failed_cover.mbtiles")
+    try Data("stub".utf8).write(to: fileURL)
+
+    let provider = GeoGarageOfflineTileProvider(
+      readerFactory: { _, _, _ in
+        throw CaasError.decryptionFailed(reason: "Simulated SQLCipher open failure")
+      }
+    )
+
+    let box = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: 47.20, longitude: -3.30),
+      northEast: CLLocationCoordinate2D(latitude: 47.45, longitude: -3.00)
+    )
+    let download = OfflineChartDownload(
+      id: UUID(),
+      layerID: "shom",
+      layerName: "Failed",
+      downloadDate: Date(),
+      relativePath: "\(testSubdirName)/\(fileURL.lastPathComponent)",
+      md5: "md5_failed_cover",
+      zoomMax: 16,
+      boundsWKT: box.toWKT()
+    )
+    await provider.reloadDownloads([download], sharedSecret: "sec", customerID: "cust")
+
+    let tileX = try XCTUnwrap(MBTilesCoordinateMath.tileX(longitude: -3.15, zoom: 15))
+    let tileY = try XCTUnwrap(MBTilesCoordinateMath.tileY(latitude: 47.32, zoom: 15))
+
+    let coveredBeforeOpen = await provider.coversTile(layerID: "shom", z: 15, x: tileX, y: tileY)
+    XCTAssertTrue(coveredBeforeOpen)
+
+    // Trigger lazy open failure -> slot transitions to terminal `.failed`.
+    let tile = await provider.tile(layerID: "shom", z: 15, x: tileX, y: tileY)
+    XCTAssertNil(tile)
+
+    let coveredAfterFailure = await provider.coversTile(layerID: "shom", z: 15, x: tileX, y: tileY)
+    XCTAssertFalse(coveredAfterFailure, "Failed reader slots must not claim tile coverage")
+
+    await provider.close()
+  }
+
+  func testCoversTile_returnsFalseForEmptyOrCorruptBoundsWKTAndAwaitsInitialSync() async throws {
+    let tempDirURL = try XCTUnwrap(self.tempDirURL)
+    let emptyWKTFile = tempDirURL.appendingPathComponent("empty_wkt.mbtiles")
+    let corruptWKTFile = tempDirURL.appendingPathComponent("corrupt_wkt.mbtiles")
+    let validFile = tempDirURL.appendingPathComponent("gated_valid.mbtiles")
+    try Data("stub".utf8).write(to: emptyWKTFile)
+    try Data("stub".utf8).write(to: corruptWKTFile)
+    try Data("stub".utf8).write(to: validFile)
+
+    let provider = GeoGarageOfflineTileProvider(
+      readerFactory: { _, _, _ in
+        XCTFail("coversTile must not eagerly open SQLCipher readers")
+        throw CaasError.fileSystemError(underlying: "Unexpected reader open")
+      }
+    )
+
+    let tileX = try XCTUnwrap(MBTilesCoordinateMath.tileX(longitude: -3.15, zoom: 15))
+    let tileY = try XCTUnwrap(MBTilesCoordinateMath.tileY(latitude: 47.32, zoom: 15))
+
+    // 1. Empty or corrupt boundsWKT must fail open (return false).
+    let invalidBoundsDownloads = [
+      OfflineChartDownload(
+        id: UUID(),
+        layerID: "shom",
+        layerName: "Empty WKT",
+        downloadDate: Date(),
+        relativePath: "\(testSubdirName)/\(emptyWKTFile.lastPathComponent)",
+        md5: "md5_empty_wkt",
+        zoomMax: 16,
+        boundsWKT: ""
+      ),
+      OfflineChartDownload(
+        id: UUID(),
+        layerID: "shom",
+        layerName: "Corrupt WKT",
+        downloadDate: Date(),
+        relativePath: "\(testSubdirName)/\(corruptWKTFile.lastPathComponent)",
+        md5: "md5_corrupt_wkt",
+        zoomMax: 16,
+        boundsWKT: "NOT_A_VALID_WKT_POLYGON"
+      )
+    ]
+    await provider.reloadDownloads(invalidBoundsDownloads, sharedSecret: "sec", customerID: "cust")
+
+    let coveredInvalidWKT = await provider.coversTile(layerID: "shom", z: 15, x: tileX, y: tileY)
+    XCTAssertFalse(coveredInvalidWKT, "Packages with empty or unparseable boundsWKT must fail open to network")
+
+    // 2. Startup sync gate: coversTile must suspend until reloadDownloads finishes.
+    provider.beginInitialSync()
+    let gatedCoverageTask = Task {
+      await provider.coversTile(layerID: "SHOM", z: 15, x: tileX, y: tileY)
+    }
+    let enteredGate = await waitUntil { provider.initialSyncWaiterCount == 1 }
+    XCTAssertTrue(enteredGate)
+
+    let validBox = GeographicBoundingBox(
+      southWest: CLLocationCoordinate2D(latitude: 47.20, longitude: -3.30),
+      northEast: CLLocationCoordinate2D(latitude: 47.45, longitude: -3.00)
+    )
+    let validDownload = OfflineChartDownload(
+      id: UUID(),
+      layerID: "shom",
+      layerName: "Valid Gated",
+      downloadDate: Date(),
+      relativePath: "\(testSubdirName)/\(validFile.lastPathComponent)",
+      md5: "md5_valid_gated",
+      zoomMax: 16,
+      boundsWKT: validBox.toWKT()
+    )
+    await provider.reloadDownloads([validDownload], sharedSecret: "sec", customerID: "cust")
+
+    let coveredAfterSync = await gatedCoverageTask.value
+    XCTAssertTrue(coveredAfterSync, "coversTile must unblock after initial sync and detect coverage")
 
     await provider.close()
   }

@@ -22,6 +22,8 @@ final class MockOfflineTileProvider: GeoGarageOfflineTileProviderProtocol, Senda
   private struct State: Sendable {
     var tiles: [String: Data] = [:]
     var hasPackagesByLayer: [String: Bool] = [:]
+    var coveredLayers: Set<String> = []
+    var coveredKeys: Set<String> = []
     var requestedKeys: [String] = []
   }
 
@@ -49,6 +51,28 @@ final class MockOfflineTileProvider: GeoGarageOfflineTileProviderProtocol, Senda
     }
   }
 
+  func setCoversAllTiles(_ covers: Bool, forLayerID layerID: String) {
+    let normalized = layerID.lowercased()
+    lock.withLock { state in
+      if covers {
+        state.coveredLayers.insert(normalized)
+      } else {
+        state.coveredLayers.remove(normalized)
+      }
+    }
+  }
+
+  func setCoversTile(_ covers: Bool, layerID: String, z: Int, x: Int, y: Int) {
+    let key = "\(layerID.lowercased())/\(z)/\(x)/\(y)"
+    lock.withLock { state in
+      if covers {
+        state.coveredKeys.insert(key)
+      } else {
+        state.coveredKeys.remove(key)
+      }
+    }
+  }
+
   var requestedKeys: [String] {
     lock.withLock { $0.requestedKeys }
   }
@@ -61,6 +85,14 @@ final class MockOfflineTileProvider: GeoGarageOfflineTileProviderProtocol, Senda
         return explicit
       }
       return state.tiles.keys.contains { $0.lowercased().hasPrefix(prefix) }
+    }
+  }
+
+  func coversTile(layerID: String, z: Int, x: Int, y: Int) async -> Bool {
+    let normalized = layerID.lowercased()
+    let key = "\(normalized)/\(z)/\(x)/\(y)"
+    return lock.withLock { state in
+      state.coveredLayers.contains(normalized) || state.coveredKeys.contains(key)
     }
   }
 

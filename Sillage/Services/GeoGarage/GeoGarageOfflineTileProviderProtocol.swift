@@ -16,6 +16,12 @@ protocol GeoGarageOfflineTileProviderProtocol: Sendable {
   /// Awaits startup sync if pending so cold-launch callers never miss local packages.
   func hasPackages(forLayerID layerID: String) async -> Bool
 
+  /// Returns `true` if a reusable downloaded offline package for `layerID` completely covers the
+  /// geographic footprint of tile `(z, x, y)` and was downloaded with `zoomMax >= z`.
+  /// Does not eagerly open unopened SQLCipher readers; returns `false` when bounds are absent
+  /// or when the tile straddles a package boundary (fail-open to network).
+  func coversTile(layerID: String, z: Int, x: Int, y: Int) async -> Bool
+
   /// Concurrently retrieves decrypted tile bytes for a given layer ID and XYZ coordinates.
   /// - Parameters:
   ///   - layerID: GeoGarage layer identifier (e.g. "shom", "ukho").
