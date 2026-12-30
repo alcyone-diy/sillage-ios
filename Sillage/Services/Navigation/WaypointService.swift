@@ -106,7 +106,9 @@ public final class WaypointService {
   /// Saves a waypoint.
   ///
   /// - Parameter detachingRoutePoints: `false` (default) makes the route points linked to this waypoint follow its new
-  ///   position and name. `true` keeps them exactly where they are and drops the link, so routes stay unchanged.
+  ///   position and name. `true` keeps them at their previous position and drops the link when the waypoint actually
+  ///   moved (`coordinateChanged`); ignored on metadata-only saves so an unchanged coordinate never silently detaches
+  ///   linked routes (including active routes).
   public func saveWaypoint(_ waypoint: Waypoint, detachingRoutePoints: Bool = false) async throws {
     _ = try await databaseManager.write { db in
       var coordinateChanged = false
@@ -129,7 +131,7 @@ public final class WaypointService {
 
       let record = WaypointRecord(domainModel: waypoint)
       try record.save(db)
-      if detachingRoutePoints {
+      if detachingRoutePoints, coordinateChanged {
         // Position and name were copied into the route point, so only the link has to go.
         try db.execute(
           sql: "UPDATE route_point SET waypoint_id = NULL WHERE waypoint_id = ?",

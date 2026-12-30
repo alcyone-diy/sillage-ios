@@ -312,7 +312,8 @@ public final class WaypointDetailViewModel {
   }
   
   /// Whether the edited coordinate differs at all from the persisted coordinate (including sub-meter edits).
-  /// Used to enforce `SAFETY_INVARIANTS.md` §4 locking on active `Go To` targets and waypoints linked to active routes.
+  /// Used both to enforce `SAFETY_INVARIANTS.md` §4 locking on active navigation targets / active-route waypoints
+  /// and to ask what inactive routes using this waypoint should do before saving any coordinate change.
   public var hasCoordinateChangedFromSavedPosition: Bool {
     guard let original = originalWaypoint,
           let coordinate = currentCoordinate else {
@@ -320,17 +321,6 @@ public final class WaypointDetailViewModel {
     }
     return original.coordinate.latitude != coordinate.latitude
       || original.coordinate.longitude != coordinate.longitude
-  }
-
-  /// Whether the edited position differs from the saved one by more than a route leg can resolve.
-  /// Used to ask what inactive routes using this waypoint should do before the move is saved.
-  public var hasMovedFromSavedPosition: Bool {
-    guard let original = originalWaypoint,
-          let coordinate = currentCoordinate,
-          let distance = original.coordinate.geodesicDistance(to: coordinate) else {
-      return false
-    }
-    return distance >= Route.minimumLegLength
   }
 
   /// - Parameter detachingRoutePoints: when `true`, routes using this waypoint keep their points where they are

@@ -68,7 +68,7 @@ struct WaypointDetailCoordinateEditingTests {
     vm.coordinateEditor.format = .ddm
 
     #expect(vm.isValid)
-    #expect(!vm.hasMovedFromSavedPosition)
+    #expect(!vm.hasCoordinateChangedFromSavedPosition)
 
     let current = try #require(vm.currentCoordinate)
     #expect(current.latitude == original.coordinate.latitude)
@@ -102,7 +102,7 @@ struct WaypointDetailCoordinateEditingTests {
     let movedPreview = try #require(service.editPreview)
     #expect(abs(movedPreview.coordinate.latitude - 47.25) < 1e-9)
     #expect(vm.isValid)
-    #expect(vm.hasMovedFromSavedPosition)
+    #expect(vm.hasCoordinateChangedFromSavedPosition)
 
     // Clear the latitude field mid-typing: validity drops, but the chart preview stays anchored at 47.25° N.
     vm.coordinateEditor.latDegreesText = ""
@@ -140,7 +140,7 @@ struct WaypointDetailCoordinateEditingTests {
     #expect(pasted)
     #expect(vm.coordinateEditor.format == .dms)
     #expect(vm.coordinateEditor.pasteFeedback == .pasted(.dms))
-    #expect(vm.hasMovedFromSavedPosition)
+    #expect(vm.hasCoordinateChangedFromSavedPosition)
 
     let editedPreview = try #require(service.editPreview)
     #expect(abs(editedPreview.coordinate.latitude - (48.0 + 23.0 / 60.0 + 15.0 / 3600.0)) < 1e-9)
@@ -150,7 +150,7 @@ struct WaypointDetailCoordinateEditingTests {
     #expect(!vm.isEditable)
     #expect(vm.name == original.name)
     #expect(vm.coordinateEditor.pasteFeedback == nil)
-    #expect(!vm.hasMovedFromSavedPosition)
+    #expect(!vm.hasCoordinateChangedFromSavedPosition)
     #expect(vm.coordinateEditor.latDegreesText == "46")
     #expect(vm.coordinateEditor.latMinutesText == "08")
     #expect(vm.coordinateEditor.latSecondsText == "16.1")
@@ -190,7 +190,7 @@ struct WaypointDetailCoordinateEditingTests {
     let preview = try #require(service.editPreview)
     #expect(preview.coordinate.latitude == crosshairCoordinate.latitude)
     #expect(preview.coordinate.longitude == crosshairCoordinate.longitude)
-    #expect(vm.hasMovedFromSavedPosition)
+    #expect(vm.hasCoordinateChangedFromSavedPosition)
   }
 
   @Test("Smart Paste publishes live draft waypoint and updates validity for new waypoints")
@@ -223,15 +223,15 @@ struct WaypointDetailCoordinateEditingTests {
     vm.coordinateEditor.format = .dd
     vm.coordinateEditor.latDegreesText = "47.12345"
     vm.coordinateEditor.lonDegreesText = "2.54321"
-    #expect(vm.hasMovedFromSavedPosition)
+    #expect(vm.hasCoordinateChangedFromSavedPosition)
 
     let saved = await vm.save()
     #expect(saved)
-    #expect(!vm.hasMovedFromSavedPosition)
+    #expect(!vm.hasCoordinateChangedFromSavedPosition)
 
     vm.coordinateEditor.format = .dms
     vm.coordinateEditor.format = .ddm
-    #expect(!vm.hasMovedFromSavedPosition)
+    #expect(!vm.hasCoordinateChangedFromSavedPosition)
   }
 
   @Test("Cancelling a modal mask session leaves draft, preview, and format untouched")
@@ -254,7 +254,7 @@ struct WaypointDetailCoordinateEditingTests {
 
     // Sheet Cancel dismisses without invoking onConfirm: viewModel state must remain unchanged.
     #expect(vm.coordinateEditor.format == .ddm)
-    #expect(!vm.hasMovedFromSavedPosition)
+    #expect(!vm.hasCoordinateChangedFromSavedPosition)
     let current = try #require(vm.currentCoordinate)
     #expect(current.latitude == original.coordinate.latitude)
     #expect(current.longitude == original.coordinate.longitude)
@@ -278,7 +278,7 @@ struct WaypointDetailCoordinateEditingTests {
     vm.coordinateEditor.setCoordinate(unchangedCoord, format: formatOnlyController.format, notify: true)
 
     #expect(vm.coordinateEditor.format == .dms)
-    #expect(!vm.hasMovedFromSavedPosition)
+    #expect(!vm.hasCoordinateChangedFromSavedPosition)
     #expect(vm.currentCoordinate?.latitude == original.coordinate.latitude)
     #expect(vm.currentCoordinate?.longitude == original.coordinate.longitude)
 
@@ -293,7 +293,7 @@ struct WaypointDetailCoordinateEditingTests {
 
     #expect(vm.coordinateEditor.format == .dd)
     #expect(vm.isValid)
-    #expect(vm.hasMovedFromSavedPosition)
+    #expect(vm.hasCoordinateChangedFromSavedPosition)
     let preview = try #require(service.editPreview)
     #expect(abs(preview.coordinate.latitude - 48.39) < 1e-9)
     #expect(abs(preview.coordinate.longitude - (-4.486)) < 1e-9)
@@ -342,7 +342,7 @@ struct WaypointDetailCoordinateEditingTests {
     vm.coordinateEditor.setCoordinate(committedCoord, format: controller.format, notify: true)
 
     #expect(vm.isValid)
-    #expect(vm.hasMovedFromSavedPosition)
+    #expect(vm.hasCoordinateChangedFromSavedPosition)
 
     let current = try #require(vm.currentCoordinate)
     #expect(abs(current.latitude - 47.25) < 1e-9)

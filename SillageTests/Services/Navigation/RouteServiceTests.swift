@@ -572,6 +572,64 @@ struct RouteServiceTests {
     #expect(detachedRoute.points[1].waypointID == nil)
   }
 
+  @Test("Sub-meter coordinate edit on an inactive route propagates or detaches explicitly without a 1 m deadband")
+  func subMeterMoveOnInactiveRoutePropagatesOrDetachesExplicitly() async throws {
+    let (service, waypoints, db) = try await makeSUT()
+    let waypoint = Waypoint(id: "wpt-submeter", name: "Bouée Fine", coordinate: Self.ileDeRe)
+    try await waypoints.saveWaypoint(waypoint)
+
+    let route = try await service.createRoute(points: [
+      RoutePoint(id: "p-start", coordinate: Self.laRochelle),
+      RoutePoint(linkedTo: waypoint, id: "p-linked")
+    ])
+
+    // 1. Sub-meter shift (~0.22 m) with `detachingRoutePoints: false` propagates to the inactive route.
+    let subMeterCoord1 = CLLocationCoordinate2D(
+      latitude: Self.ileDeRe.latitude + 0.000002,
+      longitude: Self.ileDeRe.longitude
+    )
+    let moved1 = Waypoint(id: waypoint.id, name: waypoint.name, coordinate: subMeterCoord1)
+    try await waypoints.saveWaypoint(moved1, detachingRoutePoints: false)
+
+    try await waitUntil { service.route(id: route.id)?.points.last?.coordinate == subMeterCoord1 }
+    #expect(service.route(id: route.id)?.points.last?.waypointID == waypoint.id)
+
+    // 2. Another sub-meter shift (~0.22 m) with `detachingRoutePoints: true` keeps the route at `subMeterCoord1` and detaches.
+    let subMeterCoord2 = CLLocationCoordinate2D(
+      latitude: subMeterCoord1.latitude + 0.000002,
+      longitude: subMeterCoord1.longitude
+    )
+    let moved2 = Waypoint(id: waypoint.id, name: waypoint.name, coordinate: subMeterCoord2)
+    try await waypoints.saveWaypoint(moved2, detachingRoutePoints: true)
+
+    let persistedWaypoint = try #require(try await waypoints.fetchWaypoint(id: waypoint.id))
+    #expect(persistedWaypoint.coordinate == subMeterCoord2)
+    let storedRoute = try #require(try await db.reader.read { try RouteRecord.fetchDomainRoute($0, id: route.id) })
+    #expect(storedRoute.points[1].coordinate == subMeterCoord1)
+    #expect(storedRoute.points[1].waypointID == nil)
+  }
+
+  @Test("detachingRoutePoints is ignored when coordinates did not change so linked routes are never silently detached")
+  func detachingRoutePointsIgnoredWithoutCoordinateChange() async throws {
+    let (service, waypoints, db) = try await makeSUT()
+    let waypoint = Waypoint(id: "wpt-nodetach", name: "Bouée Est", coordinate: Self.ileDeRe)
+    try await waypoints.saveWaypoint(waypoint)
+
+    let route = try await service.createRoute(points: [
+      RoutePoint(id: "p-start", coordinate: Self.laRochelle),
+      RoutePoint(linkedTo: waypoint, id: "p-linked")
+    ])
+
+    let renamedSameCoord = Waypoint(id: waypoint.id, name: "Bouée Est Renommée", coordinate: Self.ileDeRe)
+    try await waypoints.saveWaypoint(renamedSameCoord, detachingRoutePoints: true)
+
+    let storedRoute = try #require(try await db.reader.read { try RouteRecord.fetchDomainRoute($0, id: route.id) })
+    #expect(storedRoute.points[1].waypointID == waypoint.id)
+    #expect(storedRoute.points[1].coordinate == Self.ileDeRe)
+    #expect(storedRoute.points[1].name == "Bouée Est Renommée")
+    try await waitUntil { service.route(id: route.id)?.points.last?.name == "Bouée Est Renommée" }
+  }
+
   // MARK: - Schema constraints
 
   @Test("route_point rejects out-of-range coordinates and duplicate sort orders")

@@ -93,16 +93,14 @@ struct WaypointDetailViewModelTests {
 
     sut.isEditable = true
     #expect(!sut.hasCoordinateChangedFromSavedPosition)
-    #expect(!sut.hasMovedFromSavedPosition)
 
-    // Sub-meter (~0.22 m) shift: below 1.0 m route-leg threshold, still flagged as a coordinate change.
+    // Sub-meter (~0.22 m) shift is still flagged as a coordinate change (no 1 m deadband).
     let subMeter = CLLocationCoordinate2D(
       latitude: waypoint.coordinate.latitude + 0.000002,
       longitude: waypoint.coordinate.longitude
     )
     sut.updateCoordinate(subMeter)
     #expect(sut.hasCoordinateChangedFromSavedPosition)
-    #expect(!sut.hasMovedFromSavedPosition)
 
     let saved = await sut.save()
     #expect(!saved)

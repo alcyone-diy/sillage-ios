@@ -254,6 +254,7 @@ struct WaypointDetailView: View {
     .onChange(of: isPositionLocked) { _, locked in
       guard locked, viewModel.isEditable else { return }
       showCoordinateEditor = false
+      showMoveConfirmation = false
       // Always re-anchor to the saved coordinate (even if the user cleared a coordinate field mid-typing so
       // `currentCoordinate == nil`), keeping Save usable for metadata-only edits.
       viewModel.resetCoordinateToSaved()
@@ -333,7 +334,7 @@ struct WaypointDetailView: View {
   // MARK: - Save & Route Usage
 
   /// Moving a waypoint used by active navigation is blocked (`SAFETY_INVARIANTS.md` §4); moving one used by
-  /// inactive routes is never silent: the user chooses whether those routes follow it.
+  /// inactive routes is never silent: any coordinate change asks whether those routes follow it.
   private func requestSave() {
     if let id = viewModel.editingWaypointID, viewModel.hasCoordinateChangedFromSavedPosition {
       if viewModel.isGoTo {
@@ -348,15 +349,13 @@ struct WaypointDetailView: View {
         )
         return
       }
+      if !routeService.routes(using: id).isEmpty {
+        showMoveConfirmation = true
+        return
+      }
     }
 
-    if let id = viewModel.editingWaypointID,
-       viewModel.hasMovedFromSavedPosition,
-       !routeService.routes(using: id).isEmpty {
-      showMoveConfirmation = true
-    } else {
-      save(detachingRoutePoints: false)
-    }
+    save(detachingRoutePoints: false)
   }
 
   private func save(detachingRoutePoints: Bool) {
