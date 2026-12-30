@@ -12,7 +12,7 @@ import CoreLocation
 import Foundation
 import Testing
 
-/// Strongly-typed Swift `Decodable` mirror of `golden-vectors.json` (schema v4).
+/// Strongly-typed Swift `Decodable` mirror of `golden-vectors.json` (schema v5).
 /// Every suite is decoded directly by standard `JSONDecoder` with zero wildcards and no custom per-vector switches.
 struct GoldenTestVectorsFile: Decodable, Sendable {
   let schemaVersion: Int
@@ -46,6 +46,8 @@ struct GoldenTestSuites: Decodable, Sendable {
   let solarEphemeris: [GoldenSolarEphemerisVector]
   let mbtilesPointProjection: [GoldenMbtilesPointProjectionVector]
   let mbtilesBoundsTiles: [GoldenMbtilesBoundsTilesVector]
+  let mbtilesTileBounds: [GoldenMbtilesTileBoundsVector]
+  let boundingBoxContains: [GoldenBoundingBoxContainsVector]
   let tileOverzoomCrop: [GoldenTileOverzoomCropVector]
   let geogarageKeyDerivation: [GoldenGeoGarageKeyDerivationVector]
   let coordinateStructuredParse: [GoldenCoordinateStructuredParseVector]
@@ -76,6 +78,8 @@ struct GoldenTestSuites: Decodable, Sendable {
     case solarEphemeris = "solar_ephemeris"
     case mbtilesPointProjection = "mbtiles_point_projection"
     case mbtilesBoundsTiles = "mbtiles_bounds_tiles"
+    case mbtilesTileBounds = "mbtiles_tile_bounds"
+    case boundingBoxContains = "bounding_box_contains"
     case tileOverzoomCrop = "tile_overzoom_crop"
     case geogarageKeyDerivation = "geogarage_key_derivation"
     case coordinateStructuredParse = "coordinate_structured_parse"
@@ -136,6 +140,28 @@ struct GoldenFloatInput: Decodable, Sendable {
     case .posInfinity: return .infinity
     case .negInfinity: return -.infinity
     }
+  }
+}
+
+struct GoldenRawBoundingBox: Decodable, Sendable {
+  let southWestLat: GoldenFloatInput
+  let southWestLon: GoldenFloatInput
+  let northEastLat: GoldenFloatInput
+  let northEastLon: GoldenFloatInput
+
+  enum CodingKeys: String, CodingKey {
+    case southWestLat = "south_west_lat"
+    case southWestLon = "south_west_lon"
+    case northEastLat = "north_east_lat"
+    case northEastLon = "north_east_lon"
+  }
+
+  var southWestCoordinate: CLLocationCoordinate2D {
+    CLLocationCoordinate2D(latitude: southWestLat.doubleValue, longitude: southWestLon.doubleValue)
+  }
+
+  var northEastCoordinate: CLLocationCoordinate2D {
+    CLLocationCoordinate2D(latitude: northEastLat.doubleValue, longitude: northEastLon.doubleValue)
   }
 }
 
@@ -516,6 +542,41 @@ struct GoldenMbtilesBoundsTilesVector: Decodable, Sendable {
     case clampLatitude = "clamp_latitude"
     case expectedTileCount = "expected_tile_count"
     case expectedXColumns = "expected_x_columns"
+  }
+}
+
+struct GoldenMbtilesTileBoundsVector: Decodable, Sendable {
+  let id: String
+  let description: String
+  let conformanceBasis: GoldenConformanceBasis
+  let zoom: Int
+  let x: Int
+  let y: Int
+  let expectedSouthWest: GoldenCoordinate?
+  let expectedNorthEast: GoldenCoordinate?
+  let toleranceDeg: Double?
+
+  enum CodingKeys: String, CodingKey {
+    case id, description, zoom, x, y
+    case conformanceBasis = "conformance_basis"
+    case expectedSouthWest = "expected_south_west"
+    case expectedNorthEast = "expected_north_east"
+    case toleranceDeg = "tolerance_deg"
+  }
+}
+
+struct GoldenBoundingBoxContainsVector: Decodable, Sendable {
+  let id: String
+  let description: String
+  let conformanceBasis: GoldenConformanceBasis
+  let outer: GoldenRawBoundingBox
+  let inner: GoldenRawBoundingBox
+  let expectedContains: Bool
+
+  enum CodingKeys: String, CodingKey {
+    case id, description, outer, inner
+    case conformanceBasis = "conformance_basis"
+    case expectedContains = "expected_contains"
   }
 }
 
@@ -1105,7 +1166,7 @@ struct GoldenBarometerScenarioVector: Decodable, Sendable {
 private final class GoldenVectorsBundleFinder {}
 
 enum GoldenTestVectorsFixture {
-  static let expectedSchemaVersion = 4
+  static let expectedSchemaVersion = 5
 
   /// Resolves `golden-vectors.json` from the `SillageTests` test bundle (with a same-folder
   /// `#filePath` fallback for non-bundled test runners).

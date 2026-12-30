@@ -168,6 +168,40 @@ struct GoldenEarthAndCartographyTests {
     }
   }
 
+  @Test("MBTiles inverse tile bounds vectors")
+  func mbtilesTileBounds() throws {
+    let vectors = try GoldenTestVectorsFixture.load().suites.mbtilesTileBounds
+    #expect(!vectors.isEmpty)
+
+    for v in vectors {
+      let actual = MBTilesCoordinateMath.tileBounds(zoom: v.zoom, x: v.x, y: v.y)
+      if let expectedSW = v.expectedSouthWest,
+         let expectedNE = v.expectedNorthEast,
+         let tol = v.toleranceDeg {
+        let bounds = try #require(actual, "[\(v.id)] expected tile bounds, got nil")
+        #expect(abs(bounds.southWest.latitude - expectedSW.latDeg) <= tol, "[\(v.id)] SW lat mismatch")
+        #expect(abs(bounds.southWest.longitude - expectedSW.lonDeg) <= tol, "[\(v.id)] SW lon mismatch")
+        #expect(abs(bounds.northEast.latitude - expectedNE.latDeg) <= tol, "[\(v.id)] NE lat mismatch")
+        #expect(abs(bounds.northEast.longitude - expectedNE.lonDeg) <= tol, "[\(v.id)] NE lon mismatch")
+      } else {
+        #expect(actual == nil, "[\(v.id)] expected nil tile bounds, got \(String(describing: actual))")
+      }
+    }
+  }
+
+  @Test("Geographic bounding box strict containment vectors (including ±180° anti-meridian)")
+  func boundingBoxContains() throws {
+    let vectors = try GoldenTestVectorsFixture.load().suites.boundingBoxContains
+    #expect(!vectors.isEmpty)
+
+    for v in vectors {
+      let outer = GeographicBoundingBox(southWest: v.outer.southWestCoordinate, northEast: v.outer.northEastCoordinate)
+      let inner = GeographicBoundingBox(southWest: v.inner.southWestCoordinate, northEast: v.inner.northEastCoordinate)
+      let actual = outer.contains(inner)
+      #expect(actual == v.expectedContains, "[\(v.id)] expected contains=\(v.expectedContains), got \(actual)")
+    }
+  }
+
   @Test("Local ancestor overzoom crop geometry vectors")
   func tileOverzoomCrop() throws {
     let vectors = try GoldenTestVectorsFixture.load().suites.tileOverzoomCrop

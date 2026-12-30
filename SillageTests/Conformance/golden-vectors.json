@@ -1,7 +1,7 @@
 {
   "$schema": "./golden-vectors.schema.json",
-  "schema_version": 4,
-  "vectors_version": 6,
+  "schema_version": 5,
+  "vectors_version": 7,
   "title": "Golden Test Vectors — Alcyone Sillage",
   "description": "Strict platform-agnostic conformance oracle for iOS (Swift Codable) and Android (Kotlin kotlinx.serialization). Every suite is a homogeneous flat array with explicit physical units, UTC timestamps, numeric tolerances, and zero-wildcard black-box scenario states.",
   "conventions": {
@@ -2082,6 +2082,375 @@
         "clamp_latitude": true,
         "expected_tile_count": 4,
         "expected_x_columns": null
+      }
+    ],
+    "mbtiles_tile_bounds": [
+      {
+        "id": "tile_bounds_01_z0_world",
+        "description": "Zoom 0 single tile (0, 0) spans full longitude [-180, 180] and Web Mercator latitude limits ±85.051128779807 deg.",
+        "source_test": "SillageTests/Core/Cartography/MBTilesCoordinateMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §3 (Strictly-covered offline zone tile bounds)",
+        "zoom": 0,
+        "x": 0,
+        "y": 0,
+        "expected_south_west": { "lat_deg": -85.051128779807, "lon_deg": -180.0 },
+        "expected_north_east": { "lat_deg": 85.051128779807, "lon_deg": 180.0 },
+        "tolerance_deg": 1e-9
+      },
+      {
+        "id": "tile_bounds_02_z1_se_quadrant",
+        "description": "Zoom 1 SE quadrant tile (1, 1) spans [0, 180] deg longitude and [-85.051128779807, 0] deg latitude.",
+        "source_test": "SillageTests/Core/Cartography/MBTilesCoordinateMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "zoom": 1,
+        "x": 1,
+        "y": 1,
+        "expected_south_west": { "lat_deg": -85.051128779807, "lon_deg": 0.0 },
+        "expected_north_east": { "lat_deg": 0.0, "lon_deg": 180.0 },
+        "tolerance_deg": 1e-9
+      },
+      {
+        "id": "tile_bounds_03_z12_mid_latitude",
+        "description": "Mid-latitude zoom 12 tile (2048, 1360) inverse Web Mercator projection matches exact WGS-84 bounds.",
+        "source_test": "SillageTests/Core/Cartography/MBTilesCoordinateMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "zoom": 12,
+        "x": 2048,
+        "y": 1360,
+        "expected_south_west": { "lat_deg": 51.563412328676, "lon_deg": 0.0 },
+        "expected_north_east": { "lat_deg": 51.618016548774, "lon_deg": 0.087890625 },
+        "tolerance_deg": 1e-9
+      },
+      {
+        "id": "tile_bounds_04_z15_antimeridian_west_edge",
+        "description": "Rightmost column at z=15 (x=32767) ends exactly at +180.0 deg longitude west of the anti-meridian.",
+        "source_test": "SillageTests/Services/GeoGarage/GeoGarageOfflineTileProviderTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §4 (Anti-meridian ±180° continuity)",
+        "zoom": 15,
+        "x": 32767,
+        "y": 17947,
+        "expected_south_west": { "lat_deg": -16.930705098766, "lon_deg": 179.989013671875 },
+        "expected_north_east": { "lat_deg": -16.920194650444, "lon_deg": 180.0 },
+        "tolerance_deg": 1e-9
+      },
+      {
+        "id": "tile_bounds_05_z15_antimeridian_east_edge",
+        "description": "Leftmost column at z=15 (x=0) starts exactly at -180.0 deg longitude east of the anti-meridian.",
+        "source_test": "SillageTests/Services/GeoGarage/GeoGarageOfflineTileProviderTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §4 (Anti-meridian ±180° continuity)",
+        "zoom": 15,
+        "x": 0,
+        "y": 17947,
+        "expected_south_west": { "lat_deg": -16.930705098766, "lon_deg": -180.0 },
+        "expected_north_east": { "lat_deg": -16.920194650444, "lon_deg": -179.989013671875 },
+        "tolerance_deg": 1e-9
+      },
+      {
+        "id": "tile_bounds_06_invalid_negative_zoom",
+        "description": "Negative zoom returns null tile bounds.",
+        "source_test": "SillageTests/Core/Cartography/MBTilesCoordinateMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "zoom": -1,
+        "x": 0,
+        "y": 0,
+        "expected_south_west": null,
+        "expected_north_east": null,
+        "tolerance_deg": null
+      },
+      {
+        "id": "tile_bounds_07_invalid_zoom_exceeds_30",
+        "description": "Zoom above 30 returns null tile bounds to prevent bit-shift overflow.",
+        "source_test": "SillageTests/Core/Cartography/MBTilesCoordinateMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "zoom": 31,
+        "x": 0,
+        "y": 0,
+        "expected_south_west": null,
+        "expected_north_east": null,
+        "tolerance_deg": null
+      },
+      {
+        "id": "tile_bounds_08_invalid_x_out_of_range",
+        "description": "Tile X index equal to 2^zoom returns null tile bounds.",
+        "source_test": "SillageTests/Core/Cartography/MBTilesCoordinateMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "zoom": 2,
+        "x": 4,
+        "y": 0,
+        "expected_south_west": null,
+        "expected_north_east": null,
+        "tolerance_deg": null
+      },
+      {
+        "id": "tile_bounds_09_invalid_y_out_of_range",
+        "description": "Tile Y index equal to 2^zoom returns null tile bounds.",
+        "source_test": "SillageTests/Core/Cartography/MBTilesCoordinateMathTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "zoom": 2,
+        "x": 0,
+        "y": 4,
+        "expected_south_west": null,
+        "expected_north_east": null,
+        "tolerance_deg": null
+      }
+    ],
+    "bounding_box_contains": [
+      {
+        "id": "bbox_contains_01_interior",
+        "description": "Standard bounding box strictly contains an interior bounding box.",
+        "source_test": "SillageTests/Core/Location/Models/GeographicBoundingBoxTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §3 (Strictly-covered offline zone containment)",
+        "outer": {
+          "south_west_lat": { "kind": "finite", "value_deg": 47.0 },
+          "south_west_lon": { "kind": "finite", "value_deg": -4.0 },
+          "north_east_lat": { "kind": "finite", "value_deg": 48.0 },
+          "north_east_lon": { "kind": "finite", "value_deg": -3.0 }
+        },
+        "inner": {
+          "south_west_lat": { "kind": "finite", "value_deg": 47.2 },
+          "south_west_lon": { "kind": "finite", "value_deg": -3.8 },
+          "north_east_lat": { "kind": "finite", "value_deg": 47.8 },
+          "north_east_lon": { "kind": "finite", "value_deg": -3.2 }
+        },
+        "expected_contains": true
+      },
+      {
+        "id": "bbox_contains_02_identical",
+        "description": "Bounding box contains an identical bounding box (inclusive edge equality).",
+        "source_test": "SillageTests/Core/Location/Models/GeographicBoundingBoxTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "outer": {
+          "south_west_lat": { "kind": "finite", "value_deg": 47.0 },
+          "south_west_lon": { "kind": "finite", "value_deg": -4.0 },
+          "north_east_lat": { "kind": "finite", "value_deg": 48.0 },
+          "north_east_lon": { "kind": "finite", "value_deg": -3.0 }
+        },
+        "inner": {
+          "south_west_lat": { "kind": "finite", "value_deg": 47.0 },
+          "south_west_lon": { "kind": "finite", "value_deg": -4.0 },
+          "north_east_lat": { "kind": "finite", "value_deg": 48.0 },
+          "north_east_lon": { "kind": "finite", "value_deg": -3.0 }
+        },
+        "expected_contains": true
+      },
+      {
+        "id": "bbox_contains_03_straddling_west_border",
+        "description": "Bounding box rejects a tile straddling its western border (fail-open to network).",
+        "source_test": "SillageTests/Core/Location/Models/GeographicBoundingBoxTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §3 (Strictly-covered offline zone containment)",
+        "outer": {
+          "south_west_lat": { "kind": "finite", "value_deg": 47.0 },
+          "south_west_lon": { "kind": "finite", "value_deg": -4.0 },
+          "north_east_lat": { "kind": "finite", "value_deg": 48.0 },
+          "north_east_lon": { "kind": "finite", "value_deg": -3.0 }
+        },
+        "inner": {
+          "south_west_lat": { "kind": "finite", "value_deg": 47.2 },
+          "south_west_lon": { "kind": "finite", "value_deg": -4.05 },
+          "north_east_lat": { "kind": "finite", "value_deg": 47.8 },
+          "north_east_lon": { "kind": "finite", "value_deg": -3.95 }
+        },
+        "expected_contains": false
+      },
+      {
+        "id": "bbox_contains_04_outside",
+        "description": "Bounding box rejects a disjoint exterior bounding box.",
+        "source_test": "SillageTests/Core/Location/Models/GeographicBoundingBoxTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "outer": {
+          "south_west_lat": { "kind": "finite", "value_deg": 47.0 },
+          "south_west_lon": { "kind": "finite", "value_deg": -4.0 },
+          "north_east_lat": { "kind": "finite", "value_deg": 48.0 },
+          "north_east_lon": { "kind": "finite", "value_deg": -3.0 }
+        },
+        "inner": {
+          "south_west_lat": { "kind": "finite", "value_deg": 47.2 },
+          "south_west_lon": { "kind": "finite", "value_deg": -2.9 },
+          "north_east_lat": { "kind": "finite", "value_deg": 47.8 },
+          "north_east_lon": { "kind": "finite", "value_deg": -2.5 }
+        },
+        "expected_contains": false
+      },
+      {
+        "id": "bbox_contains_05_antimeridian_west_tile",
+        "description": "Anti-meridian-crossing package [179, -179] contains a tile ending at +180.0 deg on its west side.",
+        "source_test": "SillageTests/Core/Location/Models/GeographicBoundingBoxTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §4 (Anti-meridian ±180° continuity)",
+        "outer": {
+          "south_west_lat": { "kind": "finite", "value_deg": -18.0 },
+          "south_west_lon": { "kind": "finite", "value_deg": 179.0 },
+          "north_east_lat": { "kind": "finite", "value_deg": -16.0 },
+          "north_east_lon": { "kind": "finite", "value_deg": -179.0 }
+        },
+        "inner": {
+          "south_west_lat": { "kind": "finite", "value_deg": -17.5 },
+          "south_west_lon": { "kind": "finite", "value_deg": 179.5 },
+          "north_east_lat": { "kind": "finite", "value_deg": -16.5 },
+          "north_east_lon": { "kind": "finite", "value_deg": 180.0 }
+        },
+        "expected_contains": true
+      },
+      {
+        "id": "bbox_contains_06_antimeridian_east_tile",
+        "description": "Anti-meridian-crossing package [179, -179] contains a tile starting at -180.0 deg on its east side.",
+        "source_test": "SillageTests/Core/Location/Models/GeographicBoundingBoxTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §4 (Anti-meridian ±180° continuity)",
+        "outer": {
+          "south_west_lat": { "kind": "finite", "value_deg": -18.0 },
+          "south_west_lon": { "kind": "finite", "value_deg": 179.0 },
+          "north_east_lat": { "kind": "finite", "value_deg": -16.0 },
+          "north_east_lon": { "kind": "finite", "value_deg": -179.0 }
+        },
+        "inner": {
+          "south_west_lat": { "kind": "finite", "value_deg": -17.5 },
+          "south_west_lon": { "kind": "finite", "value_deg": -180.0 },
+          "north_east_lat": { "kind": "finite", "value_deg": -16.5 },
+          "north_east_lon": { "kind": "finite", "value_deg": -179.5 }
+        },
+        "expected_contains": true
+      },
+      {
+        "id": "bbox_contains_07_antimeridian_crossing_interior",
+        "description": "Anti-meridian-crossing package [179, -179] contains a smaller anti-meridian-crossing box [179.5, -179.5].",
+        "source_test": "SillageTests/Core/Location/Models/GeographicBoundingBoxTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §4 (Anti-meridian ±180° continuity)",
+        "outer": {
+          "south_west_lat": { "kind": "finite", "value_deg": -18.0 },
+          "south_west_lon": { "kind": "finite", "value_deg": 179.0 },
+          "north_east_lat": { "kind": "finite", "value_deg": -16.0 },
+          "north_east_lon": { "kind": "finite", "value_deg": -179.0 }
+        },
+        "inner": {
+          "south_west_lat": { "kind": "finite", "value_deg": -17.5 },
+          "south_west_lon": { "kind": "finite", "value_deg": 179.5 },
+          "north_east_lat": { "kind": "finite", "value_deg": -16.5 },
+          "north_east_lon": { "kind": "finite", "value_deg": -179.5 }
+        },
+        "expected_contains": true
+      },
+      {
+        "id": "bbox_contains_08_antimeridian_straddling_border",
+        "description": "Anti-meridian-crossing package [179, -179] rejects a tile straddling its western +179 deg border.",
+        "source_test": "SillageTests/Core/Location/Models/GeographicBoundingBoxTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §4 (Anti-meridian ±180° continuity)",
+        "outer": {
+          "south_west_lat": { "kind": "finite", "value_deg": -18.0 },
+          "south_west_lon": { "kind": "finite", "value_deg": 179.0 },
+          "north_east_lat": { "kind": "finite", "value_deg": -16.0 },
+          "north_east_lon": { "kind": "finite", "value_deg": -179.0 }
+        },
+        "inner": {
+          "south_west_lat": { "kind": "finite", "value_deg": -17.5 },
+          "south_west_lon": { "kind": "finite", "value_deg": 178.9 },
+          "north_east_lat": { "kind": "finite", "value_deg": -16.5 },
+          "north_east_lon": { "kind": "finite", "value_deg": 179.1 }
+        },
+        "expected_contains": false
+      },
+      {
+        "id": "bbox_contains_09_antimeridian_rejects_full_world",
+        "description": "Anti-meridian-crossing package [179, -179] rejects a full-longitude [-180, 180] tile (e.g. z=0).",
+        "source_test": "SillageTests/Core/Location/Models/GeographicBoundingBoxTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "safety_invariant": "SAFETY_INVARIANTS.md §4 (Anti-meridian ±180° continuity)",
+        "outer": {
+          "south_west_lat": { "kind": "finite", "value_deg": -18.0 },
+          "south_west_lon": { "kind": "finite", "value_deg": 179.0 },
+          "north_east_lat": { "kind": "finite", "value_deg": -16.0 },
+          "north_east_lon": { "kind": "finite", "value_deg": -179.0 }
+        },
+        "inner": {
+          "south_west_lat": { "kind": "finite", "value_deg": -17.5 },
+          "south_west_lon": { "kind": "finite", "value_deg": -180.0 },
+          "north_east_lat": { "kind": "finite", "value_deg": -16.5 },
+          "north_east_lon": { "kind": "finite", "value_deg": 180.0 }
+        },
+        "expected_contains": false
+      },
+      {
+        "id": "bbox_contains_10_inverted_outer_latitude",
+        "description": "Outer box with inverted latitudes (southWest.lat > northEast.lat) returns false.",
+        "source_test": "SillageTests/Core/Location/Models/GeographicBoundingBoxTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "outer": {
+          "south_west_lat": { "kind": "finite", "value_deg": 48.0 },
+          "south_west_lon": { "kind": "finite", "value_deg": -4.0 },
+          "north_east_lat": { "kind": "finite", "value_deg": 47.0 },
+          "north_east_lon": { "kind": "finite", "value_deg": -3.0 }
+        },
+        "inner": {
+          "south_west_lat": { "kind": "finite", "value_deg": 47.2 },
+          "south_west_lon": { "kind": "finite", "value_deg": -3.8 },
+          "north_east_lat": { "kind": "finite", "value_deg": 47.8 },
+          "north_east_lon": { "kind": "finite", "value_deg": -3.2 }
+        },
+        "expected_contains": false
+      },
+      {
+        "id": "bbox_contains_11_inverted_inner_latitude",
+        "description": "Inner box with inverted latitudes (southWest.lat > northEast.lat) returns false.",
+        "source_test": "SillageTests/Core/Location/Models/GeographicBoundingBoxTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "outer": {
+          "south_west_lat": { "kind": "finite", "value_deg": 47.0 },
+          "south_west_lon": { "kind": "finite", "value_deg": -4.0 },
+          "north_east_lat": { "kind": "finite", "value_deg": 48.0 },
+          "north_east_lon": { "kind": "finite", "value_deg": -3.0 }
+        },
+        "inner": {
+          "south_west_lat": { "kind": "finite", "value_deg": 47.8 },
+          "south_west_lon": { "kind": "finite", "value_deg": -3.8 },
+          "north_east_lat": { "kind": "finite", "value_deg": 47.2 },
+          "north_east_lon": { "kind": "finite", "value_deg": -3.2 }
+        },
+        "expected_contains": false
+      },
+      {
+        "id": "bbox_contains_12_invalid_inner_nan",
+        "description": "Inner box containing NaN latitude is rejected as invalid.",
+        "source_test": "SillageTests/Core/Location/Models/GeographicBoundingBoxTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "outer": {
+          "south_west_lat": { "kind": "finite", "value_deg": 47.0 },
+          "south_west_lon": { "kind": "finite", "value_deg": -4.0 },
+          "north_east_lat": { "kind": "finite", "value_deg": 48.0 },
+          "north_east_lon": { "kind": "finite", "value_deg": -3.0 }
+        },
+        "inner": {
+          "south_west_lat": { "kind": "nan", "value_deg": null },
+          "south_west_lon": { "kind": "finite", "value_deg": -3.8 },
+          "north_east_lat": { "kind": "finite", "value_deg": 47.8 },
+          "north_east_lon": { "kind": "finite", "value_deg": -3.2 }
+        },
+        "expected_contains": false
+      },
+      {
+        "id": "bbox_contains_13_invalid_inner_out_of_range_lat",
+        "description": "Inner box containing latitude > 90 deg is rejected as invalid.",
+        "source_test": "SillageTests/Core/Location/Models/GeographicBoundingBoxTests.swift",
+        "conformance_basis": "verified_in_tests",
+        "outer": {
+          "south_west_lat": { "kind": "finite", "value_deg": 47.0 },
+          "south_west_lon": { "kind": "finite", "value_deg": -4.0 },
+          "north_east_lat": { "kind": "finite", "value_deg": 48.0 },
+          "north_east_lon": { "kind": "finite", "value_deg": -3.0 }
+        },
+        "inner": {
+          "south_west_lat": { "kind": "finite", "value_deg": 47.2 },
+          "south_west_lon": { "kind": "finite", "value_deg": -3.8 },
+          "north_east_lat": { "kind": "finite", "value_deg": 95.0 },
+          "north_east_lon": { "kind": "finite", "value_deg": -3.2 }
+        },
+        "expected_contains": false
       }
     ],
     "tile_overzoom_crop": [

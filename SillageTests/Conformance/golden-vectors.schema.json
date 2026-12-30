@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://alcyone.local/sillage/golden-vectors.schema.json",
-  "title": "Alcyone Sillage Golden Test Vectors (Schema v4)",
+  "title": "Alcyone Sillage Golden Test Vectors (Schema v5)",
   "description": "Strict cross-platform conformance oracle schema for iOS (Swift Codable) and Android (Kotlin kotlinx.serialization). Every suite is a homogeneous flat array with explicit physical units, numeric tolerances, and zero-wildcard scenario assertions (null always means expected nil/absent).",
   "type": "object",
   "additionalProperties": false,
@@ -21,7 +21,7 @@
     },
     "schema_version": {
       "type": "integer",
-      "const": 4,
+      "const": 5,
       "description": "Monotonically incremented integer bumped on structural schema changes."
     },
     "vectors_version": {
@@ -265,6 +265,8 @@
         "solar_ephemeris",
         "mbtiles_point_projection",
         "mbtiles_bounds_tiles",
+        "mbtiles_tile_bounds",
+        "bounding_box_contains",
         "tile_overzoom_crop",
         "geogarage_key_derivation",
         "coordinate_structured_parse",
@@ -295,6 +297,8 @@
         "solar_ephemeris": { "type": "array", "items": { "$ref": "#/$defs/SolarEphemerisVector" } },
         "mbtiles_point_projection": { "type": "array", "items": { "$ref": "#/$defs/MbtilesPointProjectionVector" } },
         "mbtiles_bounds_tiles": { "type": "array", "items": { "$ref": "#/$defs/MbtilesBoundsTilesVector" } },
+        "mbtiles_tile_bounds": { "type": "array", "items": { "$ref": "#/$defs/MbtilesTileBoundsVector" } },
+        "bounding_box_contains": { "type": "array", "items": { "$ref": "#/$defs/BoundingBoxContainsVector" } },
         "tile_overzoom_crop": { "type": "array", "items": { "$ref": "#/$defs/TileOverzoomCropVector" } },
         "geogarage_key_derivation": { "type": "array", "items": { "$ref": "#/$defs/GeoGarageKeyDerivationVector" } },
         "coordinate_structured_parse": { "type": "array", "items": { "$ref": "#/$defs/CoordinateStructuredParseVector" } },
@@ -363,6 +367,17 @@
       "properties": {
         "kind": { "enum": ["finite", "nan", "pos_infinity", "neg_infinity"] },
         "value_deg": { "type": ["number", "null"] }
+      }
+    },
+    "RawBoundingBox": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["south_west_lat", "south_west_lon", "north_east_lat", "north_east_lon"],
+      "properties": {
+        "south_west_lat": { "$ref": "#/$defs/FloatInput" },
+        "south_west_lon": { "$ref": "#/$defs/FloatInput" },
+        "north_east_lat": { "$ref": "#/$defs/FloatInput" },
+        "north_east_lon": { "$ref": "#/$defs/FloatInput" }
       }
     },
     "GeodesicDistanceVector": {
@@ -632,6 +647,33 @@
         "clamp_latitude": { "type": "boolean" },
         "expected_tile_count": { "type": "integer", "minimum": 0 },
         "expected_x_columns": { "type": ["array", "null"], "items": { "type": "integer" } }
+      },
+      "additionalProperties": false
+    },
+    "MbtilesTileBoundsVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": ["zoom", "x", "y", "expected_south_west", "expected_north_east", "tolerance_deg"],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "zoom": { "type": "integer" },
+        "x": { "type": "integer" },
+        "y": { "type": "integer" },
+        "expected_south_west": { "oneOf": [{ "$ref": "#/$defs/Coordinate" }, { "type": "null" }] },
+        "expected_north_east": { "oneOf": [{ "$ref": "#/$defs/Coordinate" }, { "type": "null" }] },
+        "tolerance_deg": { "type": ["number", "null"], "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "BoundingBoxContainsVector": {
+      "allOf": [{ "$ref": "#/$defs/VectorMeta" }],
+      "type": "object",
+      "required": ["outer", "inner", "expected_contains"],
+      "properties": {
+        "id": {}, "description": {}, "source_test": {}, "conformance_basis": {}, "safety_invariant": {}, "divergence_note": {},
+        "outer": { "$ref": "#/$defs/RawBoundingBox" },
+        "inner": { "$ref": "#/$defs/RawBoundingBox" },
+        "expected_contains": { "type": "boolean" }
       },
       "additionalProperties": false
     },
