@@ -26,8 +26,26 @@ struct WaypointDetailView: View {
   @State private var showCoordinateEditor = false
   @State private var showDeleteConfirmation = false
   @State private var showMoveConfirmation = false
-  @State private var showActiveRouteBlock = false
+  @State private var activeNavigationMoveBlockMessage: String?
   @State private var pendingGoToWaypointID: String?
+
+  /// Coordinates are locked while this waypoint is targeted by an active Go To or belongs to the active route
+  /// (`SAFETY_INVARIANTS.md` §4); metadata (name, description, color) remains editable.
+  private var isPositionLocked: Bool {
+    guard let id = viewModel.editingWaypointID else { return false }
+    return viewModel.isGoTo || routeService.isWaypointInLockedRoute(id)
+  }
+
+  private var positionLockedFooter: LocalizedStringKey? {
+    guard viewModel.isEditable, let id = viewModel.editingWaypointID else { return nil }
+    if viewModel.isGoTo {
+      return "This waypoint is the active Go To target and cannot be moved. Stop Go To first."
+    }
+    if routeService.isWaypointInLockedRoute(id) {
+      return "This waypoint belongs to the route being sailed and cannot be moved. Stop the navigation first."
+    }
+    return nil
+  }
 
   private var goToAction: GoToPanelAction {
     let viewModel = self.viewModel
@@ -78,9 +96,10 @@ struct WaypointDetailView: View {
       )
 
       MarineCoordinateSection(
-        isEditing: viewModel.isEditable,
+        isEditing: viewModel.isEditable && !isPositionLocked,
         displayCoordinate: viewModel.currentCoordinate,
         editorState: viewModel.coordinateEditor,
+        lockedFooter: positionLockedFooter,
         onEditCoordinatesRequested: {
           showCoordinateEditor = true
         },
@@ -167,7 +186,7 @@ struct WaypointDetailView: View {
         }
       }
 
-      if viewModel.editingWaypointID != nil, viewModel.isEditable {
+      if viewModel.editingWaypointID != nil, viewModel.isEditable, !viewModel.isGoTo {
         MarineDestructiveSection(title: "Delete Waypoint") {
           showDeleteConfirmation = true
         }
@@ -214,17 +233,37 @@ struct WaypointDetailView: View {
     } message: {
       Text(deleteMessage)
     }
-    .alert("Waypoint in Use", isPresented: $showActiveRouteBlock) {
+    .alert(
+      "Waypoint in Use",
+      isPresented: Binding(
+        get: { activeNavigationMoveBlockMessage != nil },
+        set: { if !$0 { activeNavigationMoveBlockMessage = nil } }
+      ),
+      presenting: activeNavigationMoveBlockMessage
+    ) { _ in
       Button("OK", role: .cancel) { }
-    } message: {
-      Text("This waypoint belongs to the route being sailed and cannot be moved. Stop the navigation first.")
+    } message: { message in
+      Text(message)
     }
     .goToPanelConfirmation(using: goToAction)
     .marineCoordinateEditorSheet(
       isPresented: $showCoordinateEditor,
-      isEditing: viewModel.isEditable,
+      isEditing: viewModel.isEditable && !isPositionLocked,
       editorState: viewModel.coordinateEditor
     )
+    .onChange(of: isPositionLocked) { _, locked in
+      guard locked, viewModel.isEditable else { return }
+      showCoordinateEditor = false
+      // Always re-anchor to the saved coordinate (even if the user cleared a coordinate field mid-typing so
+      // `currentCoordinate == nil`), keeping Save usable for metadata-only edits.
+      viewModel.resetCoordinateToSaved()
+    }
+    .onChange(of: viewModel.isGoTo) { _, isGoTo in
+      guard isGoTo, viewModel.isEditable else { return }
+      // Restore the persisted visibility flag so an unsaved toggle made before Go To started cannot block saving
+      // metadata edits (active-route waypoints keep `waypoint.isVisible` editable).
+      viewModel.resetVisibilityToSaved()
+    }
     .confirmationDialog("Move Waypoint?", isPresented: $showMoveConfirmation, titleVisibility: .visible) {
       Button("Move in Routes Too") {
         save(detachingRoutePoints: false)
@@ -293,14 +332,25 @@ struct WaypointDetailView: View {
 
   // MARK: - Save & Route Usage
 
-  /// Moving a waypoint used by routes is never silent: the user chooses whether those routes follow it.
+  /// Moving a waypoint used by active navigation is blocked (`SAFETY_INVARIANTS.md` §4); moving one used by
+  /// inactive routes is never silent: the user chooses whether those routes follow it.
   private func requestSave() {
-    // A mark of the route being sailed stays put: the boat is steering to it.
+    if let id = viewModel.editingWaypointID, viewModel.hasCoordinateChangedFromSavedPosition {
+      if viewModel.isGoTo {
+        activeNavigationMoveBlockMessage = String(
+          localized: "This waypoint is the active Go To target and cannot be moved. Stop Go To first."
+        )
+        return
+      }
+      if routeService.isWaypointInLockedRoute(id) {
+        activeNavigationMoveBlockMessage = String(
+          localized: "This waypoint belongs to the route being sailed and cannot be moved. Stop the navigation first."
+        )
+        return
+      }
+    }
+
     if let id = viewModel.editingWaypointID,
-       viewModel.hasMovedFromSavedPosition,
-       routeService.isWaypointInLockedRoute(id) {
-      showActiveRouteBlock = true
-    } else if let id = viewModel.editingWaypointID,
        viewModel.hasMovedFromSavedPosition,
        !routeService.routes(using: id).isEmpty {
       showMoveConfirmation = true

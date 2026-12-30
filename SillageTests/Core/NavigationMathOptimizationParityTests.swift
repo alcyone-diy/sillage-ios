@@ -300,7 +300,7 @@ struct NavigationMathOptimizationParityTests {
     }
   }
 
-  @Test("ActiveNavigationService refreshes cached leg bearing on route transitions and live waypoint mutations")
+  @Test("ActiveNavigationService refreshes cached leg bearing on route transitions and Go To switches")
   @MainActor
   func activeNavigationServiceCacheFreshnessAndInvalidation() async throws {
     let db = try DatabaseManager.inMemory()
@@ -317,6 +317,12 @@ struct NavigationMathOptimizationParityTests {
       coordinate: CLLocationCoordinate2D(latitude: 0.0, longitude: 1.0)
     )
     try await waypointService.saveWaypoint(linkedWpt)
+    let secondGoToWpt = Waypoint(
+      id: "wpt-second",
+      name: "Mark 3",
+      coordinate: CLLocationCoordinate2D(latitude: -0.02, longitude: 1.0)
+    )
+    try await waypointService.saveWaypoint(secondGoToWpt)
 
     let route = try await routeService.createRoute(
       name: "Equatorial",
@@ -368,17 +374,23 @@ struct NavigationMathOptimizationParityTests {
     let initialXTE = try #require(navService.crossTrackError?.converted(to: .meters).value)
     #expect(initialXTE < -1_000)
 
-    // 3. Programmatically move the linked waypoint north to (0.02, 1.0) while route is active.
-    //    `RouteService` updates live; O(1) endpoint resolution + coordinate-keyed cache must immediately reflect it.
+    // 3. Moving a linked waypoint while the route is active is rejected (SAFETY_INVARIANTS.md §4).
+    //    After stopping, moving it north to (0.02, 1.0) and restarting the route must refresh O(1) endpoints + cache.
     let movedWpt = Waypoint(
       id: linkedWpt.id,
       name: linkedWpt.name,
       coordinate: CLLocationCoordinate2D(latitude: 0.02, longitude: 1.0)
     )
+    await #expect(throws: WaypointError.linkedToActiveRoute) {
+      try await waypointService.saveWaypoint(movedWpt)
+    }
+    try await navService.stopRoute()
     try await waypointService.saveWaypoint(movedWpt)
     try await waitUntil {
       routeService.route(id: route.id)?.points[1].coordinate == movedWpt.coordinate
     }
+    emitPosition(CLLocationCoordinate2D(latitude: 0.0, longitude: 0.0))
+    try await navService.startRoute(routeID: route.id, direction: .forward, startIndex: 1)
     emitPosition(boatPos)
     // Boat at (0.01, 0.5) now lies right on the leg (0.0, 0.0) -> (0.02, 1.0) -> XTE collapses near 0 m!
     try await waitUntil { abs(navService.crossTrackError?.converted(to: .meters).value ?? 9_999) < 25 }
@@ -414,7 +426,7 @@ struct NavigationMathOptimizationParityTests {
     )
     try await waitUntil { navService.metrics == directEvalDirectTo }
 
-    // 5. Switch to Go To and verify live waypoint coordinate update refreshes XTE immediately
+    // 5. Switch to Go To: moving the active target is rejected, and replacing with another waypoint refreshes XTE.
     try await navService.setDestination(waypointID: linkedWpt.id, replacingActiveNavigation: true)
     emitPosition(CLLocationCoordinate2D(latitude: 0.0, longitude: 0.0))
     try await waitUntil { navService.goToWaypointID == linkedWpt.id && (navService.rangeToWaypoint?.converted(to: .meters).value ?? 0) > 100_000 }
@@ -424,14 +436,19 @@ struct NavigationMathOptimizationParityTests {
       name: linkedWpt.name,
       coordinate: CLLocationCoordinate2D(latitude: -0.02, longitude: 1.0)
     )
-    try await waypointService.saveWaypoint(shiftedGoTo)
-    try await waitUntil { navService.activeLeg?.waypoint.coordinate == shiftedGoTo.coordinate }
+    await #expect(throws: WaypointError.activeGoToTarget) {
+      try await waypointService.saveWaypoint(shiftedGoTo)
+    }
+
+    try await navService.setDestination(waypointID: secondGoToWpt.id, replacingActiveNavigation: true)
+    try await waitUntil { navService.activeLeg?.waypoint.coordinate == secondGoToWpt.coordinate }
+    emitPosition(CLLocationCoordinate2D(latitude: 0.01, longitude: 0.5))
     let directEvalGoTo = ActiveLegEvaluator.evaluate(
-      destination: shiftedGoTo.coordinate,
+      destination: secondGoToWpt.coordinate,
       origin: navService.activeLeg?.originCoordinate,
       state: currentState
     )
-    #expect(navService.metrics == directEvalGoTo)
+    try await waitUntil { navService.metrics == directEvalGoTo }
 
     await navService.flushPersistence()
   }

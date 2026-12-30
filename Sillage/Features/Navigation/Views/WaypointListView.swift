@@ -22,6 +22,7 @@ struct WaypointListView: View {
   @Environment(PanelManagerViewModel.self) private var panelManager
   @Environment(RouteService.self) private var routeService
   @State private var waypointToDelete: Waypoint?
+  @State private var showActiveGoToDeleteAlert = false
   @State private var pendingGoToWaypointID: String?
   @State private var activeError: (any Error)?
 
@@ -96,13 +97,21 @@ struct WaypointListView: View {
               .tint(isGoTo ? marineTheme.colors.unavailable(marineTheme.colors.inactive) : marineTheme.colors.inactive)
               .disabled(isGoTo)
             }
-            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-              Button(role: .destructive) {
-                waypointToDelete = waypoint
+            // No full swipe on the active Go To waypoint: it only explains why deletion is unavailable.
+            .swipeActions(edge: .trailing, allowsFullSwipe: !isGoTo) {
+              // Always present so the sailor finds it where expected. On the active Go To waypoint it is dimmed and,
+              // instead of being disabled (which still makes the row slide away on tap), it explains why it cannot be
+              // used. No destructive role in that case: it is what makes the row slide away.
+              Button(role: isGoTo ? nil : .destructive) {
+                if isGoTo {
+                  showActiveGoToDeleteAlert = true
+                } else {
+                  waypointToDelete = waypoint
+                }
               } label: {
                 Label("Delete", systemImage: MarineIcon.delete.rawValue)
               }
-              .tint(marineTheme.colors.destructive)
+              .tint(isGoTo ? marineTheme.colors.unavailable(marineTheme.colors.destructive) : marineTheme.colors.destructive)
             }
             .marineListCell()
           }
@@ -132,6 +141,11 @@ struct WaypointListView: View {
       }
     } message: { waypoint in
       Text(routeService.waypointDeletionMessage(forWaypointID: waypoint.id))
+    }
+    .alert("Cannot Delete Active Go To", isPresented: $showActiveGoToDeleteAlert) {
+      Button("OK", role: .cancel) { }
+    } message: {
+      Text("Stop Go To before deleting this waypoint.")
     }
     .goToPanelConfirmation(using: goToAction)
     .alert(

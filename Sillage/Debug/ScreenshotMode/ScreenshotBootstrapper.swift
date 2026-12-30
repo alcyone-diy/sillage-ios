@@ -275,6 +275,12 @@ enum ScreenshotBootstrapper {
     ]
 
     try await dbManager.write { db in
+      // Clear any demo Go To target before deleting demo waypoints so `active_navigation.waypoint_id`
+      // (`ON DELETE RESTRICT`) never blocks normal DEBUG startup while preserving user-owned Go To targets.
+      if let activeNav = try ActiveNavigationRecord.fetchOne(db, key: ActiveNavigationRecord.singletonID),
+         demoWaypointIDs.contains(activeNav.waypoint_id) {
+        _ = try ActiveNavigationRecord.deleteOne(db, key: ActiveNavigationRecord.singletonID)
+      }
       for id in demoWaypointIDs {
         _ = try WaypointRecord.deleteOne(db, key: id)
       }

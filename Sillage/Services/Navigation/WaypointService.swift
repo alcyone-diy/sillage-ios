@@ -16,10 +16,17 @@ import Observation
 
 public enum WaypointError: LocalizedError, Equatable, Sendable {
   case notFound
+  case activeGoToTarget
+  case linkedToActiveRoute
 
   public var errorDescription: String? {
     switch self {
-    case .notFound: return String(localized: "Waypoint not found in the database.")
+    case .notFound:
+      return String(localized: "Waypoint not found in the database.")
+    case .activeGoToTarget:
+      return String(localized: "This waypoint is the active Go To target. Stop Go To first.")
+    case .linkedToActiveRoute:
+      return String(localized: "This waypoint belongs to the route being sailed and cannot be moved. Stop the navigation first.")
     }
   }
 }
@@ -102,6 +109,24 @@ public final class WaypointService {
   ///   position and name. `true` keeps them exactly where they are and drops the link, so routes stay unchanged.
   public func saveWaypoint(_ waypoint: Waypoint, detachingRoutePoints: Bool = false) async throws {
     _ = try await databaseManager.write { db in
+      var coordinateChanged = false
+      if let existing = try WaypointRecord.fetchOne(db, key: waypoint.id) {
+        coordinateChanged =
+          existing.latitude_deg != waypoint.coordinate.latitude
+          || existing.longitude_deg != waypoint.coordinate.longitude
+        let visibilityChanged = existing.isVisible != waypoint.isVisible
+
+        // Enforce SAFETY_INVARIANTS.md §4 atomically inside the write transaction to avoid TOCTOU races with
+        // ActiveNavigationService: metadata edits (name, color, description) remain allowed and preserve an existing
+        // `isVisible == false` preference untouched.
+        if try Self.isActiveGoToTarget(waypoint.id, in: db), coordinateChanged || visibilityChanged {
+          throw WaypointError.activeGoToTarget
+        }
+        if coordinateChanged, try Self.isLinkedToActiveRoute(waypoint.id, in: db) {
+          throw WaypointError.linkedToActiveRoute
+        }
+      }
+
       let record = WaypointRecord(domainModel: waypoint)
       try record.save(db)
       if detachingRoutePoints {
@@ -117,6 +142,20 @@ public final class WaypointService {
           sql: "UPDATE route_point SET name = ?, latitude_deg = ?, longitude_deg = ? WHERE waypoint_id = ?",
           arguments: [waypoint.name, waypoint.coordinate.latitude, waypoint.coordinate.longitude, waypoint.id]
         )
+        // Enforce SAFETY_INVARIANTS.md §4: propagating a move to inactive routes must never create a zero-length
+        // or < 1 m leg between consecutive points. Throwing rolls back the entire transaction atomically.
+        if coordinateChanged {
+          let affectedRouteIDs = try String.fetchAll(
+            db,
+            sql: "SELECT DISTINCT route_id FROM route_point WHERE waypoint_id = ?",
+            arguments: [waypoint.id]
+          )
+          for routeID in affectedRouteIDs {
+            if let route = try RouteRecord.fetchDomainRoute(db, id: routeID) {
+              try Route.validate(points: route.points)
+            }
+          }
+        }
       }
       Logger.database.info("Successfully saved waypoint: \(waypoint.id, privacy: .public)")
     }
@@ -166,8 +205,13 @@ public final class WaypointService {
   public func setWaypointVisibility(id: String, isVisible: Bool) async throws {
     let updated = try await databaseManager.write { db -> Bool in
       guard var record = try WaypointRecord.fetchOne(db, key: id) else { return false }
-      record.isVisible = isVisible
-      try record.update(db)
+      if record.isVisible != isVisible {
+        if try Self.isActiveGoToTarget(id, in: db) {
+          throw WaypointError.activeGoToTarget
+        }
+        record.isVisible = isVisible
+        try record.update(db)
+      }
       return true
     }
     guard updated else { throw WaypointError.notFound }
@@ -176,6 +220,9 @@ public final class WaypointService {
 
   public func deleteWaypoint(id: String) async throws {
     _ = try await databaseManager.write { db in
+      if try Self.isActiveGoToTarget(id, in: db) {
+        throw WaypointError.activeGoToTarget
+      }
       let deleted = try WaypointRecord.deleteOne(db, key: id)
       if deleted {
         Logger.database.info("Successfully deleted waypoint: \(id, privacy: .public)")
@@ -183,6 +230,25 @@ public final class WaypointService {
         Logger.database.warning("Waypoint not found for deletion: \(id, privacy: .public)")
       }
     }
+  }
+
+  nonisolated private static func isActiveGoToTarget(_ waypointID: String, in db: Database) throws -> Bool {
+    try ActiveNavigationRecord.fetchOne(db, key: ActiveNavigationRecord.singletonID)?.waypoint_id == waypointID
+  }
+
+  nonisolated private static func isLinkedToActiveRoute(_ waypointID: String, in db: Database) throws -> Bool {
+    try Bool.fetchOne(
+      db,
+      sql: """
+        SELECT EXISTS(
+          SELECT 1
+          FROM active_route ar
+          JOIN route_point rp ON rp.route_id = ar.route_id
+          WHERE ar.id = ? AND rp.waypoint_id = ?
+        )
+        """,
+      arguments: [ActiveRouteRecord.singletonID, waypointID]
+    ) ?? false
   }
 
   public func setDraftWaypoint(_ waypoint: Waypoint?) {

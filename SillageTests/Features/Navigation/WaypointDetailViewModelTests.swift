@@ -85,4 +85,83 @@ struct WaypointDetailViewModelTests {
     #expect(!sut.isGoTo)
     #expect(!sut.isShownOnChart)
   }
+
+  @Test("Sub-meter coordinate change flags hasCoordinateChangedFromSavedPosition and active Go To rejects save and delete")
+  func activeGoToRejectsSubMeterCoordinateSaveAndDelete() async throws {
+    let (sut, waypoint, waypointService, activeNavigationService) = try await makeSUT(isVisible: true)
+    try await activeNavigationService.setDestination(waypointID: waypoint.id)
+
+    sut.isEditable = true
+    #expect(!sut.hasCoordinateChangedFromSavedPosition)
+    #expect(!sut.hasMovedFromSavedPosition)
+
+    // Sub-meter (~0.22 m) shift: below 1.0 m route-leg threshold, still flagged as a coordinate change.
+    let subMeter = CLLocationCoordinate2D(
+      latitude: waypoint.coordinate.latitude + 0.000002,
+      longitude: waypoint.coordinate.longitude
+    )
+    sut.updateCoordinate(subMeter)
+    #expect(sut.hasCoordinateChangedFromSavedPosition)
+    #expect(!sut.hasMovedFromSavedPosition)
+
+    let saved = await sut.save()
+    #expect(!saved)
+    #expect((sut.activeError as? WaypointError) == .activeGoToTarget)
+
+    sut.activeError = nil
+    let deleted = await sut.delete()
+    #expect(!deleted)
+    #expect((sut.activeError as? WaypointError) == .activeGoToTarget)
+    #expect(try await waypointService.fetchWaypoint(id: waypoint.id)?.coordinate == waypoint.coordinate)
+  }
+
+  @Test("resetCoordinateToSaved restores saved coordinate while keeping unsaved metadata edits")
+  func resetCoordinateToSavedPreservesMetadata() async throws {
+    let (sut, waypoint, waypointService, _) = try await makeSUT(isVisible: true)
+    sut.isEditable = true
+    sut.name = "Renamed Chassiron"
+    sut.description = "Edited note"
+    let shifted = CLLocationCoordinate2D(latitude: 46.25, longitude: -1.30)
+    sut.updateCoordinate(shifted)
+    #expect(sut.hasCoordinateChangedFromSavedPosition)
+
+    sut.resetCoordinateToSaved()
+
+    #expect(!sut.hasCoordinateChangedFromSavedPosition)
+    #expect(sut.currentCoordinate == waypoint.coordinate)
+    #expect(sut.name == "Renamed Chassiron")
+    #expect(sut.description == "Edited note")
+    #expect(waypointService.editPreview?.coordinate == waypoint.coordinate)
+    #expect(waypointService.editPreview?.name == "Renamed Chassiron")
+  }
+
+  @Test("resetCoordinateToSaved recovers from an invalid mid-typing coordinate and resetVisibilityToSaved allows saving metadata after Go To activates")
+  func resetRecoversInvalidCoordinateAndUnsavedVisibilityForGoToMetadataSave() async throws {
+    let (sut, waypoint, waypointService, activeNavigationService) = try await makeSUT(isVisible: false)
+    sut.isEditable = true
+    sut.name = "Renamed Mid-Edit"
+    // User toggled visibility and partially cleared latitude before Go To activated from the chart (iPad floating panel).
+    sut.setVisible(true)
+    sut.coordinateEditor.format = .dd
+    sut.coordinateEditor.latDegreesText = ""
+    #expect(!sut.isValid)
+    #expect(sut.currentCoordinate == nil)
+    #expect(!sut.hasCoordinateChangedFromSavedPosition)
+    #expect(sut.isVisible)
+
+    try await activeNavigationService.setDestination(waypointID: waypoint.id)
+    sut.resetCoordinateToSaved()
+    sut.resetVisibilityToSaved()
+
+    #expect(sut.isValid)
+    #expect(sut.currentCoordinate == waypoint.coordinate)
+    #expect(!sut.isVisible)
+
+    let saved = await sut.save()
+    #expect(saved)
+    let persisted = try #require(try await waypointService.fetchWaypoint(id: waypoint.id))
+    #expect(persisted.name == "Renamed Mid-Edit")
+    #expect(persisted.coordinate == waypoint.coordinate)
+    #expect(!persisted.isVisible)
+  }
 }

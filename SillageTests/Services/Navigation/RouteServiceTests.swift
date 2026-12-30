@@ -538,6 +538,40 @@ struct RouteServiceTests {
     #expect(points[1].waypointID == "wpt-1")
   }
 
+  @Test("Moving a linked waypoint onto an adjacent point of an inactive route rolls back cleanly unless detached")
+  func movingLinkedWaypointRejectsCollidingRouteLegUnlessDetached() async throws {
+    let (service, waypoints, db) = try await makeSUT()
+    let waypoint = Waypoint(id: "wpt-collide", name: "Bouée", coordinate: Self.ileDeRe)
+    try await waypoints.saveWaypoint(waypoint)
+
+    let route = try await service.createRoute(points: [
+      RoutePoint(id: "p-start", coordinate: Self.laRochelle),
+      RoutePoint(linkedTo: waypoint, id: "p-linked")
+    ])
+
+    // Moving the waypoint within < 1 m of `p-start` while propagating to the route must fail and roll back both.
+    let colliding = Waypoint(id: waypoint.id, name: "Bouée Collide", coordinate: Self.laRochelle)
+    await #expect(throws: RouteError.consecutiveDuplicatePoints) {
+      try await waypoints.saveWaypoint(colliding, detachingRoutePoints: false)
+    }
+
+    let persistedWaypoint = try #require(try await waypoints.fetchWaypoint(id: waypoint.id))
+    #expect(persistedWaypoint.coordinate == Self.ileDeRe)
+    #expect(persistedWaypoint.name == "Bouée")
+
+    let persistedRoute = try #require(try await db.reader.read { try RouteRecord.fetchDomainRoute($0, id: route.id) })
+    #expect(persistedRoute.points[1].coordinate == Self.ileDeRe)
+    #expect(persistedRoute.points[1].waypointID == waypoint.id)
+
+    // Detaching route points allows moving the waypoint freely while keeping the route valid at its previous position.
+    try await waypoints.saveWaypoint(colliding, detachingRoutePoints: true)
+    let movedWaypoint = try #require(try await waypoints.fetchWaypoint(id: waypoint.id))
+    #expect(movedWaypoint.coordinate == Self.laRochelle)
+    let detachedRoute = try #require(try await db.reader.read { try RouteRecord.fetchDomainRoute($0, id: route.id) })
+    #expect(detachedRoute.points[1].coordinate == Self.ileDeRe)
+    #expect(detachedRoute.points[1].waypointID == nil)
+  }
+
   // MARK: - Schema constraints
 
   @Test("route_point rejects out-of-range coordinates and duplicate sort orders")

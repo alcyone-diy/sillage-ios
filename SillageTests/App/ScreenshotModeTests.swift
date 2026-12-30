@@ -481,5 +481,66 @@ struct ScreenshotModeTests {
     #expect(abs(initialAnchorFix.coordinate.latitude - lastSwingCoord.latitude) < 0.00001)
     #expect(abs(initialAnchorFix.coordinate.longitude - lastSwingCoord.longitude) < 0.00001)
   }
+
+  @Test("removeSeededTracksAndWaypoints clears demo active_navigation under ON DELETE RESTRICT while keeping user Go To intact")
+  func removeSeededTracksAndWaypointsRespectsRestrictFK() async throws {
+    let db = try DatabaseManager.inMemory()
+
+    let demoWpt = WaypointRecord(
+      id: "screenshot-wpt-boyardville",
+      name: "Boyardville",
+      latitude_deg: 45.9667,
+      longitude_deg: -1.2333,
+      timestamp: Date(timeIntervalSince1970: 1_700_000_000)
+    )
+    let userWpt = WaypointRecord(
+      id: "user-wpt-1",
+      name: "My Harbor",
+      latitude_deg: 46.15,
+      longitude_deg: -1.16,
+      timestamp: Date(timeIntervalSince1970: 1_700_000_000)
+    )
+
+    // 1. Active Go To on a demo waypoint must be cleared cleanly so demo waypoint deletion succeeds.
+    try await db.write { db in
+      try demoWpt.insert(db)
+      try userWpt.insert(db)
+      try ActiveNavigationRecord(
+        waypoint_id: demoWpt.id,
+        originCoordinate: nil,
+        activatedAt: Date(timeIntervalSince1970: 1_700_000_100)
+      ).insert(db)
+    }
+
+    try await ScreenshotBootstrapper.removeSeededTracksAndWaypoints(from: db)
+
+    try await db.reader.read { db in
+      let remainingDemo = try WaypointRecord.fetchOne(db, key: demoWpt.id)
+      let remainingUser = try WaypointRecord.fetchOne(db, key: userWpt.id)
+      let remainingNav = try ActiveNavigationRecord.fetchOne(db, key: ActiveNavigationRecord.singletonID)
+      #expect(remainingDemo == nil)
+      #expect(remainingUser != nil)
+      #expect(remainingNav == nil)
+    }
+
+    // 2. Active Go To on a user waypoint must remain untouched when demo cleanup runs.
+    try await db.write { db in
+      try demoWpt.insert(db)
+      try ActiveNavigationRecord(
+        waypoint_id: userWpt.id,
+        originCoordinate: nil,
+        activatedAt: Date(timeIntervalSince1970: 1_700_000_200)
+      ).insert(db)
+    }
+
+    try await ScreenshotBootstrapper.removeSeededTracksAndWaypoints(from: db)
+
+    try await db.reader.read { db in
+      let remainingDemo = try WaypointRecord.fetchOne(db, key: demoWpt.id)
+      #expect(remainingDemo == nil)
+      let activeNav = try #require(try ActiveNavigationRecord.fetchOne(db, key: ActiveNavigationRecord.singletonID))
+      #expect(activeNav.waypoint_id == userWpt.id)
+    }
+  }
 }
 #endif

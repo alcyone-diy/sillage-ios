@@ -363,12 +363,20 @@ struct ActiveNavigationServiceTests {
     #expect(service.activeLeg?.originCoordinate == boatCoord)
   }
 
-  @Test("Deleting target waypoint in WaypointService cascade-clears ActiveNavigationService automatically")
-  func testWaypointDeletionCascadesAndClearsActiveNavigation() async throws {
+  @Test("Active Go To target cannot be deleted, moved (even sub-meter), or hidden until Go To stops; metadata edits remain allowed")
+  func testActiveGoToTargetLocksDeletionMoveAndVisibility() async throws {
     let db = try DatabaseManager.inMemory()
     let waypointService = WaypointService(databaseManager: db)
     let routeService = RouteService(databaseManager: db)
-    let target = Self.makeWaypoint(id: "wpt-to-delete")
+    let originalCoord = CLLocationCoordinate2D(latitude: 46.15, longitude: -1.16)
+    let target = Waypoint(
+      id: "wpt-locked-goto",
+      name: "Phare des Baleines",
+      description: "Initial description",
+      colorHex: "#007AFF",
+      isVisible: false,
+      coordinate: originalCoord
+    )
     try await waypointService.saveWaypoint(target)
 
     let activeState = Self.makeState(
@@ -387,16 +395,68 @@ struct ActiveNavigationServiceTests {
 
     try await navService.setDestination(waypointID: target.id)
     #expect(navService.goToWaypointID == target.id)
-    #expect(navService.bearingToWaypoint != nil)
+    let initialRange = try #require(navService.rangeToWaypoint)
 
-    // Delete waypoint strictly through WaypointService (zero direct call to ActiveNavigationService)
+    // 1. Deletion is rejected atomically in the write transaction and active Go To stays intact.
+    await #expect(throws: WaypointError.activeGoToTarget) {
+      try await waypointService.deleteWaypoint(id: target.id)
+    }
+    #expect(navService.goToWaypointID == target.id)
+    #expect(navService.rangeToWaypoint == initialRange)
+
+    // 2. Coordinate moves (both >= 1 m and sub-meter < 1 m) are rejected atomically.
+    let largeMove = Waypoint(
+      id: target.id,
+      name: target.name,
+      isVisible: target.isVisible,
+      coordinate: CLLocationCoordinate2D(latitude: 46.20, longitude: -1.20)
+    )
+    await #expect(throws: WaypointError.activeGoToTarget) {
+      try await waypointService.saveWaypoint(largeMove)
+    }
+    let subMeterMove = Waypoint(
+      id: target.id,
+      name: target.name,
+      isVisible: target.isVisible,
+      coordinate: CLLocationCoordinate2D(latitude: originalCoord.latitude + 0.000002, longitude: originalCoord.longitude)
+    )
+    await #expect(throws: WaypointError.activeGoToTarget) {
+      try await waypointService.saveWaypoint(subMeterMove)
+    }
+
+    // 3. Mutating persisted visibility while active is rejected both via setWaypointVisibility and saveWaypoint.
+    await #expect(throws: WaypointError.activeGoToTarget) {
+      try await waypointService.setWaypointVisibility(id: target.id, isVisible: true)
+    }
+    let visibilityFlip = Waypoint(
+      id: target.id,
+      name: target.name,
+      isVisible: true,
+      coordinate: originalCoord
+    )
+    await #expect(throws: WaypointError.activeGoToTarget) {
+      try await waypointService.saveWaypoint(visibilityFlip)
+    }
+
+    // 4. Metadata-only save preserving coordinates and `isVisible == false` unchanged succeeds.
+    let renamed = Waypoint(
+      id: target.id,
+      name: "Baleines Renamed",
+      description: "Updated note",
+      colorHex: "#FF9500",
+      isVisible: false,
+      coordinate: originalCoord
+    )
+    try await waypointService.saveWaypoint(renamed)
+    try await waitUntil { navService.activeLeg?.waypoint.name == "Baleines Renamed" }
+    let persistedAfterRename = try #require(try await waypointService.fetchWaypoint(id: target.id))
+    #expect(persistedAfterRename.coordinate == originalCoord)
+    #expect(!persistedAfterRename.isVisible)
+
+    // 5. Stopping Go To releases the lock so deletion succeeds cleanly.
+    try await navService.stopGoTo()
     try await waypointService.deleteWaypoint(id: target.id)
-
-    try await waitUntil { navService.activeLeg == nil }
-    #expect(navService.goToWaypointID == nil)
-    #expect(navService.bearingToWaypoint == nil)
-    #expect(navService.rangeToWaypoint == nil)
-    #expect(navService.crossTrackError == nil)
+    #expect(try await waypointService.fetchWaypoint(id: target.id) == nil)
   }
 
   // MARK: - Chart Camera Framing
@@ -473,9 +533,23 @@ struct ActiveNavigationServiceTests {
     }
     defer { collector.cancel() }
 
+    // Publish an unsaved shifted editPreview before explicit Go To activation: camera framing must target the
+    // persisted coordinate, never the unsaved preview coordinate (`SAFETY_INVARIANTS.md` §4).
+    waypointService.setEditPreview(WaypointEditPreview(
+      waypointID: target.id,
+      name: target.name,
+      coordinate: CLLocationCoordinate2D(latitude: 48.85, longitude: 2.35),
+      colorHex: target.colorHex,
+      isVisible: target.isVisible
+    ))
     try await activeNavigationService.setDestination(waypointID: target.id)
     try await waitUntil { box.events.count == 1 }
 
+    if case .center(let framedCoord, _, _, _) = box.events.first {
+      #expect(framedCoord == target.coordinate)
+    } else {
+      Issue.record("Expected .center camera framing on persisted Go To target coordinate")
+    }
     #expect(chartVM.trackingMode == .free)
     #expect(preferencesService.lastMapTrackingMode == .free)
 
@@ -1283,10 +1357,11 @@ struct ActiveNavigationServiceTests {
     await harness.tearDown()
   }
 
-  @Test("The active route cannot be edited or deleted until it is stopped")
+  @Test("The active route cannot be edited, hidden, or deleted until stopped, even if in-memory lock is stale")
   func geometryIsLockedWhileActive() async throws {
     let harness = await Harness(db: try DatabaseManager.inMemory())
     let route = try await makeRoute(in: harness)
+    try await harness.routeService.setRouteVisibility(id: route.id, isVisible: false)
     try await harness.service.startRoute(routeID: route.id, direction: .forward, startIndex: 0)
 
     await #expect(throws: RouteError.routeIsActive) {
@@ -1300,20 +1375,43 @@ struct ActiveNavigationServiceTests {
     await #expect(throws: RouteError.routeIsActive) {
       try await harness.routeService.deleteRoute(id: route.id)
     }
-    // Renaming is not a geometry edit.
+    await #expect(throws: RouteError.routeIsActive) {
+      try await harness.routeService.setRouteVisibility(id: route.id, isVisible: true)
+    }
+    // No-op visibility write preserving the already-saved `false` value does not throw.
+    try await harness.routeService.setRouteVisibility(id: route.id, isVisible: false)
+
+    // Renaming is not a geometry or visibility edit and preserves `isVisible == false`.
     try await harness.routeService.renameRoute(id: route.id, to: "Renamed")
+    #expect(harness.routeService.route(id: route.id)?.name == "Renamed")
+    #expect(harness.routeService.route(id: route.id)?.isVisible == false)
+
+    // Even if `lockedRouteID` is cleared in memory (simulating TOCTOU interleaving), the SQLite transaction
+    // still checks `active_route` atomically and rejects mutations/deletions.
+    harness.routeService.setLockedRoute(id: nil)
+    await #expect(throws: RouteError.routeIsActive) {
+      try await harness.routeService.deleteRoute(id: route.id)
+    }
+    await #expect(throws: RouteError.routeIsActive) {
+      try await harness.routeService.replacePoints(routeID: route.id, with: route.points.reversed())
+    }
+    await #expect(throws: RouteError.routeIsActive) {
+      try await harness.routeService.setRouteVisibility(id: route.id, isVisible: true)
+    }
 
     try await harness.service.stopRoute()
+    try await harness.routeService.setRouteVisibility(id: route.id, isVisible: true)
     try await harness.routeService.replacePoints(routeID: route.id, with: route.points.reversed())
 
     await harness.tearDown()
   }
 
-  @Test("A waypoint of the route being sailed is reported as in use until the route is stopped")
+  @Test("Waypoint linked to active route rejects coordinate moves (even sub-meter) while allowing metadata edits, visibility toggle, and clean detachment on deletion")
   func waypointInActiveRoute() async throws {
     let harness = await Harness(db: try DatabaseManager.inMemory())
     let waypointService = WaypointService(databaseManager: harness.db)
-    let waypoint = Waypoint(id: "wpt-1", name: "Phare", coordinate: CLLocationCoordinate2D(latitude: 46.0, longitude: -1.3))
+    let originalCoord = CLLocationCoordinate2D(latitude: 46.0, longitude: -1.3)
+    let waypoint = Waypoint(id: "wpt-1", name: "Phare", isVisible: true, coordinate: originalCoord)
     try await waypointService.saveWaypoint(waypoint)
     let route = try await harness.routeService.createRoute(name: "Linked", points: [
       RoutePoint(coordinate: CLLocationCoordinate2D(latitude: 46.0, longitude: -1.4)),
@@ -1324,6 +1422,39 @@ struct ActiveNavigationServiceTests {
     try await harness.service.startRoute(routeID: route.id, direction: .forward, startIndex: 0)
     #expect(harness.routeService.isWaypointInLockedRoute(waypoint.id))
     #expect(!harness.routeService.isWaypointInLockedRoute("other"))
+
+    // Moving (>= 1 m or sub-meter < 1 m, even with detachingRoutePoints = true) is rejected atomically.
+    let subMeterMoved = Waypoint(
+      id: waypoint.id,
+      name: waypoint.name,
+      isVisible: waypoint.isVisible,
+      coordinate: CLLocationCoordinate2D(latitude: originalCoord.latitude + 0.000002, longitude: originalCoord.longitude)
+    )
+    await #expect(throws: WaypointError.linkedToActiveRoute) {
+      try await waypointService.saveWaypoint(subMeterMoved)
+    }
+    let detachedMove = Waypoint(
+      id: waypoint.id,
+      name: waypoint.name,
+      isVisible: waypoint.isVisible,
+      coordinate: CLLocationCoordinate2D(latitude: 46.2, longitude: -1.5)
+    )
+    await #expect(throws: WaypointError.linkedToActiveRoute) {
+      try await waypointService.saveWaypoint(detachedMove, detachingRoutePoints: true)
+    }
+
+    // Metadata edit and waypoint visibility toggle remain allowed (active route renders its own points).
+    let renamed = Waypoint(id: waypoint.id, name: "Phare Nord", isVisible: false, coordinate: originalCoord)
+    try await waypointService.saveWaypoint(renamed)
+    try await waypointService.setWaypointVisibility(id: waypoint.id, isVisible: true)
+
+    // Deleting a linked waypoint while a route is active still detaches the route point without breaking the route.
+    try await waypointService.deleteWaypoint(id: waypoint.id)
+    try await waitUntil { harness.routeService.route(id: route.id)?.points.last?.waypointID == nil }
+    #expect(harness.service.activeRoute?.routeID == route.id)
+    #expect(harness.routeService.route(id: route.id)?.points.count == 2)
+    #expect(harness.routeService.route(id: route.id)?.points.last?.coordinate == originalCoord)
+
     try await harness.service.stopRoute()
     #expect(!harness.routeService.isWaypointInLockedRoute(waypoint.id))
 

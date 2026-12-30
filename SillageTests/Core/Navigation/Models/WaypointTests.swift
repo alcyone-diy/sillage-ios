@@ -699,14 +699,7 @@ final class WaypointTests: XCTestCase {
       instrumentDampingService: instrumentDampingService
     )
     await activeNavigationService.start()
-    
-    let cameraVM = ChartViewModel(
-      instrumentDampingService: instrumentDampingService,
-      preferencesService: preferencesService,
-      anchorService: anchorService,
-      waypointService: service,
-      activeNavigationService: activeNavigationService
-    )
+
     let overlayVM = ChartOverlayViewModel(
       instrumentDampingService: instrumentDampingService,
       preferencesService: preferencesService,
@@ -745,29 +738,26 @@ final class WaypointTests: XCTestCase {
       startEditable: true
     )
     XCTAssertTrue(vm.isGoTo)
-    
+
     appVM.activeWaypointDetailViewModel = vm
-    cameraVM.startWaypointPositionAdjustment(
-      initialCoordinate: vm.currentCoordinate,
-      onCancel: {},
-      onConfirm: { newCoord in
-        vm.updateCoordinate(newCoord)
-      }
-    )
-    
+    // Active Go To target previews metadata (name) live while pinning its chart coordinate to the persisted position
+    // (`SAFETY_INVARIANTS.md` §4) so chart visuals never diverge from live navigation telemetry.
+    vm.name = "Renamed Nav Target"
     let adjustedCoord = CLLocationCoordinate2D(latitude: 47.50, longitude: -2.80)
-    cameraVM.confirmWaypointPositionAdjustment(to: adjustedCoord)
-    try await waitFor { overlayVM.activeTargetVisualState?.visualState.coordinate.latitude == 47.50 }
-    
+    vm.updateCoordinate(adjustedCoord)
+    try await waitFor { overlayVM.activeTargetVisualState?.visualState.name == "Renamed Nav Target" }
+
     let previewGoTo = try XCTUnwrap(overlayVM.activeTargetVisualState?.visualState)
-    XCTAssertEqual(previewGoTo.coordinate.latitude, 47.50, accuracy: 0.0001)
-    XCTAssertEqual(previewGoTo.coordinate.longitude, -2.80, accuracy: 0.0001)
+    XCTAssertEqual(previewGoTo.name, "Renamed Nav Target")
+    XCTAssertEqual(previewGoTo.coordinate.latitude, 46.16, accuracy: 0.0001)
+    XCTAssertEqual(previewGoTo.coordinate.longitude, -1.15, accuracy: 0.0001)
     XCTAssertEqual(appVM.activeWaypointDetailViewModel?.editingWaypointID, waypoint.id)
-    
+
     vm.revert()
-    try await waitFor { overlayVM.activeTargetVisualState?.visualState.coordinate.latitude == 46.16 }
-    
+    try await waitFor { overlayVM.activeTargetVisualState?.visualState.name == "Nav Target" }
+
     let revertedGoTo = try XCTUnwrap(overlayVM.activeTargetVisualState?.visualState)
+    XCTAssertEqual(revertedGoTo.name, "Nav Target")
     XCTAssertEqual(revertedGoTo.coordinate.latitude, 46.16, accuracy: 0.0001)
     XCTAssertEqual(revertedGoTo.coordinate.longitude, -1.15, accuracy: 0.0001)
     XCTAssertEqual(appVM.activeWaypointDetailViewModel?.editingWaypointID, waypoint.id)

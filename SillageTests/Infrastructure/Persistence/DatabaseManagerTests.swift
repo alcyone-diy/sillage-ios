@@ -554,14 +554,23 @@ final class DatabaseManagerTests: Sendable {
     }
   }
 
-  @Test("active_navigation enforces singleton id = 1, coordinate bounds, and ON DELETE CASCADE with waypoint")
-  func testActiveNavigationConstraintsAndCascadeDelete() async throws {
+  @Test("active_navigation and active_route enforce singleton id = 1, coordinate bounds, and ON DELETE RESTRICT")
+  func testActiveNavigationAndRouteConstraintsAndRestrictDelete() async throws {
     let waypointRecord = WaypointRecord(
-      id: "wpt-cascade-1",
-      name: "Cascade Target",
+      id: "wpt-restrict-1",
+      name: "Restrict Target",
       latitude_deg: 46.15,
       longitude_deg: -1.16,
       timestamp: Date(timeIntervalSince1970: 1_700_000_000)
+    )
+    let route = Route(
+      id: "route-restrict-1",
+      name: "Restrict Route",
+      points: [
+        RoutePoint(id: "rp-1", coordinate: CLLocationCoordinate2D(latitude: 46.10, longitude: -1.10)),
+        RoutePoint(id: "rp-2", coordinate: CLLocationCoordinate2D(latitude: 46.15, longitude: -1.16))
+      ],
+      createdAt: Date(timeIntervalSince1970: 1_700_000_000)
     )
 
     try await dbManager.write { db in
@@ -570,6 +579,16 @@ final class DatabaseManagerTests: Sendable {
         waypoint_id: waypointRecord.id,
         originCoordinate: CLLocationCoordinate2D(latitude: 46.10, longitude: -1.10),
         activatedAt: Date(timeIntervalSince1970: 1_700_000_100)
+      ).insert(db)
+      try RouteRecord.insert(route, in: db)
+      try ActiveRouteRecord(
+        domainModel: ActiveRoute(
+          routeID: route.id,
+          direction: .forward,
+          targetIndex: 0,
+          origin: .boat(nil),
+          activatedAt: Date(timeIntervalSince1970: 1_700_000_200)
+        )
       ).insert(db)
     }
 
@@ -594,15 +613,116 @@ final class DatabaseManagerTests: Sendable {
       }
     }
 
-    // Deleting the target waypoint must cascade-delete the active_navigation row
-    try await dbManager.write { db in
-      _ = try WaypointRecord.deleteOne(db, key: waypointRecord.id)
+    // ON DELETE RESTRICT: deleting the active Go To waypoint or active route directly must fail in SQLite
+    await #expect(throws: GRDB.DatabaseError.self) {
+      try await self.dbManager.write { db in
+        _ = try WaypointRecord.deleteOne(db, key: waypointRecord.id)
+      }
+    }
+    await #expect(throws: GRDB.DatabaseError.self) {
+      try await self.dbManager.write { db in
+        _ = try RouteRecord.deleteOne(db, key: route.id)
+      }
     }
 
-    let remainingCount = try await dbManager.reader.read { db in
+    // In-place UPDATE (metadata rename) on parent rows still succeeds under ON DELETE RESTRICT
+    try await dbManager.write { db in
+      var renamedWaypoint = waypointRecord
+      renamedWaypoint.name = "Renamed Target"
+      try renamedWaypoint.update(db)
+      var renamedRoute = RouteRecord(domainModel: route)
+      renamedRoute.name = "Renamed Route"
+      try renamedRoute.update(db)
+    }
+
+    // Deleting the child rows first releases the RESTRICT locks so parent rows can be deleted cleanly
+    try await dbManager.write { db in
+      _ = try ActiveNavigationRecord.deleteOne(db, key: ActiveNavigationRecord.singletonID)
+      _ = try ActiveRouteRecord.deleteOne(db, key: ActiveRouteRecord.singletonID)
+      _ = try WaypointRecord.deleteOne(db, key: waypointRecord.id)
+      _ = try RouteRecord.deleteOne(db, key: route.id)
+    }
+
+    let remainingNavCount = try await dbManager.reader.read { db in
       try ActiveNavigationRecord.fetchCount(db)
     }
-    #expect(remainingCount == 0)
+    let remainingRouteCount = try await dbManager.reader.read { db in
+      try ActiveRouteRecord.fetchCount(db)
+    }
+    #expect(remainingNavCount == 0)
+    #expect(remainingRouteCount == 0)
+  }
+
+  @Test("v19 migration preserves persisted active_navigation and active_route rows while switching FKs to RESTRICT")
+  func testV19MigrationPreservesActiveRowsAndEnforcesRestrict() async throws {
+    var config = Configuration()
+    config.foreignKeysEnabled = true
+    let queue = try DatabaseQueue(configuration: config)
+
+    // Migrate up to v18 (legacy ON DELETE CASCADE on active_navigation and active_route)
+    try DatabaseManager.migrator.migrate(queue, upTo: "v18_checklist_and_download_indexes")
+
+    let waypoint = WaypointRecord(
+      id: "wpt-mig-19",
+      name: "Preserved GoTo",
+      latitude_deg: 46.15,
+      longitude_deg: -1.16,
+      timestamp: Date(timeIntervalSince1970: 1_700_000_000)
+    )
+    let route = Route(
+      id: "route-mig-19",
+      name: "Preserved Route",
+      points: [
+        RoutePoint(id: "rp-mig-1", coordinate: CLLocationCoordinate2D(latitude: 46.10, longitude: -1.10)),
+        RoutePoint(id: "rp-mig-2", coordinate: CLLocationCoordinate2D(latitude: 46.15, longitude: -1.16))
+      ],
+      createdAt: Date(timeIntervalSince1970: 1_700_000_000)
+    )
+    try await queue.write { db in
+      try waypoint.insert(db)
+      try ActiveNavigationRecord(
+        waypoint_id: waypoint.id,
+        originCoordinate: CLLocationCoordinate2D(latitude: 46.12, longitude: -1.12),
+        activatedAt: Date(timeIntervalSince1970: 1_700_000_050)
+      ).insert(db)
+      try RouteRecord.insert(route, in: db)
+      try ActiveRouteRecord(
+        domainModel: ActiveRoute(
+          routeID: route.id,
+          direction: .backward,
+          targetIndex: 1,
+          origin: .plannedPreviousPoint,
+          activatedAt: Date(timeIntervalSince1970: 1_700_000_060)
+        )
+      ).insert(db)
+    }
+
+    // Run v19 migration
+    try DatabaseManager.migrator.migrate(queue)
+
+    try await queue.read { db in
+      let nav = try #require(try ActiveNavigationRecord.fetchOne(db, key: ActiveNavigationRecord.singletonID))
+      #expect(nav.waypoint_id == waypoint.id)
+      #expect(nav.origin_latitude_deg == 46.12)
+      #expect(nav.origin_longitude_deg == -1.12)
+
+      let activeRoute = try #require(try ActiveRouteRecord.fetchOne(db, key: ActiveRouteRecord.singletonID))
+      #expect(activeRoute.route_id == route.id)
+      #expect(activeRoute.direction == "backward")
+      #expect(activeRoute.target_index == 1)
+    }
+
+    // Both migrated tables must now enforce ON DELETE RESTRICT
+    await #expect(throws: GRDB.DatabaseError.self) {
+      try await queue.write { db in
+        _ = try WaypointRecord.deleteOne(db, key: waypoint.id)
+      }
+    }
+    await #expect(throws: GRDB.DatabaseError.self) {
+      try await queue.write { db in
+        _ = try RouteRecord.deleteOne(db, key: route.id)
+      }
+    }
   }
 
   @Test("Disk-backed DatabasePool applies safe SQLite pragmas and preserves FULL durability")

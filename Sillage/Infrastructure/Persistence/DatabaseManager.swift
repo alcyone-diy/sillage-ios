@@ -466,6 +466,65 @@ public final class DatabaseManager: Sendable {
       try db.execute(sql: "DROP INDEX IF EXISTS idx_geogarage_download_layer_id")
     }
 
+    migrator.registerMigration("v19_restrict_active_navigation_fks") { db in
+      // Enforce SAFETY_INVARIANTS.md §4 at the SQLite engine level: deleting an active Go To target waypoint
+      // or an actively navigated route must fail with a foreign-key violation rather than silently cascading.
+      try db.create(table: "active_navigation_v19") { t in
+        t.column("id", .integer).primaryKey()
+        t.column("waypoint_id", .text)
+          .notNull()
+          .references("waypoint", column: "id", onDelete: .restrict)
+        t.column("origin_latitude_deg", .double)
+        t.column("origin_longitude_deg", .double)
+        t.column("activated_at_unix", .double).notNull()
+
+        t.check(sql: "id = 1")
+        t.check(sql: "(origin_latitude_deg IS NULL) = (origin_longitude_deg IS NULL)")
+        t.check(sql: "origin_latitude_deg IS NULL OR (origin_latitude_deg BETWEEN -90 AND 90)")
+        t.check(sql: "origin_longitude_deg IS NULL OR (origin_longitude_deg BETWEEN -180 AND 180)")
+      }
+      try db.execute(
+        sql: """
+          INSERT INTO active_navigation_v19 (id, waypoint_id, origin_latitude_deg, origin_longitude_deg, activated_at_unix)
+          SELECT id, waypoint_id, origin_latitude_deg, origin_longitude_deg, activated_at_unix
+          FROM active_navigation
+          """
+      )
+      try db.drop(table: "active_navigation")
+      try db.rename(table: "active_navigation_v19", to: "active_navigation")
+
+      try db.create(table: "active_route_v19") { t in
+        t.column("id", .integer).primaryKey()
+        t.column("route_id", .text)
+          .notNull()
+          .references("route", column: "id", onDelete: .restrict)
+        t.column("direction", .text).notNull()
+        t.column("target_index", .integer).notNull()
+        t.column("origin_mode", .text).notNull()
+        t.column("origin_latitude_deg", .double)
+        t.column("origin_longitude_deg", .double)
+        t.column("activated_at_unix", .double).notNull()
+
+        t.check(sql: "id = 1")
+        t.check(sql: "direction IN ('forward', 'backward')")
+        t.check(sql: "target_index >= 0")
+        t.check(sql: "origin_mode IN ('planned', 'boat')")
+        t.check(sql: "(origin_latitude_deg IS NULL) = (origin_longitude_deg IS NULL)")
+        t.check(sql: "origin_mode = 'boat' OR origin_latitude_deg IS NULL")
+        t.check(sql: "origin_latitude_deg IS NULL OR (origin_latitude_deg BETWEEN -90 AND 90)")
+        t.check(sql: "origin_longitude_deg IS NULL OR (origin_longitude_deg BETWEEN -180 AND 180)")
+      }
+      try db.execute(
+        sql: """
+          INSERT INTO active_route_v19 (id, route_id, direction, target_index, origin_mode, origin_latitude_deg, origin_longitude_deg, activated_at_unix)
+          SELECT id, route_id, direction, target_index, origin_mode, origin_latitude_deg, origin_longitude_deg, activated_at_unix
+          FROM active_route
+          """
+      )
+      try db.drop(table: "active_route")
+      try db.rename(table: "active_route_v19", to: "active_route")
+    }
+
     return migrator
   }
 }

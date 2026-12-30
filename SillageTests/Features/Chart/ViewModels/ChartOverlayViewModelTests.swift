@@ -245,6 +245,45 @@ final class ChartOverlayViewModelTests: XCTestCase {
     try await waitFor { fixture.sut.visibleWaypointVisualStates.isEmpty }
   }
 
+  func testActiveGoToTargetPinsCoordinateAgainstUnsavedEditPreview() async throws {
+    let fixture = try makeFixture()
+    let originalCoord = CLLocationCoordinate2D(latitude: 46.20, longitude: -1.20)
+    let shiftedCoord = CLLocationCoordinate2D(latitude: 46.45, longitude: -1.55)
+    let waypoint = Waypoint(
+      id: "wp-goto-preview",
+      name: "Boyard",
+      colorHex: "#112233",
+      isVisible: true,
+      coordinate: originalCoord
+    )
+    try await fixture.waypointService.saveWaypoint(waypoint)
+    try await waitFor { fixture.sut.visibleWaypointVisualStates.map(\.id) == [waypoint.id] }
+
+    // Unsaved edit shifts coordinates before Go To is activated (e.g. iPad floating panel open).
+    fixture.waypointService.setEditPreview(WaypointEditPreview(
+      waypointID: waypoint.id,
+      name: "Boyard Renamed",
+      coordinate: shiftedCoord,
+      colorHex: "#FF9500",
+      isVisible: true
+    ))
+    try await waitFor { fixture.sut.visibleWaypointVisualStates.first?.coordinate == shiftedCoord }
+
+    // Activating Go To must pin both activeTargetVisualState and visibleWaypointVisualStates back to the persisted
+    // coordinate while still reflecting live metadata previews (name/color).
+    try await fixture.activeNavigationService.setDestination(waypointID: waypoint.id)
+    try await waitFor {
+      fixture.sut.activeTargetVisualState?.visualState.id == waypoint.id
+        && fixture.sut.visibleWaypointVisualStates.first?.coordinate == originalCoord
+    }
+
+    let activeVisual = try XCTUnwrap(fixture.sut.activeTargetVisualState?.visualState)
+    XCTAssertEqual(activeVisual.coordinate, originalCoord)
+    XCTAssertEqual(activeVisual.name, "Boyard Renamed")
+    XCTAssertEqual(activeVisual.colorHex, "#FF9500")
+    XCTAssertEqual(fixture.sut.visibleWaypointVisualStates.first?.coordinate, originalCoord)
+  }
+
   func testBearingLineRequiresLiveCoordinateAndActiveGoToTarget() async throws {
     let fixture = try makeFixture()
     fixture.instrumentDampingService.start()

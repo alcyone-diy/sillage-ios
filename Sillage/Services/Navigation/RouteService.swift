@@ -187,8 +187,22 @@ public final class RouteService {
   }
 
   public func setRouteVisibility(id: String, isVisible: Bool) async throws {
-    try await updateHeader(id: id) { record in
-      record.is_visible = isVisible
+    let lockedID = self.lockedRouteID
+    let updated = try await databaseManager.write { db -> Route? in
+      guard var record = try RouteRecord.fetchOne(db, key: id) else { return nil }
+      if record.is_visible != isVisible {
+        if try id == lockedID || Self.isActiveRoute(id, in: db) {
+          throw RouteError.routeIsActive
+        }
+        record.is_visible = isVisible
+        try record.update(db)
+      }
+      return try RouteRecord.fetchDomainRoute(db, id: id)
+    }
+    guard let updated else { throw RouteError.notFound }
+    await synchronize {
+      guard let live = route(id: id) else { return false }
+      return live.name == updated.name && live.isVisible == updated.isVisible
     }
   }
 
@@ -205,6 +219,9 @@ public final class RouteService {
 
     let now = dateProvider()
     let persisted = try await databaseManager.write { db -> Bool in
+      if try Self.isActiveRoute(routeID, in: db) {
+        throw RouteError.routeIsActive
+      }
       guard var header = try RouteRecord.fetchOne(db, key: routeID) else { return false }
       header.updated_at_unix = now.timeIntervalSince1970
       try header.update(db)
@@ -266,7 +283,10 @@ public final class RouteService {
   public func deleteRoute(id: String) async throws {
     guard id != lockedRouteID else { throw RouteError.routeIsActive }
     let deleted = try await databaseManager.write { db in
-      try RouteRecord.deleteOne(db, key: id)
+      if try Self.isActiveRoute(id, in: db) {
+        throw RouteError.routeIsActive
+      }
+      return try RouteRecord.deleteOne(db, key: id)
     }
     guard deleted else { throw RouteError.notFound }
     await synchronize { !currentRoutes.contains { $0.id == id } }
@@ -274,6 +294,10 @@ public final class RouteService {
   }
 
   // MARK: - Private
+
+  nonisolated private static func isActiveRoute(_ routeID: String, in db: Database) throws -> Bool {
+    try ActiveRouteRecord.fetchOne(db, key: ActiveRouteRecord.singletonID)?.route_id == routeID
+  }
 
   private func updateHeader(
     id: String,

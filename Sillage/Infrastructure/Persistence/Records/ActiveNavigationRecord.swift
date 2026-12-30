@@ -13,7 +13,7 @@ import CoreLocation
 import GRDB
 
 /// GRDB singleton persistence record for the currently active GoTo navigation leg.
-/// Enforces `id = 1` and a foreign key (`ON DELETE CASCADE`) onto `waypoint(id)`.
+/// Enforces `id = 1` and a foreign key (`ON DELETE RESTRICT`) onto `waypoint(id)`.
 public struct ActiveNavigationRecord: Codable, FetchableRecord, PersistableRecord, Sendable, Equatable {
   public static let databaseTableName = "active_navigation"
   nonisolated public static let singletonID = 1

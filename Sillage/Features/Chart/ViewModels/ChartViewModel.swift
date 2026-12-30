@@ -642,11 +642,9 @@ final class ChartViewModel: ChartCameraControlling {
     let targetCoordinate: CLLocationCoordinate2D
     switch activation {
     case .goTo(let waypoint):
-      if let preview = waypointService.editPreview, preview.waypointID == waypoint.id {
-        targetCoordinate = preview.coordinate
-      } else {
-        targetCoordinate = waypoint.coordinate
-      }
+      // Always frame the persisted target coordinate (never an unsaved edit preview), matching ChartOverlayViewModel
+      // and live telemetry (`SAFETY_INVARIANTS.md` §4).
+      targetCoordinate = waypoint.coordinate
     case .route(let resolved):
       targetCoordinate = resolved.target.coordinate
     }

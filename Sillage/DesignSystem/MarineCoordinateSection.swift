@@ -27,6 +27,7 @@ struct MarineCoordinateSection: View {
   let displayCoordinate: CLLocationCoordinate2D?
   var displayFormat: CoordinateFormat = .ddm
   let editorState: MarineCoordinateEditorState
+  var lockedFooter: LocalizedStringKey? = nil
   var onEditCoordinatesRequested: (() -> Void)? = nil
   var onAdjustOnChartRequested: (() -> Void)? = nil
 
@@ -51,6 +52,11 @@ struct MarineCoordinateSection: View {
       }
     } header: {
       Text("Location").marineSectionHeader()
+    } footer: {
+      if let lockedFooter {
+        Text(lockedFooter)
+          .marineFont(.caption)
+      }
     }
     .sensoryFeedback(.impact(weight: .medium), trigger: copyActionCount)
     .task(id: copyActionCount) {

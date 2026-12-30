@@ -237,6 +237,23 @@ public final class WaypointDetailViewModel {
     updateDraftWaypoint()
   }
 
+  /// Restores only the coordinate editor to the persisted coordinate while keeping unsaved metadata edits
+  /// (name, description, color). Used if active navigation locks this waypoint while the editor is open (e.g. iPad).
+  public func resetCoordinateToSaved() {
+    guard let original = originalWaypoint else { return }
+    coordinateEditor.setCoordinate(original.coordinate, notify: false)
+    updateDraftWaypoint()
+  }
+
+  /// Restores only the persisted visibility preference while keeping unsaved metadata edits (name, description,
+  /// color). Used if Go To becomes active on this waypoint while the editor is open (e.g. iPad).
+  public func resetVisibilityToSaved() {
+    guard let original = originalWaypoint else { return }
+    if isVisible != original.isVisible {
+      isVisible = original.isVisible
+    }
+  }
+
   public var isValid: Bool {
     guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
     return coordinateEditor.isValid
@@ -294,8 +311,19 @@ public final class WaypointDetailViewModel {
     waypointService.setDraftWaypoint(nil)
   }
   
+  /// Whether the edited coordinate differs at all from the persisted coordinate (including sub-meter edits).
+  /// Used to enforce `SAFETY_INVARIANTS.md` §4 locking on active `Go To` targets and waypoints linked to active routes.
+  public var hasCoordinateChangedFromSavedPosition: Bool {
+    guard let original = originalWaypoint,
+          let coordinate = currentCoordinate else {
+      return false
+    }
+    return original.coordinate.latitude != coordinate.latitude
+      || original.coordinate.longitude != coordinate.longitude
+  }
+
   /// Whether the edited position differs from the saved one by more than a route leg can resolve.
-  /// Used to ask what routes using this waypoint should do before the move is saved.
+  /// Used to ask what inactive routes using this waypoint should do before the move is saved.
   public var hasMovedFromSavedPosition: Bool {
     guard let original = originalWaypoint,
           let coordinate = currentCoordinate,

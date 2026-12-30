@@ -1288,6 +1288,16 @@
         }
       }
     },
+    "Cannot Delete Active Go To" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de supprimer le « Aller vers » actif"
+          }
+        }
+      }
+    },
     "Cannot Delete Active Route" : {
       "localizations" : {
         "fr" : {
@@ -6354,6 +6364,16 @@
         }
       }
     },
+    "Stop Go To before deleting this waypoint." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrêtez « Aller vers » avant de supprimer ce waypoint."
+          }
+        }
+      }
+    },
     "Stop Route" : {
       "localizations" : {
         "fr" : {
@@ -6801,6 +6821,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ce waypoint appartient à la route en cours de navigation et ne peut pas être déplacé. Arrêtez d'abord la navigation."
+          }
+        }
+      }
+    },
+    "This waypoint is the active Go To target and cannot be moved. Stop Go To first." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce waypoint est la cible du « Aller vers » actif et ne peut pas être déplacé. Arrêtez d'abord « Aller vers »."
+          }
+        }
+      }
+    },
+    "This waypoint is the active Go To target. Stop Go To first." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce waypoint est la cible du « Aller vers » actif. Arrêtez d'abord « Aller vers »."
           }
         }
       }

@@ -258,6 +258,16 @@ final class ChartOverlayViewModel {
         syncRouteVisualStates()
       }
     }
+    if waypointService.editPreview != nil {
+      // Re-resolve visible waypoints so a waypoint locked mid-edit (e.g. iPad floating panel) immediately snaps back
+      // to its persisted coordinate on the chart while keeping live metadata previews.
+      handleWaypointsChange(
+        waypoints: waypointService.currentWaypoints,
+        draftWaypoint: waypointService.draftWaypoint,
+        syncRoutes: false,
+        syncActiveTarget: false
+      )
+    }
     updateBearingLine(state: instrumentDampingService.state)
   }
 
@@ -275,10 +285,15 @@ final class ChartOverlayViewModel {
   /// published as a `WaypointEditPreview` prior to database persistence.
   private func resolvedVisualState(for waypoint: Waypoint) -> WaypointVisualState {
     if let preview = waypointService.editPreview, preview.waypointID == waypoint.id {
+      // Pin active navigation targets and active-route waypoints to their persisted coordinate so the chart marker
+      // and bearing line never diverge from live telemetry (`SAFETY_INVARIANTS.md` §4).
+      let isPositionLocked =
+        activeNavigationService.goToWaypointID == waypoint.id
+        || routeService.isWaypointInLockedRoute(waypoint.id)
       return WaypointVisualState(
         id: waypoint.id,
         name: preview.name,
-        coordinate: preview.coordinate,
+        coordinate: isPositionLocked ? waypoint.coordinate : preview.coordinate,
         colorHex: preview.colorHex ?? waypoint.validDisplayColorHex,
         isDraft: false
       )
@@ -295,7 +310,8 @@ final class ChartOverlayViewModel {
   private func handleWaypointsChange(
     waypoints: [Waypoint],
     draftWaypoint: Waypoint? = nil,
-    syncRoutes: Bool = true
+    syncRoutes: Bool = true,
+    syncActiveTarget: Bool = true
   ) {
     var states = waypoints.compactMap { waypoint -> WaypointVisualState? in
       let isVisible: Bool
@@ -329,7 +345,9 @@ final class ChartOverlayViewModel {
     if draftWaypointID != nextDraftID {
       draftWaypointID = nextDraftID
     }
-    syncActiveTargetVisualState(syncRoutes: syncRoutes)
+    if syncActiveTarget {
+      syncActiveTargetVisualState(syncRoutes: syncRoutes)
+    }
   }
 
   // MARK: - Anchor Projection
