@@ -46,6 +46,23 @@ public struct InstrumentState: Sendable, Equatable {
     }
     return coordinate
   }
+
+  /// Returns `smoothedSOG` strictly when `gpsState` is `.active` or `.degraded`.
+  /// Rejects `.lost` and `.stale` states so HUDs and overlays never display a frozen speed as live.
+  public var liveSpeedOverGround: Measurement<UnitSpeed>? {
+    guard gpsState == .active || gpsState == .degraded else { return nil }
+    return smoothedSOG
+  }
+
+  /// Returns `smoothedCOG` strictly when `gpsState` is `.active` or `.degraded` and `courseState == .active`.
+  /// Rejects `.lost`, `.stale`, `.stopped`, and `.invalid` states so HUDs, Course-Up, and overlays never use a stale heading.
+  public var liveCourseOverGround: Measurement<UnitAngle>? {
+    guard (gpsState == .active || gpsState == .degraded),
+          courseState == .active else {
+      return nil
+    }
+    return smoothedCOG
+  }
   
   public init(
     coordinate: CLLocationCoordinate2D?,

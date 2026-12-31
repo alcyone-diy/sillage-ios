@@ -57,6 +57,38 @@ struct SpriteGraphicsCacheTests {
     #expect(first.size == size)
     #expect(scale3x.scale == 3.0)
     #expect(VesselGraphicsFactory.createVesselImage(size: .zero, color: .blue) == nil)
+
+    // Stationary cursor sprite shares the cache safely without colliding with the directional arrow
+    // and isolates Light/Dark appearance and 2x/3x display scale identically.
+    let stationarySize = MarineTheme.ChartMetrics.vesselStationaryCursorBaseSize
+    let stationaryFirst = try #require(
+      VesselGraphicsFactory.createStationaryVesselImage(
+        size: stationarySize, color: fill1, strokeColor: halo, traitCollection: Self.light2x
+      )
+    )
+    let stationarySecond = try #require(
+      VesselGraphicsFactory.createStationaryVesselImage(
+        size: stationarySize, color: fill2, strokeColor: halo, traitCollection: Self.light2x
+      )
+    )
+    let stationaryDark = try #require(
+      VesselGraphicsFactory.createStationaryVesselImage(
+        size: stationarySize, color: fill1, strokeColor: halo, traitCollection: Self.dark2x
+      )
+    )
+    let stationary3x = try #require(
+      VesselGraphicsFactory.createStationaryVesselImage(
+        size: stationarySize, color: fill1, strokeColor: halo, traitCollection: Self.light3x
+      )
+    )
+
+    #expect(stationaryFirst === stationarySecond)
+    #expect(stationaryFirst !== first)
+    #expect(stationaryFirst !== stationaryDark)
+    #expect(stationaryFirst !== stationary3x)
+    #expect(stationaryFirst.size == stationarySize)
+    #expect(stationary3x.scale == 3.0)
+    #expect(VesselGraphicsFactory.createStationaryVesselImage(size: .zero, color: .blue) == nil)
   }
 
   @Test("RouteGraphicsFactory caches direction arrows and numbered point badges")

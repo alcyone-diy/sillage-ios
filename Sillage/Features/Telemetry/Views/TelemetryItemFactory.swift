@@ -54,14 +54,14 @@ struct TelemetryItemFactory {
   func item(for metric: TelemetryMetric) -> MarineTelemetryItem {
     switch metric {
     case .sog:
-      let display = instrumentDampingService?.state?.smoothedSOG?.marineDisplayValue(locale: locale)
+      let display = instrumentDampingService?.state?.liveSpeedOverGround?.marineDisplayValue(locale: locale)
       return MarineTelemetryItem(
         id: metric.id, label: metric.label, value: display.map(Self.spacedText(from:)) ?? "---",
         isPlaceholder: display == nil, displayValue: display
       )
 
     case .cog:
-      let display = instrumentDampingService?.state?.smoothedCOG?.marineBearingDisplayValue
+      let display = instrumentDampingService?.state?.liveCourseOverGround?.marineBearingDisplayValue
       return MarineTelemetryItem(
         id: metric.id, label: metric.label, value: display?.plainText ?? "---",
         isPlaceholder: display == nil, displayValue: display

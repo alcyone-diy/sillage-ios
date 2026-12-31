@@ -1,7 +1,7 @@
 {
   "$schema": "./golden-vectors.schema.json",
   "schema_version": 5,
-  "vectors_version": 8,
+  "vectors_version": 9,
   "title": "Golden Test Vectors — Alcyone Sillage",
   "description": "Strict platform-agnostic conformance oracle for iOS (Swift Codable) and Android (Kotlin kotlinx.serialization). Every suite is a homogeneous flat array with explicit physical units, UTC timestamps, numeric tolerances, and zero-wildcard black-box scenario states.",
   "conventions": {
@@ -3405,9 +3405,8 @@
         "id": "inst_damp_02_speed_hysteresis_0_5_to_1_0_kt",
         "description": "Speed hysteresis: 0.8 kt stays stopped; 1.2 kt activates; 0.8 kt stays active; 0.4 kt returns to stopped and clears COG.",
         "source_test": "SillageTests/Services/Navigation/InstrumentDampingServiceTests.swift",
-        "conformance_basis": "safety_invariant_target",
+        "conformance_basis": "verified_in_tests",
         "safety_invariant": "SAFETY_INVARIANTS.md §2 (Never invent or freeze COG)",
-        "divergence_note": "Code vs invariant gap: when speed drops below 0.5 kt (active -> stopped), InstrumentDampingService clears courseOverGroundBuffer but retains lastSmoothedCourseOverGround in published InstrumentState.smoothedCOG instead of clearing it to nil.",
         "config": {
           "cog_damping_duration_s": 2.0,
           "stale_threshold_s": 15.0,
@@ -3607,10 +3606,9 @@
       {
         "id": "inst_damp_05_signal_lost_clears_sog_and_cog",
         "description": "Explicit GPS signal_lost event transitions gps_state to lost, course_state to stopped, and clears both SOG and COG.",
-        "source_test": null,
-        "conformance_basis": "safety_invariant_target",
+        "source_test": "SillageTests/Services/Navigation/InstrumentDampingServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
         "safety_invariant": "SAFETY_INVARIANTS.md §2 (Never invent or freeze COG; no stale live navigation telemetry)",
-        "divergence_note": "Code vs invariant gap: InstrumentDampingService.handleLostSignal clears smoothedSOG to nil but retains lastSmoothedCourseOverGround in published InstrumentState.smoothedCOG.",
         "config": {
           "cog_damping_duration_s": 2.0,
           "stale_threshold_s": 15.0,
@@ -3656,10 +3654,9 @@
       {
         "id": "inst_damp_06_stationary_timeout_clears_sog_and_cog",
         "description": "In unfiltered mode, 4.5 s without a fix triggers the 4 s stationary timeout, dropping SOG and clearing COG.",
-        "source_test": null,
-        "conformance_basis": "safety_invariant_target",
+        "source_test": "SillageTests/Services/Navigation/InstrumentDampingServiceTests.swift",
+        "conformance_basis": "verified_in_tests",
         "safety_invariant": "SAFETY_INVARIANTS.md §2 (Never invent or freeze COG)",
-        "divergence_note": "Code vs invariant gap: InstrumentDampingService.applyStationary clears smoothedSOG to nil and sets courseState = .stopped, but retains lastSmoothedCourseOverGround in published InstrumentState.smoothedCOG.",
         "config": {
           "cog_damping_duration_s": 2.0,
           "stale_threshold_s": 15.0,

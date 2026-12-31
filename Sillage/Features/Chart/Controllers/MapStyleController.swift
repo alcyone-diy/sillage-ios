@@ -77,8 +77,18 @@ enum MapStyleController {
     TelemetryStyleRenderer.updateGpsAccuracy(state: state, in: style)
   }
 
-  static func updateDataStaleState(isStale: Bool, in style: MLNStyle) {
-    TelemetryStyleRenderer.updateDataStaleState(isStale: isStale, in: style)
+  static func updateDataStaleState(
+    isStale: Bool,
+    hasVessel: Bool = true,
+    hasCourse: Bool = false,
+    in style: MLNStyle
+  ) {
+    TelemetryStyleRenderer.updateDataStaleState(
+      isStale: isStale,
+      hasVessel: hasVessel,
+      hasCourse: hasCourse,
+      in: style
+    )
   }
 
   // MARK: - Navigation

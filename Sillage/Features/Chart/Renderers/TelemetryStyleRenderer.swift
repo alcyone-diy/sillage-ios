@@ -17,6 +17,14 @@ import UIKit
 @MainActor
 enum TelemetryStyleRenderer {
 
+  /// GPU crossfade duration when switching between the directional arrow and the stationary GPS dot.
+  static let vesselCursorTransitionDuration: TimeInterval = 0.5
+
+  private static var vesselCursorTransition: MLNTransition {
+    let duration = UIAccessibility.isReduceMotionEnabled ? 0.0 : vesselCursorTransitionDuration
+    return MLNTransition(duration: duration, delay: 0.0)
+  }
+
   static func ensureLayers(in style: MLNStyle) {
     // 1. GPS Accuracy Polygon
     let gpsSource = MapStyleStack.ensureShapeSource(.gpsAccuracy, in: style)
@@ -48,19 +56,36 @@ enum TelemetryStyleRenderer {
       MapStyleStack.insertLayer(layer, identifier: .headingTick, into: style)
     }
 
-    // 3. Vessel Symbol Cursor
+    // 3. Vessel Symbol Cursors (two stacked layers sharing the `vessel` source so MapLibre GPU-interpolates
+    // `iconOpacityTransition` smoothly between the directional arrow and the stationary GPS dot).
     let vesselSource = MapStyleStack.ensureShapeSource(.vessel, in: style)
+    let transition = vesselCursorTransition
+
+    if style.layer(withIdentifier: MapLayerIdentifier.vesselStationarySymbol.rawValue) == nil {
+      let layer = MLNSymbolStyleLayer(identifier: MapLayerIdentifier.vesselStationarySymbol.rawValue, source: vesselSource)
+      layer.iconImageName = NSExpression(forConstantValue: MapSpriteIdentifier.vesselStationaryCursor)
+      layer.iconAllowsOverlap = NSExpression(forConstantValue: true)
+      layer.iconIgnoresPlacement = NSExpression(forConstantValue: true)
+      layer.iconAnchor = NSExpression(forConstantValue: "center")
+      layer.iconOpacity = NSExpression(forConstantValue: 0.0)
+      layer.iconOpacityTransition = transition
+      MapStyleStack.insertLayer(layer, identifier: .vesselStationarySymbol, into: style)
+    }
+
     if style.layer(withIdentifier: MapLayerIdentifier.vesselSymbol.rawValue) == nil {
       let layer = MLNSymbolStyleLayer(identifier: MapLayerIdentifier.vesselSymbol.rawValue, source: vesselSource)
       layer.iconImageName = NSExpression(forConstantValue: MapSpriteIdentifier.vesselCursor)
       layer.iconRotationAlignment = NSExpression(forConstantValue: "map")
-      layer.iconRotation = vesselIconRotationExpression()
+      // Driven explicitly on `updateVessel` only when `course != nil` so a fading-out arrow keeps its last heading
+      // during the 0.5 s crossfade instead of snapping to North (0°).
+      layer.iconRotation = NSExpression(forConstantValue: 0.0)
       layer.iconAllowsOverlap = NSExpression(forConstantValue: true)
       layer.iconIgnoresPlacement = NSExpression(forConstantValue: true)
       layer.iconAnchor = NSExpression(forConstantValue: "center")
       // Initialized once at layer creation; `applyTheme` intentionally never writes `iconOpacity`
-      // so `updateDataStaleState` owns degraded GPS opacity without risk of theme-switch clobbering.
-      layer.iconOpacity = NSExpression(forConstantValue: 1.0)
+      // so `updateVessel` / `updateDataStaleState` own crossfade and degraded GPS opacity without clobbering.
+      layer.iconOpacity = NSExpression(forConstantValue: 0.0)
+      layer.iconOpacityTransition = transition
       MapStyleStack.insertLayer(layer, identifier: .vesselSymbol, into: style)
     }
   }
@@ -76,6 +101,15 @@ enum TelemetryStyleRenderer {
     ) {
       style.setImage(vesselImage, forName: MapSpriteIdentifier.vesselCursor)
       Logger.mapStyle.debug("Updated vessel cursor sprite image for theme")
+    }
+
+    if let stationaryVesselImage = VesselGraphicsFactory.createStationaryVesselImage(
+      size: MarineTheme.ChartMetrics.vesselStationaryCursorBaseSize,
+      color: accentColor,
+      strokeColor: haloColor
+    ) {
+      style.setImage(stationaryVesselImage, forName: MapSpriteIdentifier.vesselStationaryCursor)
+      Logger.mapStyle.debug("Updated stationary vessel cursor sprite image for theme")
     }
 
     if let gpsFillLayer = style.layer(withIdentifier: MapLayerIdentifier.gpsAccuracyFill.rawValue) as? MLNFillStyleLayer {
@@ -101,6 +135,19 @@ enum TelemetryStyleRenderer {
       return
     }
     source.shape = MapLibreFeatureFactory.createVesselFeature(from: state)
+
+    guard let state else {
+      applyVesselOpacities(moving: 0.0, stationary: 0.0, in: style)
+      return
+    }
+
+    if let course = state.course,
+       let movingLayer = style.layer(withIdentifier: MapLayerIdentifier.vesselSymbol.rawValue) as? MLNSymbolStyleLayer {
+      movingLayer.iconRotation = NSExpression(forConstantValue: course.converted(to: .degrees).value)
+    }
+
+    let opacities = vesselLayerOpacities(hasVessel: true, hasCourse: state.course != nil, isStale: state.isStale)
+    applyVesselOpacities(moving: opacities.moving, stationary: opacities.stationary, in: style)
   }
 
   static func updateHeadingVector(data: HeadingVectorData?, in style: MLNStyle) {
@@ -117,28 +164,53 @@ enum TelemetryStyleRenderer {
     source.shape = MapLibreFeatureFactory.createAccuracyFeature(from: state)
   }
 
-  static func updateDataStaleState(isStale: Bool, in style: MLNStyle) {
-    guard let layer = style.layer(withIdentifier: MapLayerIdentifier.vesselSymbol.rawValue) as? MLNSymbolStyleLayer else {
-      return
-    }
-    layer.iconOpacity = NSExpression(forConstantValue: isStale ? 0.4 : 1.0)
+  static func updateDataStaleState(
+    isStale: Bool,
+    hasVessel: Bool = true,
+    hasCourse: Bool = false,
+    in style: MLNStyle
+  ) {
+    let opacities = vesselLayerOpacities(hasVessel: hasVessel, hasCourse: hasCourse, isStale: isStale)
+    applyVesselOpacities(moving: opacities.moving, stationary: opacities.stationary, in: style)
   }
 
-  // MARK: - Pure Expression Builders (Testable without MLNStyle)
+  private static func applyVesselOpacities(moving: Double, stationary: Double, in style: MLNStyle) {
+    if let movingLayer = style.layer(withIdentifier: MapLayerIdentifier.vesselSymbol.rawValue) as? MLNSymbolStyleLayer,
+       constantDoubleValue(of: movingLayer.iconOpacity) != moving {
+      movingLayer.iconOpacityTransition = vesselCursorTransition
+      movingLayer.iconOpacity = NSExpression(forConstantValue: moving)
+    }
+    if let stationaryLayer = style.layer(withIdentifier: MapLayerIdentifier.vesselStationarySymbol.rawValue) as? MLNSymbolStyleLayer,
+       constantDoubleValue(of: stationaryLayer.iconOpacity) != stationary {
+      stationaryLayer.iconOpacityTransition = vesselCursorTransition
+      stationaryLayer.iconOpacity = NSExpression(forConstantValue: stationary)
+    }
+  }
+
+  /// Safely extracts a constant `Double` without triggering `NSInternalInconsistencyException`
+  /// if a non-constant `NSExpression` is ever assigned to the layer.
+  private static func constantDoubleValue(of expression: NSExpression?) -> Double? {
+    guard let expression, expression.expressionType == .constantValue else { return nil }
+    return (expression.constantValue as? NSNumber)?.doubleValue
+  }
+
+  // MARK: - Pure Expression & State Builders (Testable without MLNStyle)
+
+  static func vesselLayerOpacities(
+    hasVessel: Bool,
+    hasCourse: Bool,
+    isStale: Bool
+  ) -> (moving: Double, stationary: Double) {
+    guard hasVessel else { return (moving: 0.0, stationary: 0.0) }
+    let activeOpacity = isStale ? 0.4 : 1.0
+    return hasCourse ? (moving: activeOpacity, stationary: 0.0) : (moving: 0.0, stationary: activeOpacity)
+  }
 
   static func headingTickRadiusExpression() -> NSExpression {
     NSExpression(
       forMLNConditional: NSPredicate(format: "%K == YES", MapFeatureKey.isMajorTick.rawValue),
       trueExpression: NSExpression(forConstantValue: 4.0),
       falseExpression: NSExpression(forConstantValue: 2.0)
-    )
-  }
-
-  static func vesselIconRotationExpression() -> NSExpression {
-    NSExpression(
-      forMLNConditional: NSPredicate(format: "%K != nil", MapFeatureKey.course.rawValue),
-      trueExpression: NSExpression(forKeyPath: MapFeatureKey.course.rawValue),
-      falseExpression: NSExpression(forConstantValue: 0.0)
     )
   }
 }

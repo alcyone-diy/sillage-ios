@@ -199,7 +199,7 @@ final class InstrumentDampingService<C: Clock & Sendable> where C.Duration == Du
       if courseState == .active && speed < cutOffSpeed {
         courseState = .stopped
         Logger.navigation.debug("Vessel stopped. Speed \(speed.value, format: .fixed(precision: 1)) below cutoff threshold.")
-        courseOverGroundBuffer.removeAll()
+        clearCourseOverGround()
       } else if courseState == .stopped && speed >= resumeSpeed {
         courseState = .active
         Logger.navigation.debug("Vessel moving. Speed \(speed.value, format: .fixed(precision: 1)) above resume threshold.")
@@ -301,8 +301,7 @@ final class InstrumentDampingService<C: Clock & Sendable> where C.Duration == Du
     self.gpsState = .stale
     speedOverGround = nil
     courseState = .stopped
-    courseOverGroundBuffer.removeAll()
-    lastSmoothedCourseOverGround = nil
+    clearCourseOverGround()
 
     let newState = InstrumentState(
       coordinate: fix.coordinate,
@@ -439,6 +438,14 @@ final class InstrumentDampingService<C: Clock & Sendable> where C.Duration == Du
     return false
   }
   
+  /// Clears both the circular averaging window and the cached heading so no invalidating path
+  /// (signal loss, stale fix, stationary timeout, or speed-hysteresis stop) can emit a frozen COG
+  /// or pollute the next circular average upon GPS/movement recovery (`SAFETY_INVARIANTS.md` §2).
+  private func clearCourseOverGround() {
+    courseOverGroundBuffer.removeAll()
+    lastSmoothedCourseOverGround = nil
+  }
+
   private func handleLostSignal() {
     Logger.navigation.info("GPS Signal lost. Nullifying telemetry and forcing vessel to stopped state.")
     // Why: a pending watchdog evaluation must not re-emit a state carrying a frozen position after `.lost`.
@@ -447,12 +454,13 @@ final class InstrumentDampingService<C: Clock & Sendable> where C.Duration == Du
     unfilteredSince = nil
     self.speedOverGround = nil
     self.courseState = .stopped
+    clearCourseOverGround()
     
     let newState = InstrumentState(
       coordinate: self.state?.coordinate,
       horizontalAccuracy: self.state?.horizontalAccuracy,
       smoothedSOG: nil,
-      smoothedCOG: self.lastSmoothedCourseOverGround,
+      smoothedCOG: nil,
       courseState: .stopped,
       gpsState: self.gpsState,
       sensorTimestamp: self.state?.sensorTimestamp ?? dateProvider(),
@@ -468,12 +476,13 @@ final class InstrumentDampingService<C: Clock & Sendable> where C.Duration == Du
     lastFreshFix?.isStationaryApplied = true
     self.speedOverGround = nil
     self.courseState = .stopped
+    clearCourseOverGround()
     
     let newState = InstrumentState(
       coordinate: fix.coordinate,
       horizontalAccuracy: fix.horizontalAccuracy,
       smoothedSOG: nil,
-      smoothedCOG: self.lastSmoothedCourseOverGround,
+      smoothedCOG: nil,
       courseState: self.courseState,
       gpsState: self.gpsState,
       sensorTimestamp: fix.timestamp,
@@ -492,8 +501,7 @@ final class InstrumentDampingService<C: Clock & Sendable> where C.Duration == Du
     self.gpsState = .stale
     self.speedOverGround = nil
     self.courseState = .stopped
-    courseOverGroundBuffer.removeAll()
-    lastSmoothedCourseOverGround = nil
+    clearCourseOverGround()
 
     let newState = InstrumentState(
       coordinate: fix.coordinate,

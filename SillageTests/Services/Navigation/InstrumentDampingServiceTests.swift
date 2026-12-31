@@ -172,6 +172,7 @@ struct InstrumentDampingServiceTests {
     
     try await waitFor { service.state?.sensorTimestamp == fix1.timestamp }
     #expect(service.state?.courseState == .stopped)
+    #expect(service.state?.smoothedCOG == nil)
     
     await clock.advance(by: .seconds(1.1))
     let fix2 = NavigationFix(
@@ -186,6 +187,7 @@ struct InstrumentDampingServiceTests {
     mockPositioning.continuation.yield(.active(fix2))
     
     try await waitFor { service.state?.courseState == .active }
+    #expect(service.state?.smoothedCOG != nil)
     
     await clock.advance(by: .seconds(1.1))
     let fix3 = NavigationFix(
@@ -201,6 +203,7 @@ struct InstrumentDampingServiceTests {
     
     try await waitFor { service.state?.sensorTimestamp == fix3.timestamp }
     #expect(service.state?.courseState == .active)
+    #expect(service.state?.smoothedCOG != nil)
     
     await clock.advance(by: .seconds(1.1))
     let fix4 = NavigationFix(
@@ -215,6 +218,7 @@ struct InstrumentDampingServiceTests {
     mockPositioning.continuation.yield(.active(fix4))
     
     try await waitFor { service.state?.courseState == .stopped }
+    #expect(service.state?.smoothedCOG == nil)
     
     service.stop()
   }
@@ -986,6 +990,67 @@ struct InstrumentDampingServiceTests {
     try await waitFor { service.state?.courseState == .active }
     let recoveredCOG = try #require(service.state?.smoothedCOG?.converted(to: .degrees).value)
     #expect(abs(recoveredCOG - 210.0) < 0.1)
+  }
+
+  @Test("Signal loss clears smoothedCOG and COG buffer so rapid recovery is not polluted")
+  @MainActor
+  func testLostSignalClearsCOGAndBuffer() async throws {
+    let positioning = MockPositioningService()
+    let clock = TestClock()
+    let service = Self.makeService(positioning, clock)
+    service.cogDampingDuration = 2.0
+    service.start()
+    defer { service.stop() }
+
+    positioning.continuation.yield(.active(Self.makeFix(speed: 5.0, cog: 245.0)))
+    try await waitFor { service.state?.courseState == .active }
+    let initialCOG = try #require(service.state?.smoothedCOG?.converted(to: .degrees).value)
+    #expect(abs(initialCOG - 245.0) < 0.1)
+
+    // GPS signal lost: SOG and COG must both clear immediately.
+    await clock.advance(by: .seconds(0.3))
+    positioning.continuation.yield(.lost(StubError.lost))
+    try await waitFor { service.state?.gpsState == .lost }
+    #expect(service.state?.courseState == .stopped)
+    #expect(service.state?.smoothedSOG == nil)
+    #expect(service.state?.smoothedCOG == nil)
+
+    // Rapid GPS recovery inside the 2 s damping window: the cleared buffer must not blend with 245°.
+    await clock.advance(by: .seconds(0.3))
+    positioning.continuation.yield(.active(Self.makeFix(speed: 5.0, cog: 65.0)))
+    try await waitFor { service.state?.gpsState == .active && service.state?.courseState == .active }
+    let recoveredCOG = try #require(service.state?.smoothedCOG?.converted(to: .degrees).value)
+    #expect(abs(recoveredCOG - 65.0) < 0.1)
+  }
+
+  @Test("Stationary timeout clears smoothedCOG and COG buffer so recovery is not polluted")
+  @MainActor
+  func testStationaryTimeoutClearsCOGAndBuffer() async throws {
+    let positioning = MockPositioningService()
+    positioning.currentDistanceFilter = .unfiltered
+    let clock = TestClock()
+    let service = Self.makeService(positioning, clock)
+    service.cogDampingDuration = 10.0
+    service.start()
+    defer { service.stop() }
+
+    positioning.continuation.yield(.active(Self.makeFix(speed: 4.0, cog: 245.0)))
+    try await waitFor { service.state?.courseState == .active }
+    try await clock.waitForSuspension()
+
+    // 4.5 s silence triggers the 4 s unfiltered stationary timeout (still inside the 10 s COG damping window).
+    await clock.advance(by: .seconds(4.5))
+    try await waitFor { service.state?.courseState == .stopped }
+    #expect(service.state?.gpsState == .active)
+    #expect(service.state?.smoothedSOG == nil)
+    #expect(service.state?.smoothedCOG == nil)
+
+    // Moving fix inside the 10 s damping window must not average with the pre-stop 245° sample.
+    await clock.advance(by: .seconds(0.5))
+    positioning.continuation.yield(.active(Self.makeFix(speed: 4.0, cog: 120.0)))
+    try await waitFor { service.state?.courseState == .active }
+    let recoveredCOG = try #require(service.state?.smoothedCOG?.converted(to: .degrees).value)
+    #expect(abs(recoveredCOG - 120.0) < 0.1)
   }
 
   private enum StubError: Error { case lost }

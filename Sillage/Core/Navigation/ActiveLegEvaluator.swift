@@ -136,14 +136,13 @@ public enum ActiveLegEvaluator {
     }
   }
 
-  /// `SOG × cos(COG − BRG)`. Needs a valid course: a stopped or invalid course gives no VMG, never a made-up one.
+  /// `SOG × cos(COG − BRG)`. Needs live GPS and a valid course: a stale, lost, stopped, or invalid state gives no VMG, never a made-up one.
   nonisolated public static func velocityMadeGood(
     state: InstrumentState,
     bearingToWaypoint: Measurement<UnitAngle>?
   ) -> Measurement<UnitSpeed>? {
-    guard state.courseState == .active,
-          let sog = state.smoothedSOG,
-          let cog = state.smoothedCOG,
+    guard let sog = state.liveSpeedOverGround,
+          let cog = state.liveCourseOverGround,
           let bearingToWaypoint else {
       return nil
     }

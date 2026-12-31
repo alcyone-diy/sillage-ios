@@ -367,6 +367,7 @@ struct MarineTheme: Equatable, Hashable, Sendable {
 
   struct ChartMetrics: Sendable {
     nonisolated static let vesselCursorBaseSize = CGSize(width: 24, height: 36)
+    nonisolated static let vesselStationaryCursorBaseSize = CGSize(width: 34, height: 34)
     nonisolated static let headingLineWidth: Double = 2.5
     nonisolated static let planningLineWidth: Double = 1.0
     nonisolated static let gpsAccuracyFillOpacity: Double = 0.15

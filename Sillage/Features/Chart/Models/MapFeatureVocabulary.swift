@@ -51,6 +51,7 @@ enum MapFeatureType: String {
 /// Standardized GPU sprite image names registered in `MLNStyle`.
 enum MapSpriteIdentifier {
   static let vesselCursor = "vessel-cursor"
+  static let vesselStationaryCursor = "vessel-stationary-cursor"
   static let targetAimingCrosshair = "target-aiming-crosshair"
   static let routeDirectionArrow = "route-direction-arrow"
 

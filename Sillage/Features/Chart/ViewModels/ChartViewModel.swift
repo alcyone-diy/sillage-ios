@@ -446,7 +446,7 @@ final class ChartViewModel: ChartCameraControlling {
     // 2. While the user is actively touching/panning the map (`isMapMoving`), preventing GPS fixes from fighting
     //    the user's touch within the tolerance margin. Once the gesture finishes, centering resumes deterministically.
     if trackingMode != .free, !isMapMoving, !interactionState.suspendsCameraAutoFollow, let coordinate = state.coordinate {
-      let heading = (trackingMode == .courseUp) ? state.smoothedCOG : nil
+      let heading = (trackingMode == .courseUp) ? state.liveCourseOverGround : nil
       if cameraMoveContinuations.isEmpty {
         // No MapLibreView mounted yet (e.g. cold background wake-up before foreground presentation):
         // update the viewport snapshot directly so `applyInitialViewportCamera` and `restoreCameraAfterStyleLoad`
@@ -597,7 +597,7 @@ final class ChartViewModel: ChartCameraControlling {
     preferencesService.lastMapTrackingMode = trackingMode
 
     if trackingMode != .free, let coordinate = instrumentDampingService.state?.coordinate {
-      let heading = (trackingMode == .courseUp) ? instrumentDampingService.state?.smoothedCOG : nil
+      let heading = (trackingMode == .courseUp) ? instrumentDampingService.state?.liveCourseOverGround : nil
       emitCameraMove(.center(coordinate: coordinate, zoom: nil, heading: heading))
     }
   }
@@ -610,7 +610,7 @@ final class ChartViewModel: ChartCameraControlling {
     }
 
     let heading = (trackingMode == .courseUp && !interactionState.suspendsCameraAutoFollow)
-      ? instrumentDampingService.state?.smoothedCOG
+      ? instrumentDampingService.state?.liveCourseOverGround
       : nil
     emitCameraMove(.center(coordinate: coordinate, zoom: nil, heading: heading))
   }

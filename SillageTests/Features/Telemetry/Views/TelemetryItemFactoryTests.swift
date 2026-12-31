@@ -240,4 +240,142 @@ struct TelemetryItemFactoryTests {
       .marineContextualDistanceDisplayValue(locale: Locale(identifier: "fr_FR"))
     #expect(TelemetryItemFactory.spacedText(from: farFR) == "1,2k NM")
   }
+
+  @Test("InstrumentState live telemetry guards reject stale, lost, stopped, and invalid COG/SOG defensively")
+  func instrumentStateLiveTelemetryGuards() {
+    let coord = CLLocationCoordinate2D(latitude: 46.15, longitude: -1.15)
+    let sog = Measurement<UnitSpeed>(value: 5.0, unit: .knots)
+    let cog = Measurement<UnitAngle>(value: 245.0, unit: .degrees)
+    let now = Date()
+
+    let activeMoving = InstrumentState(
+      coordinate: coord, horizontalAccuracy: Measurement(value: 5, unit: .meters),
+      smoothedSOG: sog, smoothedCOG: cog, courseState: .active, gpsState: .active,
+      sensorTimestamp: now, systemDate: now
+    )
+    #expect(activeMoving.liveSpeedOverGround == sog)
+    #expect(activeMoving.liveCourseOverGround == cog)
+
+    let degradedMoving = InstrumentState(
+      coordinate: coord, horizontalAccuracy: Measurement(value: 80, unit: .meters),
+      smoothedSOG: sog, smoothedCOG: cog, courseState: .active, gpsState: .degraded,
+      sensorTimestamp: now, systemDate: now
+    )
+    #expect(degradedMoving.liveSpeedOverGround == sog)
+    #expect(degradedMoving.liveCourseOverGround == cog)
+
+    let stopped = InstrumentState(
+      coordinate: coord, horizontalAccuracy: Measurement(value: 5, unit: .meters),
+      smoothedSOG: sog, smoothedCOG: cog, courseState: .stopped, gpsState: .active,
+      sensorTimestamp: now, systemDate: now
+    )
+    #expect(stopped.liveSpeedOverGround == sog)
+    #expect(stopped.liveCourseOverGround == nil)
+
+    let invalidCourse = InstrumentState(
+      coordinate: coord, horizontalAccuracy: Measurement(value: 5, unit: .meters),
+      smoothedSOG: sog, smoothedCOG: cog, courseState: .invalid, gpsState: .active,
+      sensorTimestamp: now, systemDate: now
+    )
+    #expect(invalidCourse.liveCourseOverGround == nil)
+
+    for gpsState in [GPSState.stale, .lost] {
+      let degradedState = InstrumentState(
+        coordinate: coord, horizontalAccuracy: Measurement(value: 5, unit: .meters),
+        smoothedSOG: sog, smoothedCOG: cog, courseState: .active, gpsState: gpsState,
+        sensorTimestamp: now, systemDate: now
+      )
+      #expect(degradedState.liveSpeedOverGround == nil)
+      #expect(degradedState.liveCourseOverGround == nil)
+    }
+  }
+
+  @Test("TelemetryItemFactory renders COG placeholder on stopped hysteresis, stale fix, and GPS loss")
+  func factoryCOGPlaceholderAcrossInvalidatingPaths() async throws {
+    let positioning = MockPositioningService()
+    let dampingService = InstrumentDampingService(positioningService: positioning)
+    dampingService.start()
+    defer { dampingService.stop() }
+
+    let factory = TelemetryItemFactory(
+      instrumentDampingService: dampingService,
+      activeNavigationService: nil,
+      secondaryViewModel: nil,
+      locale: Locale(identifier: "en_US")
+    )
+
+    let coord = CLLocationCoordinate2D(latitude: 46.15, longitude: -1.15)
+    let movingFix = NavigationFix(
+      coordinate: coord,
+      horizontalAccuracy: Measurement(value: 5.0, unit: .meters),
+      courseOverGround: Measurement(value: 245.0, unit: .degrees),
+      courseOverGroundAccuracy: nil,
+      speedOverGround: Measurement(value: 5.0, unit: .knots),
+      speedOverGroundAccuracy: nil,
+      timestamp: Date()
+    )
+    positioning.yieldLocation(.active(movingFix))
+    try await waitUntil { dampingService.state?.courseState == .active }
+
+    let liveCOG = factory.item(for: .cog)
+    #expect(liveCOG.value == "245°")
+    #expect(!liveCOG.isPlaceholder)
+
+    // 1. Speed drops below 0.5 kt hysteresis cutoff -> stopped: COG becomes "---" (placeholder).
+    let slowFix = NavigationFix(
+      coordinate: coord,
+      horizontalAccuracy: Measurement(value: 5.0, unit: .meters),
+      courseOverGround: Measurement(value: 245.0, unit: .degrees),
+      courseOverGroundAccuracy: nil,
+      speedOverGround: Measurement(value: 0.3, unit: .knots),
+      speedOverGroundAccuracy: nil,
+      timestamp: Date()
+    )
+    positioning.yieldLocation(.active(slowFix))
+    try await waitUntil { dampingService.state?.courseState == .stopped }
+
+    let stoppedCOG = factory.item(for: .cog)
+    #expect(stoppedCOG.value == "---")
+    #expect(stoppedCOG.isPlaceholder)
+
+    // 2. Resume moving, then replay an outdated cached fix -> .stale: both SOG and COG become "---".
+    positioning.yieldLocation(.active(movingFix))
+    try await waitUntil { dampingService.state?.courseState == .active }
+
+    let staleFix = NavigationFix(
+      coordinate: coord,
+      horizontalAccuracy: Measurement(value: 5.0, unit: .meters),
+      courseOverGround: Measurement(value: 245.0, unit: .degrees),
+      courseOverGroundAccuracy: nil,
+      speedOverGround: Measurement(value: 5.0, unit: .knots),
+      speedOverGroundAccuracy: nil,
+      timestamp: Date().addingTimeInterval(-60)
+    )
+    positioning.yieldLocation(.active(staleFix))
+    try await waitUntil { dampingService.state?.gpsState == .stale }
+
+    let staleCOG = factory.item(for: .cog)
+    #expect(staleCOG.value == "---")
+    #expect(staleCOG.isPlaceholder)
+
+    let staleSOG = factory.item(for: .sog)
+    #expect(staleSOG.value == "---")
+    #expect(staleSOG.isPlaceholder)
+
+    // 3. Resume moving, then lose GPS signal -> both SOG and COG become "---".
+    positioning.yieldLocation(.active(movingFix))
+    try await waitUntil { dampingService.state?.courseState == .active }
+
+    enum SimulatedError: Error { case lost }
+    positioning.yieldLocation(.lost(SimulatedError.lost))
+    try await waitUntil { dampingService.state?.gpsState == .lost }
+
+    let lostCOG = factory.item(for: .cog)
+    #expect(lostCOG.value == "---")
+    #expect(lostCOG.isPlaceholder)
+
+    let lostSOG = factory.item(for: .sog)
+    #expect(lostSOG.value == "---")
+    #expect(lostSOG.isPlaceholder)
+  }
 }

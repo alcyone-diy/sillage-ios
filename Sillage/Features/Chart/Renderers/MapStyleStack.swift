@@ -41,6 +41,7 @@ enum MapLayerIdentifier: String, CaseIterable, Comparable {
   case anchorPoint = "anchor-point-layer"
   case headingLine = "heading-vector-layer"
   case headingTick = "heading-vector-tick-layer"
+  case vesselStationarySymbol = "vessel-stationary-layer"
   case vesselSymbol = "vessel-layer"
   case measurePins = "measure-pins-layer"
   case targetAimingCrosshair = "target-aiming-crosshair-layer"

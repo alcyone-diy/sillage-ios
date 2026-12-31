@@ -508,4 +508,57 @@ final class ChartOverlayViewModelTests: XCTestCase {
     try await fixture.activeNavigationService.stopRoute()
     try await waitFor { fixture.sut.routeVisualStates.map(\.id) == [visibleRoute.id] }
   }
+
+  func testVesselCourseAndHeadingVectorClearWhenStoppedOrGPSLost() async throws {
+    let fixture = try makeFixture()
+    fixture.preferencesService.isCOGVectorEnabled = true
+    fixture.instrumentDampingService.start()
+    defer { fixture.instrumentDampingService.stop() }
+    try await waitFor { fixture.positioningService.locationUpdatesAccessCount >= 1 }
+
+    let coord = CLLocationCoordinate2D(latitude: 46.15, longitude: -1.16)
+
+    // 1. Moving vessel: directional cursor course and COG vector are both populated.
+    fixture.positioningService.yieldLocation(.active(makeFix(
+      coordinate: coord,
+      accuracyMeters: 5,
+      cogDegrees: 245,
+      sogKnots: 6
+    )))
+    try await waitFor {
+      fixture.sut.vesselVisualState?.course != nil && fixture.sut.headingVectorData != nil
+    }
+    XCTAssertEqual(fixture.sut.vesselVisualState?.isStale, false)
+
+    // 2. Vessel slows below 0.5 kt (active -> stopped): cursor drops course (switches to stationary bullseye)
+    //    and COG vector disappears even though smoothedSOG is still 0.3 kt.
+    fixture.positioningService.yieldLocation(.active(makeFix(
+      coordinate: coord,
+      accuracyMeters: 5,
+      cogDegrees: 245,
+      sogKnots: 0.3
+    )))
+    try await waitFor { fixture.sut.vesselVisualState?.course == nil }
+    XCTAssertNil(fixture.sut.vesselVisualState?.course)
+    XCTAssertEqual(fixture.sut.vesselVisualState?.isStale, false)
+    XCTAssertNil(fixture.sut.headingVectorData)
+
+    // 3. Resume moving then lose GPS: cursor drops course, flags stale, and COG vector disappears.
+    fixture.positioningService.yieldLocation(.active(makeFix(
+      coordinate: coord,
+      accuracyMeters: 5,
+      cogDegrees: 245,
+      sogKnots: 6
+    )))
+    try await waitFor {
+      fixture.sut.vesselVisualState?.course != nil && fixture.sut.headingVectorData != nil
+    }
+
+    enum SimulatedError: Error { case lost }
+    fixture.positioningService.yieldLocation(.lost(SimulatedError.lost))
+    try await waitFor { fixture.sut.isDataStale }
+    XCTAssertNil(fixture.sut.vesselVisualState?.course)
+    XCTAssertEqual(fixture.sut.vesselVisualState?.isStale, true)
+    XCTAssertNil(fixture.sut.headingVectorData)
+  }
 }

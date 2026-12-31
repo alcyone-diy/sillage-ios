@@ -369,7 +369,12 @@ final class MapStyleStateSynchronizer {
       MapStyleController.updateVessel(state: snapshot.vessel, in: style)
     }
     if dirty.contains(.dataStale) {
-      MapStyleController.updateDataStaleState(isStale: snapshot.isDataStale, in: style)
+      MapStyleController.updateDataStaleState(
+        isStale: snapshot.isDataStale,
+        hasVessel: snapshot.vessel != nil,
+        hasCourse: snapshot.vessel?.course != nil,
+        in: style
+      )
     }
     if dirty.contains(.aimingReticle) {
       MapStyleController.updateTargetAimingCrosshair(coordinate: snapshot.aimingCoordinate, in: style)

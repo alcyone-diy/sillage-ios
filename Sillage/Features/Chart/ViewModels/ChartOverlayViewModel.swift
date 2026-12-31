@@ -488,7 +488,7 @@ final class ChartOverlayViewModel {
     if let state, let coordinate = state.coordinate {
       nextState = VesselVisualState(
         coordinate: coordinate,
-        course: state.smoothedCOG,
+        course: state.liveCourseOverGround,
         isStale: (state.gpsState == .lost || state.gpsState == .stale),
         isDegraded: (state.gpsState == .degraded)
       )
@@ -503,9 +503,9 @@ final class ChartOverlayViewModel {
   private func updateHeadingVector(state: InstrumentState?) {
     let nextData: HeadingVectorData?
     if preferencesService.isCOGVectorEnabled,
-       let sog = state?.smoothedSOG,
-       let cog = state?.smoothedCOG,
-       let startCoordinate = state?.coordinate {
+       let sog = state?.liveSpeedOverGround,
+       let cog = state?.liveCourseOverGround,
+       let startCoordinate = state?.liveCoordinate {
       let timeHorizonSeconds = preferencesService.cogVectorTimeHorizon.duration.value
       let generateTicks = preferencesService.isCOGVectorTicksEnabled
       nextData = HeadingVectorPredictor.predict(

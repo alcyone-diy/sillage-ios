@@ -44,7 +44,8 @@ final class MapStyleControllerTests: XCTestCase {
 
     // 3. Vessel cursor & COG vector render above tracks, waypoints, and anchor watch
     XCTAssertLessThan(MapLayerIdentifier.anchorPoint, .headingLine)
-    XCTAssertLessThan(MapLayerIdentifier.headingTick, .vesselSymbol)
+    XCTAssertLessThan(MapLayerIdentifier.headingTick, .vesselStationarySymbol)
+    XCTAssertLessThan(MapLayerIdentifier.vesselStationarySymbol, .vesselSymbol)
 
     // 4. Interactive measure pins & aiming crosshair sit at the very top
     XCTAssertLessThan(MapLayerIdentifier.vesselSymbol, .measurePins)
@@ -112,7 +113,7 @@ final class MapStyleControllerTests: XCTestCase {
     }
   }
 
-  func testTelemetryStyleRenderer_ConditionalExpressionsProduceValidMapLibreJSONCaseExpressions() {
+  func testTelemetryStyleRenderer_ConditionalExpressionsAndVesselCrossfadeOpacities() {
     let tickRadiusExpr = TelemetryStyleRenderer.headingTickRadiusExpression()
     guard let tickJSON = tickRadiusExpr.mgl_jsonExpressionObject as? [Any] else {
       XCTFail("Expected MapLibre JSON array for headingTickRadiusExpression")
@@ -120,11 +121,48 @@ final class MapStyleControllerTests: XCTestCase {
     }
     XCTAssertEqual(tickJSON.first as? String, "case")
 
-    let rotationExpr = TelemetryStyleRenderer.vesselIconRotationExpression()
-    guard let rotationJSON = rotationExpr.mgl_jsonExpressionObject as? [Any] else {
-      XCTFail("Expected MapLibre JSON array for vesselIconRotationExpression")
-      return
-    }
-    XCTAssertEqual(rotationJSON.first as? String, "case")
+    let noVessel = TelemetryStyleRenderer.vesselLayerOpacities(hasVessel: false, hasCourse: false, isStale: true)
+    XCTAssertEqual(noVessel.moving, 0.0)
+    XCTAssertEqual(noVessel.stationary, 0.0)
+
+    let movingActive = TelemetryStyleRenderer.vesselLayerOpacities(hasVessel: true, hasCourse: true, isStale: false)
+    XCTAssertEqual(movingActive.moving, 1.0)
+    XCTAssertEqual(movingActive.stationary, 0.0)
+
+    let stationaryActive = TelemetryStyleRenderer.vesselLayerOpacities(hasVessel: true, hasCourse: false, isStale: false)
+    XCTAssertEqual(stationaryActive.moving, 0.0)
+    XCTAssertEqual(stationaryActive.stationary, 1.0)
+
+    let stationaryStale = TelemetryStyleRenderer.vesselLayerOpacities(hasVessel: true, hasCourse: false, isStale: true)
+    XCTAssertEqual(stationaryStale.moving, 0.0)
+    XCTAssertEqual(stationaryStale.stationary, 0.4)
+
+    let movingStale = TelemetryStyleRenderer.vesselLayerOpacities(hasVessel: true, hasCourse: true, isStale: true)
+    XCTAssertEqual(movingStale.moving, 0.4)
+    XCTAssertEqual(movingStale.stationary, 0.0)
+
+    XCTAssertEqual(TelemetryStyleRenderer.vesselCursorTransitionDuration, 0.5)
+  }
+
+  func testVesselGraphicsFactory_StationaryCursorGeneratesExpectedSizedSpriteAndRejectsInvalidSize() {
+    let validSize = MarineTheme.ChartMetrics.vesselStationaryCursorBaseSize
+    let sprite = VesselGraphicsFactory.createStationaryVesselImage(
+      size: validSize,
+      color: .systemBlue,
+      strokeColor: .white
+    )
+    XCTAssertNotNil(sprite)
+    XCTAssertEqual(sprite?.size, validSize)
+
+    // Identical parameters hit the cache and return the same instance.
+    let cached = VesselGraphicsFactory.createStationaryVesselImage(
+      size: validSize,
+      color: .systemBlue,
+      strokeColor: .white
+    )
+    XCTAssertTrue(sprite === cached)
+
+    // Non-positive dimensions return nil safely.
+    XCTAssertNil(VesselGraphicsFactory.createStationaryVesselImage(size: .zero, color: .systemBlue))
   }
 }
