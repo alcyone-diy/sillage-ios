@@ -33,7 +33,7 @@ public final class WaypointDetailViewModel {
   
   public var activeError: Error?
   public var isSaving: Bool = false
-  public var color: Color = Color(hex: Waypoint.defaultColorHex) ?? .blue {
+  public var color: Color = Color(hex: Waypoint.defaultColorHex) ?? .orange {
     didSet {
       guard !isSuppressingDraftUpdates else { return }
       updateDraftWaypoint()
