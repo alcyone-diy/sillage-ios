@@ -269,7 +269,7 @@ struct MarineTelemetryHUDCardContainer<Item: Identifiable, CellContent: View>: V
         in: RoundedRectangle(cornerRadius: MarineTheme.Spacing.tiny, style: .continuous)
       )
       // Home-screen idiom: edited cells wiggle to say "drag me".
-      .modifier(CellJiggleModifier(isActive: isEditing, duration: 0.13 + Double(item.id.utf8.count % 3) * 0.02))
+      .modifier(CellJiggleModifier(isActive: isEditing, itemID: item.id))
       .modifier(CellFrameReporterModifier(itemID: item.id, onFrameChanged: onCellFrameChanged ?? dragDrop?.frameChanged))
       .modifier(CellDragDropModifier(itemID: item.id, editMode: editMode, dragDrop: dragDrop))
       .modifier(CellAccessibilityTapModifier(itemID: item.id, onItemTapped: onItemTapped))
@@ -404,26 +404,35 @@ struct MarineTelemetryCellContentView: View {
 }
 
 /// Wiggles a cell while editing (Home Screen idiom). Skipped with Reduce Motion.
-/// Per cell and driven by `isActive`: the former card-wide flag, set when a cell appeared, never changed for the HUD
-/// cells already on screen when editing began, so only the tray (shown at that moment) wiggled.
+/// Driven by `TimelineView(.animation(paused: !isJiggling))` instead of `.repeatForever`:
+/// strictly scoped to `rotationEffect` (never leaks repeating animations onto live cell text or colors)
+/// and pauses deterministically at `0°` whether edit mode exits with `withAnimation(.spring())`,
+/// `transaction.disablesAnimations = true` (critical anchor alarm preemption), or Reduce Motion.
 private struct CellJiggleModifier: ViewModifier {
   let isActive: Bool
   let duration: Double
+  let phase: Double
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var isTiltedRight = false
+
+  init(isActive: Bool, itemID: String) {
+    self.isActive = isActive
+    let seed = itemID.utf8.reduce(UInt64(0)) { ($0 &* 31) &+ UInt64($1) }
+    self.duration = 0.13 + Double(seed % 3) * 0.02
+    self.phase = Double(seed % 16) * (.pi / 8.0)
+  }
 
   func body(content: Content) -> some View {
     let isJiggling = isActive && !reduceMotion
-    content
-      .rotationEffect(.degrees(isJiggling ? (isTiltedRight ? 1.2 : -1.2) : 0))
-      .animation(
-        isJiggling ? .easeInOut(duration: duration).repeatForever(autoreverses: true) : .default,
-        value: isTiltedRight
-      )
-      // `initial`: a cell that appears while editing (tray, landing slot, dropped instrument) wiggles at once.
-      .onChange(of: isJiggling, initial: true) { _, jiggling in
-        isTiltedRight = jiggling
+    TimelineView(.animation(paused: !isJiggling)) { timeline in
+      let angle: Double = if isJiggling {
+        // Cosine wave with half-period `duration` and per-cell `phase` gives smooth ease-in-out
+        // oscillation between -1.2° and +1.2° without adjacent cells moving in lockstep.
+        -1.2 * cos(timeline.date.timeIntervalSinceReferenceDate * (.pi / duration) + phase)
+      } else {
+        0.0
       }
+      content.rotationEffect(.degrees(angle))
+    }
   }
 }
 
