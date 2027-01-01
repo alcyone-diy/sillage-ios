@@ -65,7 +65,7 @@ final class AnchorLiveActivityController {
 
   private struct PublishedSnapshot {
     let status: AnchorStatus
-    let dragReason: AnchorLiveActivityAttributes.ContentState.DragReason?
+    let alarmReason: AnchorLiveActivityAttributes.ContentState.AlarmReason?
     let signalHealth: AnchorLiveActivityAttributes.ContentState.SignalHealth
     let isMuted: Bool
     let radius: Measurement<UnitLength>
@@ -384,8 +384,8 @@ final class AnchorLiveActivityController {
     if currentWatchSessionId == nil {
       currentWatchSessionId = UUID()
       creationSuppressed = false
-    } else if !Self.isArmedOrDragging(previousStatus) && Self.isArmedOrDragging(nextStatus) {
-      // Arming (or entering dragging) always gets a fresh attempt even if the user dismissed
+    } else if !previousStatus.isArmedOrAlarming && nextStatus.isArmedOrAlarming {
+      // Arming (or entering an active alarm) always gets a fresh attempt even if the user dismissed
       // or failed creation while the anchor was only dropped in the same session.
       creationSuppressed = false
     }
@@ -693,15 +693,11 @@ final class AnchorLiveActivityController {
 
   private static func isLiveActivityEligible(_ status: AnchorStatus) -> Bool {
     switch status {
-    case .droppedPendingPosition, .dropped, .armed, .dragging:
+    case .droppedPendingPosition, .dropped, .armed, .alarm:
       return true
     case .inactive:
       return false
     }
-  }
-
-  private static func isArmedOrDragging(_ status: AnchorStatus) -> Bool {
-    status == .armed || status == .dragging
   }
 
   private func needsRenewal(startedAt: Date, at currentDate: Date) -> Bool {
@@ -750,7 +746,7 @@ final class AnchorLiveActivityController {
 
     let needsNewWatchSession = currentWatchSessionId == nil
     let resetsCreationSuppression =
-      !needsNewWatchSession && !Self.isArmedOrDragging(previousStatus) && Self.isArmedOrDragging(state.status)
+      !needsNewWatchSession && !previousStatus.isArmedOrAlarming && state.status.isArmedOrAlarming
 
     let currentDate = now()
 
@@ -801,11 +797,10 @@ final class AnchorLiveActivityController {
 
     // Immediate critical transitions (never throttled).
     if state.status != last.status { return true }
-    let dragReason = AnchorLiveActivityContentBuilder.mapWatchStatus(
-      status: state.status,
-      triggerReason: state.triggerReason
-    )?.dragReason
-    if dragReason != last.dragReason { return true }
+    let alarmReason = AnchorLiveActivityContentBuilder.mapWatchStatus(
+      status: state.status
+    )?.alarmReason
+    if alarmReason != last.alarmReason { return true }
     let signalHealth = AnchorLiveActivityContentBuilder.mapSignalHealth(from: state)
     if signalHealth != last.signalHealth { return true }
     if state.isMuted != last.isMuted { return true }
@@ -853,7 +848,7 @@ final class AnchorLiveActivityController {
   ) -> PublishedSnapshot {
     PublishedSnapshot(
       status: state.status,
-      dragReason: contentState.watchStatus.dragReason,
+      alarmReason: contentState.watchStatus.alarmReason,
       signalHealth: contentState.signalHealth,
       isMuted: state.isMuted,
       radius: watch.radius,

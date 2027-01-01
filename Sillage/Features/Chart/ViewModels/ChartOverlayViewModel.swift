@@ -418,7 +418,7 @@ final class ChartOverlayViewModel {
     case .dropped: visualStatus = .dropped
     case .droppedPendingPosition: visualStatus = .setup
     case .armed: visualStatus = .armed
-    case .dragging: visualStatus = .dragging
+    case .alarm: visualStatus = .dragging
     case .inactive: return
     }
 

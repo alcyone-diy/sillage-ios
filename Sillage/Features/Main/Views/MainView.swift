@@ -242,7 +242,7 @@ struct ContentView: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
 
-            if Self.isSilencedAnchorDragBannerVisible(
+            if Self.isSilencedAnchorAlarmBannerVisible(
               status: anchorViewModel.status,
               isAlertSilenced: anchorViewModel.isAlertSilenced
             ) {
@@ -875,11 +875,11 @@ struct ContentView: View {
   }
 
   static func isAnchorAlertPresented(status: AnchorStatus, isAlertSilenced: Bool) -> Bool {
-    status == .dragging && !isAlertSilenced
+    status.isAlarm && !isAlertSilenced
   }
 
-  static func isSilencedAnchorDragBannerVisible(status: AnchorStatus, isAlertSilenced: Bool) -> Bool {
-    status == .dragging && isAlertSilenced
+  static func isSilencedAnchorAlarmBannerVisible(status: AnchorStatus, isAlertSilenced: Bool) -> Bool {
+    status.isAlarm && isAlertSilenced
   }
 
   static func canPresentDraftSheet(
@@ -1158,15 +1158,20 @@ private struct AnchoringStatusCapsuleView: View {
         }
 
         VStack(alignment: .leading, spacing: 1) {
-          Text("Anchor Dragging")
+          Text(anchorViewModel.silencedCapsuleTitle)
             .font(.system(size: 14, weight: .bold, design: .rounded))
             .foregroundColor(.primary)
 
-          if let dist = anchorViewModel.currentDistance {
+          if anchorViewModel.isDistanceExceeded, let dist = anchorViewModel.currentDistance {
             let distMeters = Int(dist.converted(to: .meters).value)
             Text("\(distMeters)m out of zone")
               .font(.system(size: 11, weight: .semibold, design: .monospaced))
               .foregroundColor(.secondary)
+          } else if let reasonDesc = anchorViewModel.alarmReasonDescription {
+            Text(reasonDesc)
+              .font(.system(size: 11, weight: .semibold))
+              .foregroundColor(.secondary)
+              .lineLimit(1)
           }
         }
 

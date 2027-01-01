@@ -106,7 +106,7 @@ struct AnchorLiveActivityAttributesTests {
       lastFixDate: now,
       expiresAt: now
     )
-    #expect(dropped.watchStatus.isArmedOrDragging == false)
+    #expect(dropped.watchStatus.isArmedOrAlarming == false)
     #expect(dropped.isApproachingLimit == false)
 
     let pending = ContentState(
@@ -119,7 +119,7 @@ struct AnchorLiveActivityAttributesTests {
       lastFixDate: nil,
       expiresAt: now
     )
-    #expect(pending.watchStatus.isArmedOrDragging == false)
+    #expect(pending.watchStatus.isArmedOrAlarming == false)
     #expect(pending.isApproachingLimit == false)
 
     let approaching = ContentState(
@@ -132,11 +132,11 @@ struct AnchorLiveActivityAttributesTests {
       lastFixDate: now,
       expiresAt: now
     )
-    #expect(approaching.watchStatus.isArmedOrDragging == true)
+    #expect(approaching.watchStatus.isArmedOrAlarming == true)
     #expect(approaching.isApproachingLimit == true)
 
-    let dragging = ContentState(
-      watchStatus: .dragging(reason: .distanceExceeded),
+    let alarming = ContentState(
+      watchStatus: .alarm(reason: .distanceExceeded),
       isMuted: false,
       signalHealth: .nominal,
       distanceMeters: 45.0,
@@ -145,8 +145,8 @@ struct AnchorLiveActivityAttributesTests {
       lastFixDate: now,
       expiresAt: now
     )
-    #expect(dragging.watchStatus.isArmedOrDragging == true)
-    #expect(dragging.isApproachingLimit == false)
+    #expect(alarming.watchStatus.isArmedOrAlarming == true)
+    #expect(alarming.isApproachingLimit == false)
   }
 
   @Test("ContentState returns nil for invalid measurements and normalizes negative zero")
@@ -189,11 +189,11 @@ struct AnchorLiveActivityAttributesTests {
     #expect(negZero.gpsAccuracy?.value.sign == .plus)
   }
 
-  @Test("watchStatus remains dragging when siren is muted while canSilenceAlarm turns false")
+  @Test("watchStatus remains alarm when siren is muted while canSilenceAlarm turns false")
   func watchStatusOrthogonalToMuted() {
     let now = Date(timeIntervalSince1970: 1_750_000_000)
-    let unmutedDragging = ContentState(
-      watchStatus: .dragging(reason: .distanceExceeded),
+    let unmutedAlarm = ContentState(
+      watchStatus: .alarm(reason: .distanceExceeded),
       isMuted: false,
       signalHealth: .nominal,
       distanceMeters: 42,
@@ -202,12 +202,12 @@ struct AnchorLiveActivityAttributesTests {
       lastFixDate: now,
       expiresAt: now
     )
-    #expect(unmutedDragging.watchStatus.isDragging == true)
-    #expect(unmutedDragging.watchStatus.dragReason == .distanceExceeded)
-    #expect(unmutedDragging.canSilenceAlarm == true)
+    #expect(unmutedAlarm.watchStatus.isAlarm == true)
+    #expect(unmutedAlarm.watchStatus.alarmReason == .distanceExceeded)
+    #expect(unmutedAlarm.canSilenceAlarm == true)
 
-    let mutedDragging = ContentState(
-      watchStatus: .dragging(reason: .distanceExceeded),
+    let mutedAlarm = ContentState(
+      watchStatus: .alarm(reason: .distanceExceeded),
       isMuted: true,
       signalHealth: .nominal,
       distanceMeters: 42,
@@ -216,8 +216,53 @@ struct AnchorLiveActivityAttributesTests {
       lastFixDate: now,
       expiresAt: now
     )
-    #expect(mutedDragging.watchStatus.isDragging == true)
-    #expect(mutedDragging.canSilenceAlarm == false)
+    #expect(mutedAlarm.watchStatus.isAlarm == true)
+    #expect(mutedAlarm.canSilenceAlarm == false)
+  }
+
+  @Test("WatchStatus decodes legacy 'dragging' ActivityKit payloads into .alarm(reason:)")
+  func watchStatusLegacyDraggingDecoding() throws {
+    let legacyJSON = #"{"dragging":{"reason":"poorAccuracy"}}"#
+    let decoded = try JSONDecoder().decode(ContentState.WatchStatus.self, from: Data(legacyJSON.utf8))
+    #expect(decoded == .alarm(reason: .poorAccuracy))
+  }
+
+  @Test("isDistanceAlert and isAccuracyAlert distinguish radius breaches from GPS sensor alarms")
+  func distanceAndAccuracyAlertFlags() {
+    let now = Date(timeIntervalSince1970: 1_750_000_000)
+
+    func makeState(_ status: ContentState.WatchStatus) -> ContentState {
+      ContentState(
+        watchStatus: status,
+        isMuted: false,
+        signalHealth: .degraded,
+        distanceMeters: 10,
+        radiusMeters: 300,
+        gpsAccuracyMeters: 300,
+        lastFixDate: now,
+        expiresAt: now
+      )
+    }
+
+    // Radius breaches highlight distance, not accuracy.
+    #expect(makeState(.alarm(reason: .distanceExceeded)).isDistanceAlert == true)
+    #expect(makeState(.alarm(reason: .distanceExceeded)).isAccuracyAlert == false)
+    #expect(makeState(.alarm(reason: .debugSimulation)).isDistanceAlert == true)
+    #expect(makeState(.alarm(reason: .debugSimulation)).isAccuracyAlert == false)
+
+    // Poor accuracy highlights accuracy, never an in-circle distance.
+    #expect(makeState(.alarm(reason: .poorAccuracy)).isDistanceAlert == false)
+    #expect(makeState(.alarm(reason: .poorAccuracy)).isAccuracyAlert == true)
+
+    // GPS loss highlights neither distance nor accuracy.
+    #expect(makeState(.alarm(reason: .gpsSignalLost)).isDistanceAlert == false)
+    #expect(makeState(.alarm(reason: .gpsSignalLost)).isAccuracyAlert == false)
+
+    // Non-alarm statuses set both alert flags to false.
+    for nonAlarm: ContentState.WatchStatus in [.droppedPendingPosition, .dropped, .armed] {
+      #expect(makeState(nonAlarm).isDistanceAlert == false)
+      #expect(makeState(nonAlarm).isAccuracyAlert == false)
+    }
   }
 
   @Test("Encoded ContentState with 16 swingTrail points round-trips well below ActivityKit 4 KB cap")
@@ -230,7 +275,7 @@ struct AnchorLiveActivityAttributesTests {
       )
     }
     let state = ContentState(
-      watchStatus: .dragging(reason: .distanceExceeded),
+      watchStatus: .alarm(reason: .distanceExceeded),
       isMuted: false,
       signalHealth: .uncertain,
       distanceMeters: 52.4,

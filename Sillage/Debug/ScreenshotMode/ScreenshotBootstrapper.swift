@@ -134,8 +134,7 @@ enum ScreenshotBootstrapper {
     )
     let session = AnchorSessionData(
       activeWatch: watch,
-      status: .armed,
-      triggerReason: nil
+      status: .armed
     )
     return ScreenshotAnchorStateStore(initialData: session)
   }

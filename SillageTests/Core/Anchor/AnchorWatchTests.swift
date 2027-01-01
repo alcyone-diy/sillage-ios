@@ -37,7 +37,26 @@ final class AnchorWatchTests: XCTestCase {
   }
   
   func testAnchorStatusSerialization() throws {
-    let statuses: [AnchorStatus] = [.inactive, .droppedPendingPosition, .dropped, .armed, .dragging]
+    let statuses: [AnchorStatus] = [
+      .inactive,
+      .droppedPendingPosition,
+      .dropped,
+      .armed,
+      .alarm(
+        reason: .distanceExceeded(
+          distance: Measurement(value: 60.0, unit: .meters),
+          radius: Measurement(value: 40.0, unit: .meters)
+        )
+      ),
+      .alarm(
+        reason: .poorAccuracy(
+          accuracy: Measurement(value: 30.0, unit: .meters),
+          requiredAccuracy: Measurement(value: 20.0, unit: .meters)
+        )
+      ),
+      .alarm(reason: .gpsSignalLost),
+      .alarm(reason: .debugSimulation)
+    ]
     
     let encoder = JSONEncoder()
     let decoder = JSONDecoder()

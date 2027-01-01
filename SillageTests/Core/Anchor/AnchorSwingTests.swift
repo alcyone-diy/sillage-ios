@@ -126,7 +126,7 @@ final class AnchorSwingTests: XCTestCase {
       radius: Measurement(value: 40, unit: .meters),
       swingHistory: [pt1, pt2]
     )
-    let session = AnchorSessionData(activeWatch: watch, status: .armed, triggerReason: nil)
+    let session = AnchorSessionData(activeWatch: watch, status: .armed)
 
     let encoder = JSONEncoder()
     let data = try encoder.encode(session)

@@ -16,7 +16,6 @@ import CoreLocation
 public struct AnchorState: Sendable, Equatable {
   public let activeWatch: AnchorWatch?
   public let status: AnchorStatus
-  public let triggerReason: AnchorTriggerReason?
   public let currentDistance: Measurement<UnitLength>?
   public let latestFix: NavigationFix?
   public let gpsAccuracy: Measurement<UnitLength>?
@@ -26,11 +25,15 @@ public struct AnchorState: Sendable, Equatable {
   public let isSignalUncertain: Bool
   /// Transient UI setup/adjustment preview published while the user configures or repositions the anchor.
   public let setupPreview: AnchorSetupPreview?
-  
+
+  /// Convenience accessor for the active alarm reason when `status` is `.alarm(reason:)`.
+  public var alarmReason: AnchorAlarmReason? {
+    status.alarmReason
+  }
+
   public init(
     activeWatch: AnchorWatch? = nil,
     status: AnchorStatus = .inactive,
-    triggerReason: AnchorTriggerReason? = nil,
     currentDistance: Measurement<UnitLength>? = nil,
     latestFix: NavigationFix? = nil,
     gpsAccuracy: Measurement<UnitLength>? = nil,
@@ -41,7 +44,6 @@ public struct AnchorState: Sendable, Equatable {
   ) {
     self.activeWatch = activeWatch
     self.status = status
-    self.triggerReason = triggerReason
     self.currentDistance = currentDistance
     self.latestFix = latestFix
     self.gpsAccuracy = gpsAccuracy

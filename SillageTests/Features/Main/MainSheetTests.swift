@@ -191,8 +191,15 @@ struct MainSheetTests {
 
   @Test
   func commandSheetYieldsImmediatelyWhenAnchorAlertEscalatesFromSilencedDragging() {
-    // 1. GPS alarm silenced (`status == .dragging`, `isAlertSilenced == true`): alert cover hidden, Command Panel sheet allowed.
-    let silencedAlertActive = ContentView.isAnchorAlertPresented(status: .dragging, isAlertSilenced: true)
+    let gpsAlarmStatus = AnchorStatus.alarm(reason: .gpsSignalLost)
+    let dragAlarmStatus = AnchorStatus.alarm(
+      reason: .distanceExceeded(
+        distance: Measurement(value: 60, unit: .meters),
+        radius: Measurement(value: 40, unit: .meters)
+      )
+    )
+    // 1. GPS alarm silenced (`status.isAlarm`, `isAlertSilenced == true`): alert cover hidden, Command Panel sheet allowed.
+    let silencedAlertActive = ContentView.isAnchorAlertPresented(status: gpsAlarmStatus, isAlertSilenced: true)
     #expect(silencedAlertActive == false)
     #expect(
       ContentView.isCommandSheetPresented(
@@ -201,9 +208,9 @@ struct MainSheetTests {
       ) == true
     )
 
-    // 2. Escalation to `.distanceExceeded` flips `isAlertSilenced` back to `false` while `status` stays `.dragging`:
+    // 2. Escalation to `.distanceExceeded` flips `isAlertSilenced` back to `false`:
     //    alert cover activates AND Command Panel sheet yields on the same render pass so UIKit never blocks the alert.
-    let escalatedAlertActive = ContentView.isAnchorAlertPresented(status: .dragging, isAlertSilenced: false)
+    let escalatedAlertActive = ContentView.isAnchorAlertPresented(status: dragAlarmStatus, isAlertSilenced: false)
     #expect(escalatedAlertActive == true)
     #expect(
       ContentView.isCommandSheetPresented(
@@ -251,8 +258,14 @@ struct MainSheetTests {
 
   @Test
   func rootHUDConfirmationAndAlertsYieldImmediatelyWhenAnchorAlertIsActive() {
-    let silencedAlertActive = ContentView.isAnchorAlertPresented(status: .dragging, isAlertSilenced: true)
-    let activeAlert = ContentView.isAnchorAlertPresented(status: .dragging, isAlertSilenced: false)
+    let alarmStatus = AnchorStatus.alarm(
+      reason: .distanceExceeded(
+        distance: Measurement(value: 60, unit: .meters),
+        radius: Measurement(value: 40, unit: .meters)
+      )
+    )
+    let silencedAlertActive = ContentView.isAnchorAlertPresented(status: alarmStatus, isAlertSilenced: true)
+    let activeAlert = ContentView.isAnchorAlertPresented(status: alarmStatus, isAlertSilenced: false)
 
     // 1. VitalTelemetryHUD reset confirmation dialog yields on the same render pass as `AnchorAlertView`.
     #expect(
@@ -313,10 +326,10 @@ struct MainSheetTests {
       ) == false
     )
 
-    // 3. Silenced anchor-drag status capsule is visible only when dragging has been silenced.
-    #expect(ContentView.isSilencedAnchorDragBannerVisible(status: .dragging, isAlertSilenced: true) == true)
-    #expect(ContentView.isSilencedAnchorDragBannerVisible(status: .dragging, isAlertSilenced: false) == false)
-    #expect(ContentView.isSilencedAnchorDragBannerVisible(status: .armed, isAlertSilenced: true) == false)
-    #expect(ContentView.isSilencedAnchorDragBannerVisible(status: .inactive, isAlertSilenced: false) == false)
+    // 3. Silenced anchor alarm status capsule is visible only when an active alarm has been silenced.
+    #expect(ContentView.isSilencedAnchorAlarmBannerVisible(status: alarmStatus, isAlertSilenced: true) == true)
+    #expect(ContentView.isSilencedAnchorAlarmBannerVisible(status: alarmStatus, isAlertSilenced: false) == false)
+    #expect(ContentView.isSilencedAnchorAlarmBannerVisible(status: .armed, isAlertSilenced: true) == false)
+    #expect(ContentView.isSilencedAnchorAlarmBannerVisible(status: .inactive, isAlertSilenced: false) == false)
   }
 }

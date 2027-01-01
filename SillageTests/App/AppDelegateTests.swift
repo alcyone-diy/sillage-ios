@@ -260,10 +260,11 @@ final class AppDelegateTests: XCTestCase {
     )
     let persistedDraggingSession = AnchorSessionData(
       activeWatch: draggingWatch,
-      status: .dragging,
-      triggerReason: .distanceExceeded(
-        distance: Measurement(value: 45, unit: .meters),
-        radius: Measurement(value: 35, unit: .meters)
+      status: .alarm(
+        reason: .distanceExceeded(
+          distance: Measurement(value: 45, unit: .meters),
+          radius: Measurement(value: 35, unit: .meters)
+        )
       )
     )
     let mockAudio = MockAlarmAudioService()
@@ -306,14 +307,14 @@ final class AppDelegateTests: XCTestCase {
     XCTAssertEqual(mockAudio.stopSirenCallCount, 1, "Consuming the pending cold-launch silence must defensively stop any residual alerts")
     XCTAssertFalse(mockAudio.isPlaying)
     XCTAssertTrue(container.anchorService.isMuted)
-    XCTAssertEqual(container.anchorService.status, .dragging, "Silencing the siren must never clear the active dragging status")
+    XCTAssertTrue(container.anchorService.status.isAlarm, "Silencing the siren must never clear the active alarm status")
 
     // ActivityKit must already have received `isMuted == true` BEFORE `perform()` returns to iOS.
     let publishedBeforeReturn = try XCTUnwrap(mockLiveActivityClient.updates.last)
     XCTAssertEqual(publishedBeforeReturn.id, "cold-launch-activity")
     XCTAssertTrue(publishedBeforeReturn.contentState.isMuted)
     XCTAssertFalse(publishedBeforeReturn.contentState.canSilenceAlarm)
-    XCTAssertTrue(publishedBeforeReturn.contentState.watchStatus.isDragging)
+    XCTAssertTrue(publishedBeforeReturn.contentState.watchStatus.isAlarm)
 
     let updateCountAtReturn = mockLiveActivityClient.updates.count
     // Let buffered `stateUpdates` stream events drain and verify no stale snapshot regresses `isMuted`.
@@ -333,10 +334,11 @@ final class AppDelegateTests: XCTestCase {
     )
     let persistedDraggingSession = AnchorSessionData(
       activeWatch: draggingWatch,
-      status: .dragging,
-      triggerReason: .distanceExceeded(
-        distance: Measurement(value: 45, unit: .meters),
-        radius: Measurement(value: 35, unit: .meters)
+      status: .alarm(
+        reason: .distanceExceeded(
+          distance: Measurement(value: 45, unit: .meters),
+          radius: Measurement(value: 35, unit: .meters)
+        )
       )
     )
     let mockAudio = MockAlarmAudioService()
@@ -368,14 +370,14 @@ final class AppDelegateTests: XCTestCase {
     XCTAssertEqual(mockAudio.startSirenCallCount, 0)
     XCTAssertEqual(mockAudio.stopSirenCallCount, 1)
     XCTAssertTrue(container.anchorService.isMuted)
-    XCTAssertEqual(container.anchorService.status, .dragging)
+    XCTAssertTrue(container.anchorService.status.isAlarm)
   }
 
   func testColdLaunchInPersistedDragging_withoutPendingSilence_resumesAlertAndStartsOrchestrator() async throws {
     @MainActor
     final class SpyOrchestrator: AnchorAlertOrchestrating {
       var startCallCount = 0
-      var triggerPayloads: [AnchorDraggingAlertPayload] = []
+      var triggerPayloads: [AnchorAlarmAlertPayload] = []
       var stopCallCount = 0
       var externalStopCallback: (@MainActor @Sendable () -> Void)?
 
@@ -384,7 +386,7 @@ final class AppDelegateTests: XCTestCase {
         externalStopCallback = onSystemAlarmStoppedByUser
       }
       func prepareForWatch() {}
-      func triggerDraggingAlert(_ payload: AnchorDraggingAlertPayload) {
+      func triggerAlarmAlert(_ payload: AnchorAlarmAlertPayload) {
         triggerPayloads.append(payload)
       }
       func stopAllAlerts(clearNotifications: Bool) {
@@ -398,8 +400,7 @@ final class AppDelegateTests: XCTestCase {
     )
     let persistedDraggingSession = AnchorSessionData(
       activeWatch: draggingWatch,
-      status: .dragging,
-      triggerReason: .gpsSignalLost
+      status: .alarm(reason: .gpsSignalLost)
     )
     let spyOrchestrator = SpyOrchestrator()
     var overrides = try makeFixtureOverrides()
@@ -434,8 +435,7 @@ final class AppDelegateTests: XCTestCase {
     )
     let persistedArmedSession = AnchorSessionData(
       activeWatch: armedWatch,
-      status: .armed,
-      triggerReason: nil
+      status: .armed
     )
     let mockAudio = MockAlarmAudioService()
     let mockLiveActivityClient = MockAnchorLiveActivityClient()
@@ -478,10 +478,11 @@ final class AppDelegateTests: XCTestCase {
     )
     let persistedDraggingSession = AnchorSessionData(
       activeWatch: draggingWatch,
-      status: .dragging,
-      triggerReason: .distanceExceeded(
-        distance: Measurement(value: 45, unit: .meters),
-        radius: Measurement(value: 35, unit: .meters)
+      status: .alarm(
+        reason: .distanceExceeded(
+          distance: Measurement(value: 45, unit: .meters),
+          radius: Measurement(value: 35, unit: .meters)
+        )
       )
     )
     let mockAudio = MockAlarmAudioService()
@@ -515,7 +516,7 @@ final class AppDelegateTests: XCTestCase {
     XCTAssertEqual(mockAudio.stopSirenCallCount, 1)
     XCTAssertFalse(mockAudio.isPlaying)
     XCTAssertTrue(container.anchorService.isMuted)
-    XCTAssertEqual(container.anchorService.status, .dragging)
+    XCTAssertTrue(container.anchorService.status.isAlarm)
     let latestUpdate = try XCTUnwrap(mockLiveActivityClient.updates.last)
     XCTAssertTrue(latestUpdate.contentState.isMuted)
     XCTAssertFalse(latestUpdate.contentState.canSilenceAlarm)

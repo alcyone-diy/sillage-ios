@@ -131,8 +131,7 @@ struct AnchorServiceSignalWatchdogTests {
     #expect(sut.service.status == .armed, "Alarm must not fire before the 60 s timeout")
 
     await sut.advance(2)
-    #expect(sut.service.status == .dragging)
-    #expect(sut.service.triggerReason == .gpsSignalLost)
+    #expect(sut.service.status == .alarm(reason: .gpsSignalLost))
     #expect(!sut.service.isSignalUncertain)
     #expect(sut.audio.startSirenCallCount == 1)
   }
@@ -152,8 +151,7 @@ struct AnchorServiceSignalWatchdogTests {
     #expect(sut.service.status == .armed)
 
     await sut.advance(2)
-    #expect(sut.service.status == .dragging)
-    #expect(sut.service.triggerReason == .gpsSignalLost)
+    #expect(sut.service.status == .alarm(reason: .gpsSignalLost))
   }
 
   @Test("Clearing the hint is published to state subscribers")
@@ -200,8 +198,7 @@ struct AnchorServiceSignalWatchdogTests {
     #expect(sut.service.isSignalUncertain)
 
     await sut.advance(11)
-    #expect(sut.service.status == .dragging)
-    #expect(sut.service.triggerReason == .gpsSignalLost)
+    #expect(sut.service.status == .alarm(reason: .gpsSignalLost))
   }
 
   // MARK: - System Clock Offset
@@ -225,8 +222,7 @@ struct AnchorServiceSignalWatchdogTests {
     await sut.advance(59)
     #expect(sut.service.status == .armed)
     await sut.advance(2)
-    #expect(sut.service.status == .dragging)
-    #expect(sut.service.triggerReason == .gpsSignalLost)
+    #expect(sut.service.status == .alarm(reason: .gpsSignalLost))
   }
 
   @Test("System clock offset: the same stale fix re-delivered never progresses and the watchdog expires")
@@ -254,8 +250,7 @@ struct AnchorServiceSignalWatchdogTests {
     #expect(sut.service.status == .armed)
 
     await sut.advance(21)
-    #expect(sut.service.status == .dragging)
-    #expect(sut.service.triggerReason == .gpsSignalLost)
+    #expect(sut.service.status == .alarm(reason: .gpsSignalLost))
   }
 
   @Test("An older cached fix after a newer one is not progress")
@@ -271,8 +266,7 @@ struct AnchorServiceSignalWatchdogTests {
 
     // 61 s after the last accepted fix.
     await sut.advance(31)
-    #expect(sut.service.status == .dragging)
-    #expect(sut.service.triggerReason == .gpsSignalLost)
+    #expect(sut.service.status == .alarm(reason: .gpsSignalLost))
   }
 
   // MARK: - Lifecycle
@@ -289,7 +283,7 @@ struct AnchorServiceSignalWatchdogTests {
 
     await sut.advance(120)
     #expect(sut.service.status == .dropped)
-    #expect(sut.service.triggerReason == nil)
+    #expect(sut.service.alarmReason == nil)
   }
 
   @Test("Clear cancels the countdown")
@@ -300,7 +294,7 @@ struct AnchorServiceSignalWatchdogTests {
 
     await sut.advance(120)
     #expect(sut.service.status == .inactive)
-    #expect(sut.service.triggerReason == nil)
+    #expect(sut.service.alarmReason == nil)
   }
 
   @Test("A watch that is not armed never raises the silence alarm")

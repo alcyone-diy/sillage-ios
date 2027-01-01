@@ -392,7 +392,7 @@ struct GoldenSensorsAndAlarmsTests {
         #expect(service.activeWatch?.coordinate == nil, "[\(scenario.id) step \(index)] expected nil anchor_coordinate")
       }
 
-      #expect(anchorTriggerCode(service.triggerReason) == exp.triggerReason, "[\(scenario.id) step \(index)] triggerReason expected \(String(describing: exp.triggerReason)), got \(String(describing: service.triggerReason))")
+      #expect(anchorTriggerCode(service.alarmReason) == exp.triggerReason, "[\(scenario.id) step \(index)] alarmReason expected \(String(describing: exp.triggerReason)), got \(String(describing: service.alarmReason))")
       #expect(service.isMuted == exp.isMuted, "[\(scenario.id) step \(index)] isMuted expected \(exp.isMuted), got \(service.isMuted)")
       #expect(service.isSensorDegraded == exp.isSensorDegraded, "[\(scenario.id) step \(index)] isSensorDegraded expected \(exp.isSensorDegraded), got \(service.isSensorDegraded)")
       #expect(service.isSignalUncertain == exp.isSignalUncertain, "[\(scenario.id) step \(index)] isSignalUncertain expected \(exp.isSignalUncertain), got \(service.isSignalUncertain)")
@@ -697,11 +697,11 @@ struct GoldenSensorsAndAlarmsTests {
     case .droppedPendingPosition: return "dropped_pending_position"
     case .dropped: return "dropped"
     case .armed: return "armed"
-    case .dragging: return "dragging"
+    case .alarm: return "dragging"
     }
   }
 
-  private func anchorTriggerCode(_ reason: AnchorTriggerReason?) -> String? {
+  private func anchorTriggerCode(_ reason: AnchorAlarmReason?) -> String? {
     guard let reason else { return nil }
     switch reason {
     case .distanceExceeded: return "distance_exceeded"

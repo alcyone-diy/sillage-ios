@@ -76,6 +76,13 @@ private final class AnchorViewModelMockPositioningService: PositioningService {
       continuation.yield(.active(fix))
     }
   }
+
+  func simulateLost(_ error: Error = CLError(.denied)) {
+    self.lastKnownLocation = nil
+    for continuation in locationContinuations.values {
+      continuation.yield(.lost(error))
+    }
+  }
 }
 
 @MainActor
@@ -472,7 +479,7 @@ final class AnchorViewModelTests: XCTestCase {
     let coord = CLLocationCoordinate2D(latitude: 47.2, longitude: -1.5)
 
     anchorService.arm(coordinate: coord, radius: Measurement(value: 50.0, unit: .meters))
-    try await waitFor { viewModel.state == .armed(isDragging: false) }
+    try await waitFor { viewModel.state == .armed }
     XCTAssertEqual(anchorService.status, .armed)
 
     viewModel.disarmAlarm()
@@ -670,7 +677,7 @@ final class AnchorViewModelTests: XCTestCase {
     withObservationTracking {
       _ = viewModel.status
       _ = viewModel.isAlertSilenced
-      _ = viewModel.triggerReason
+      _ = viewModel.alarmReason
       _ = viewModel.anchorCoordinate
       _ = viewModel.gpsAccuracy
       _ = viewModel.initialAccuracy
@@ -708,6 +715,77 @@ final class AnchorViewModelTests: XCTestCase {
       statusAndMetadataTriggered.withLock { $0 },
       "Unchanged AnchorViewModel properties (such as status and isAlertSilenced) must not invalidate observers on 1 Hz GPS fixes"
     )
+  }
+
+  func testIsDistanceExceeded_falseForPoorAccuracyAndGpsLost_trueForPhysicalDrag() async throws {
+    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let (anchorService, positioningService, _) = await makeIsolatedAnchorService(directoryURL: tempDir)
+    let anchorCoord = CLLocationCoordinate2D(latitude: 47.2, longitude: -1.5)
+    let radius = Measurement<UnitLength>(value: 40, unit: .meters)
+
+    anchorService.arm(coordinate: anchorCoord, radius: radius)
+    let viewModel = AnchorViewModel(anchorService: anchorService)
+    try await waitFor {
+      positioningService.isSubscribed && viewModel.status == .armed
+    }
+    XCTAssertFalse(viewModel.isDistanceExceeded)
+    XCTAssertEqual(viewModel.panelTitle.key, "Alarm Armed")
+
+    // 1. Poor GPS accuracy inside the circle (30 m > 20 m required, distance ~10 m < 40 m) -> not a distance violation.
+    let poorAccuracyFix = NavigationFix(
+      coordinate: CLLocationCoordinate2D(latitude: 47.20009, longitude: -1.5),
+      horizontalAccuracy: Measurement(value: 30.0, unit: .meters),
+      courseOverGround: nil,
+      courseOverGroundAccuracy: nil,
+      speedOverGround: nil,
+      speedOverGroundAccuracy: nil,
+      timestamp: Date()
+    )
+    positioningService.simulateFix(poorAccuracyFix)
+    try await waitFor {
+      viewModel.status.isAlarm
+    }
+    if case .poorAccuracy = viewModel.alarmReason {
+      XCTAssertFalse(viewModel.isDistanceExceeded, "Poor GPS accuracy inside circle must not flag distance as exceeded")
+      XCTAssertEqual(viewModel.panelTitle.key, "GPS DEGRADED")
+      XCTAssertEqual(viewModel.fullScreenAlertTitle.key, "GPS DEGRADED")
+      XCTAssertEqual(viewModel.silencedCapsuleTitle.key, "GPS DEGRADED")
+    } else {
+      XCTFail("Expected .poorAccuracy alarm reason, got \(String(describing: viewModel.alarmReason))")
+    }
+
+    // 2. Real drag outside the circle escalates to `.distanceExceeded` -> distance is now exceeded.
+    let outsideFix = NavigationFix(
+      coordinate: CLLocationCoordinate2D(latitude: 47.2008, longitude: -1.5),
+      horizontalAccuracy: Measurement(value: 5.0, unit: .meters),
+      courseOverGround: nil,
+      courseOverGroundAccuracy: nil,
+      speedOverGround: nil,
+      speedOverGroundAccuracy: nil,
+      timestamp: Date()
+    )
+    positioningService.simulateFix(outsideFix)
+    try await waitFor {
+      if case .distanceExceeded = viewModel.alarmReason { return true }
+      return false
+    }
+    XCTAssertTrue(viewModel.isDistanceExceeded, "Physical drag outside circle must flag distance as exceeded")
+    XCTAssertEqual(viewModel.panelTitle.key, "DRAGGING ALERT")
+    XCTAssertEqual(viewModel.fullScreenAlertTitle.key, "DRAGGING ANCHOR")
+    XCTAssertEqual(viewModel.silencedCapsuleTitle.key, "Anchor Dragging")
+
+    // 3. Re-arm and lose GPS signal -> `.gpsSignalLost` is not a distance violation.
+    anchorService.arm(coordinate: anchorCoord, radius: radius)
+    try await waitFor { viewModel.status == .armed }
+    positioningService.simulateLost()
+    try await waitFor { viewModel.status == .alarm(reason: .gpsSignalLost) }
+    XCTAssertFalse(viewModel.isDistanceExceeded, "GPS signal loss must not flag distance as exceeded")
+    XCTAssertEqual(viewModel.panelTitle.key, "GPS LOST")
+    XCTAssertEqual(viewModel.fullScreenAlertTitle.key, "GPS LOST")
+    XCTAssertEqual(viewModel.silencedCapsuleTitle.key, "GPS LOST")
   }
 
   private func makeIsolatedAnchorService(

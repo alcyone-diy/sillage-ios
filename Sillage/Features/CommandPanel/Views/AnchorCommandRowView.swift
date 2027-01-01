@@ -29,7 +29,7 @@ struct AnchorCommandRowView: View {
   /// this computed property immediately returns `.armed` or `.triggered` upon cold boot without requiring a fresh GPS fix.
   var alarmState: CommandAlarmState? {
     switch anchorViewModel.status {
-    case .dragging:
+    case .alarm:
       return .triggered
     case .armed:
       return .armed

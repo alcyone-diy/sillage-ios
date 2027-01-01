@@ -792,16 +792,6 @@
         }
       }
     },
-    "Anchor alarm active." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alarme de mouillage active."
-          }
-        }
-      }
-    },
     "Anchor Alerts" : {
       "localizations" : {
         "fr" : {
@@ -3395,6 +3385,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Précision GPS dégradée à %1$@ (requise : %2$@)."
+          }
+        }
+      }
+    },
+    "GPS DEGRADED" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPS DÉGRADÉ"
+          }
+        }
+      }
+    },
+    "GPS LOST" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPS PERDU"
           }
         }
       }

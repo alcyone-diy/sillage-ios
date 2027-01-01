@@ -148,13 +148,13 @@ struct AnchorServiceDegradedDragTests {
     // but 60 m <= 75 m (AnchorEvaluator.requiredAccuracy(for: 150 m)).
     try await sut.deliverLocation(distanceMeters: 300.0, horizontalAccuracyMeters: 60.0)
 
-    #expect(sut.service.status == .dragging)
+    #expect(sut.service.status.isAlarm)
     #expect(sut.service.isSensorDegraded == true)
     #expect(sut.audio.startSirenCallCount == 1)
     #expect(sut.audio.isPlaying == true)
 
-    guard case .distanceExceeded(let distance, let radius) = sut.service.triggerReason else {
-      Issue.record("Expected .distanceExceeded, got \(String(describing: sut.service.triggerReason))")
+    guard case .distanceExceeded(let distance, let radius) = sut.service.alarmReason else {
+      Issue.record("Expected .distanceExceeded, got \(String(describing: sut.service.alarmReason))")
       return
     }
     #expect(distance.converted(to: .meters).value > 295.0)
@@ -189,14 +189,14 @@ struct AnchorServiceDegradedDragTests {
     try await sut.deliverLocation(distanceMeters: 300.0, horizontalAccuracyMeters: 60.0)
     try await waitUntil { sut.notifications.sentNotifications.count == 1 }
 
-    #expect(sut.service.status == .dragging)
+    #expect(sut.service.status.isAlarm)
     #expect(sut.audio.startSirenCallCount == 1)
     #expect(sut.audio.isPlaying == true)
-    if case .distanceExceeded(let distance, let radius) = sut.service.triggerReason {
+    if case .distanceExceeded(let distance, let radius) = sut.service.alarmReason {
       #expect(distance.converted(to: .meters).value > 295.0)
       #expect(radius == Measurement(value: 150.0, unit: .meters))
     } else {
-      Issue.record("Expected .distanceExceeded, got \(String(describing: sut.service.triggerReason))")
+      Issue.record("Expected .distanceExceeded, got \(String(describing: sut.service.alarmReason))")
     }
     #expect(sut.notifications.sentNotifications.map(\.identifier) == [NotificationIntent.anchorDragging.rawValue])
   }
@@ -218,12 +218,12 @@ struct AnchorServiceDegradedDragTests {
     try await sut.deliverLocation(distanceMeters: 220.0, horizontalAccuracyMeters: 60.0)
     try await waitUntil { sut.notifications.sentNotifications.count == 1 }
 
-    #expect(sut.service.status == .dragging)
+    #expect(sut.service.status.isAlarm)
     #expect(sut.audio.startSirenCallCount == 1)
-    if case .distanceExceeded = sut.service.triggerReason {
+    if case .distanceExceeded = sut.service.alarmReason {
       // Expected
     } else {
-      Issue.record("Expected .distanceExceeded, got \(String(describing: sut.service.triggerReason))")
+      Issue.record("Expected .distanceExceeded, got \(String(describing: sut.service.alarmReason))")
     }
 
     // Advance past the original 2 s debounce deadline: no duplicate or secondary notification fires.
@@ -241,7 +241,7 @@ struct AnchorServiceDegradedDragTests {
     // 1. Trigger dragging alarm on an active fix outside the circle.
     try await sut.deliverLocation(distanceMeters: 220.0, horizontalAccuracyMeters: 10.0)
     try await waitUntil { sut.notifications.sentNotifications.count == 1 }
-    #expect(sut.service.status == .dragging)
+    #expect(sut.service.status.isAlarm)
     #expect(sut.audio.startSirenCallCount == 1)
 
     // 2. GPS subsequently degrades while the alarm is still unmuted -> must not stack a second notification.
@@ -252,11 +252,11 @@ struct AnchorServiceDegradedDragTests {
     try await sut.deliverLocation(distanceMeters: 240.0, horizontalAccuracyMeters: 120.0)
     await sut.advance(seconds: 3.0)
 
-    #expect(sut.service.status == .dragging)
-    if case .distanceExceeded = sut.service.triggerReason {
+    #expect(sut.service.status.isAlarm)
+    if case .distanceExceeded = sut.service.alarmReason {
       // Original drag reason preserved
     } else {
-      Issue.record("Expected .distanceExceeded to remain active, got \(String(describing: sut.service.triggerReason))")
+      Issue.record("Expected .distanceExceeded to remain active, got \(String(describing: sut.service.alarmReason))")
     }
     #expect(sut.audio.startSirenCallCount == 1)
     #expect(sut.notifications.sentNotifications.map(\.identifier) == [NotificationIntent.anchorDragging.rawValue])
@@ -270,13 +270,13 @@ struct AnchorServiceDegradedDragTests {
     await sut.arm(radiusMeters: 150.0)
 
     try await sut.deliverLocation(distanceMeters: 300.0, horizontalAccuracyMeters: 60.0)
-    #expect(sut.service.status == .dragging)
+    #expect(sut.service.status.isAlarm)
 
     // Even 10 consecutive degraded fixes (60 m <= 75 m) inside the circle must never auto-resolve.
     for _ in 0..<10 {
       try await sut.deliverLocation(distanceMeters: 10.0, horizontalAccuracyMeters: 60.0)
     }
-    #expect(sut.service.status == .dragging)
+    #expect(sut.service.status.isAlarm)
     #expect(sut.service.isSensorDegraded == true)
     #expect(sut.audio.isPlaying == true)
 
@@ -314,13 +314,13 @@ struct AnchorServiceDegradedDragTests {
         // Accurate enough for this radius (whether <= 50 m active or > 50 m degraded):
         // distanceExceeded must fire immediately with zero debounce delay.
         #expect(
-          sut.service.status == .dragging,
+          sut.service.status.isAlarm,
           "radius=\(radius)m, accuracy=\(accuracy)m must trigger immediate drag alarm"
         )
-        if case .distanceExceeded = sut.service.triggerReason {
+        if case .distanceExceeded = sut.service.alarmReason {
           // Expected
         } else {
-          Issue.record("radius=\(radius)m, accuracy=\(accuracy)m expected .distanceExceeded, got \(String(describing: sut.service.triggerReason))")
+          Issue.record("radius=\(radius)m, accuracy=\(accuracy)m expected .distanceExceeded, got \(String(describing: sut.service.alarmReason))")
         }
         #expect(sut.audio.startSirenCallCount == 1)
       } else {
@@ -328,16 +328,16 @@ struct AnchorServiceDegradedDragTests {
         if accuracy > 50.0 {
           #expect(sut.service.status == .armed, "radius=\(radius)m, accuracy=\(accuracy)m should debounce degraded poorAccuracy")
           await sut.advance(seconds: 2.0)
-          try await waitUntil { sut.service.status == .dragging }
+          try await waitUntil { sut.service.status.isAlarm }
         }
         #expect(
-          sut.service.status == .dragging,
+          sut.service.status.isAlarm,
           "radius=\(radius)m, accuracy=\(accuracy)m must trigger poorAccuracy alarm (no silent dead zone)"
         )
-        if case .poorAccuracy = sut.service.triggerReason {
+        if case .poorAccuracy = sut.service.alarmReason {
           // Expected
         } else {
-          Issue.record("radius=\(radius)m, accuracy=\(accuracy)m expected .poorAccuracy, got \(String(describing: sut.service.triggerReason))")
+          Issue.record("radius=\(radius)m, accuracy=\(accuracy)m expected .poorAccuracy, got \(String(describing: sut.service.alarmReason))")
         }
         #expect(sut.audio.startSirenCallCount == 1)
       }

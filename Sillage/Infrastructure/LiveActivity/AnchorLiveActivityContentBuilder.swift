@@ -26,7 +26,7 @@ enum AnchorLiveActivityContentBuilder {
     from state: AnchorState,
     startedAt: Date
   ) -> AnchorLiveActivityAttributes.ContentState? {
-    guard let watchStatus = mapWatchStatus(status: state.status, triggerReason: state.triggerReason),
+    guard let watchStatus = mapWatchStatus(status: state.status),
           let watch = state.activeWatch else {
       return nil
     }
@@ -171,8 +171,7 @@ enum AnchorLiveActivityContentBuilder {
   }
 
   static func mapWatchStatus(
-    status: AnchorStatus,
-    triggerReason: AnchorTriggerReason?
+    status: AnchorStatus
   ) -> AnchorLiveActivityAttributes.ContentState.WatchStatus? {
     switch status {
     case .droppedPendingPosition:
@@ -181,18 +180,18 @@ enum AnchorLiveActivityContentBuilder {
       return .dropped
     case .armed:
       return .armed
-    case .dragging:
-      return .dragging(reason: mapDragReason(triggerReason))
+    case .alarm(let reason):
+      return .alarm(reason: mapAlarmReason(reason))
     case .inactive:
       return nil
     }
   }
 
-  static func mapDragReason(
-    _ reason: AnchorTriggerReason?
-  ) -> AnchorLiveActivityAttributes.ContentState.DragReason {
+  static func mapAlarmReason(
+    _ reason: AnchorAlarmReason
+  ) -> AnchorLiveActivityAttributes.ContentState.AlarmReason {
     switch reason {
-    case .distanceExceeded, .none:
+    case .distanceExceeded:
       return .distanceExceeded
     case .poorAccuracy:
       return .poorAccuracy
@@ -209,7 +208,7 @@ enum AnchorLiveActivityContentBuilder {
     if state.isSensorDegraded {
       return .degraded
     }
-    switch state.triggerReason {
+    switch state.alarmReason {
     case .gpsSignalLost, .poorAccuracy:
       return .degraded
     case .distanceExceeded, .debugSimulation, .none:

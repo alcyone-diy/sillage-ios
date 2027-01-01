@@ -14,7 +14,7 @@ import CoreLocation
 /// The domain evaluation result specifying whether to trigger, resolve, or maintain an anchor alarm.
 public enum AnchorEvaluationResult: Sendable, Equatable {
   case maintainState
-  case triggerAlarm(reason: AnchorTriggerReason)
+  case triggerAlarm(reason: AnchorAlarmReason)
   case autoResolveAlarm(reason: ResolutionReason)
 
   public enum ResolutionReason: Sendable, Equatable {
@@ -40,9 +40,9 @@ public struct AnchorEvaluator: Sendable {
   /// - Parameters:
   ///   - fix: The incoming domain GPS fix containing coordinates, SOG, COG, and horizontal accuracy.
   ///   - watch: The active anchor watch containing target anchor coordinate and configured radius.
-  ///   - currentStatus: The current anchor watch status (.armed, .dragging, etc.).
-  ///   - currentTriggerReason: The active alarm reason when `currentStatus == .dragging`, allowing a prior
-  ///     GPS sensor alarm (`.poorAccuracy` or `.gpsSignalLost`) to escalate to `.distanceExceeded`.
+  ///   - currentStatus: The current anchor watch status (`.armed`, `.alarm(reason:)`, etc.). When already in
+  ///     `.alarm`, its embedded reason determines whether a trustworthy fix outside the circle escalates to
+  ///     `.distanceExceeded`.
   ///   - precomputedDistance: Optional geodesic distance already computed between `watch.coordinate` and `fix.coordinate`
   ///     to avoid a redundant Vincenty calculation on the 1 Hz anchor loop.
   /// - Returns: An `AnchorEvaluationResult` indicating the state transition decision.
@@ -50,7 +50,6 @@ public struct AnchorEvaluator: Sendable {
     fix: NavigationFix,
     watch: AnchorWatch,
     currentStatus: AnchorStatus,
-    currentTriggerReason: AnchorTriggerReason? = nil,
     precomputedDistance: Measurement<UnitLength>? = nil
   ) -> AnchorEvaluationResult {
     guard let targetCoordinate = watch.coordinate else {
@@ -74,7 +73,7 @@ public struct AnchorEvaluator: Sendable {
     }
 
     // Validate coordinates before trusting `precomputedDistance` so a stale caller-cached distance
-    // paired with a corrupted fix or anchor coordinate can never auto-resolve a dragging alarm.
+    // paired with a corrupted fix or anchor coordinate can never auto-resolve an active alarm.
     guard CLLocationCoordinate2DIsValid(targetCoordinate),
           CLLocationCoordinate2DIsValid(fix.coordinate) else {
       if currentStatus == .armed {
@@ -85,7 +84,7 @@ public struct AnchorEvaluator: Sendable {
 
     // Reuse caller-computed geodesic distance when provided to avoid running Vincenty twice per fix.
     // Validate explicitly rather than falling back via `??` so corrupted values (NaN / Inf / negative)
-    // can never bypass the radius check and auto-resolve an active dragging alarm.
+    // can never bypass the radius check and auto-resolve an active alarm.
     let currentDistance: Measurement<UnitLength>
     if let precomputedDistance {
       guard precomputedDistance.value.isFinite, precomputedDistance >= zeroDistance else {
@@ -108,12 +107,11 @@ public struct AnchorEvaluator: Sendable {
     // State Transition Rules
     if currentDistance > watch.radius {
       // Real physical dragging always overrides an active or silenced GPS sensor alarm (`SAFETY_INVARIANTS.md` §1).
-      if currentStatus == .armed
-          || (currentStatus == .dragging && currentTriggerReason?.canEscalateToDistanceExceeded == true) {
+      if currentStatus == .armed || currentStatus.canEscalateToDistanceExceeded {
         return .triggerAlarm(reason: .distanceExceeded(distance: currentDistance, radius: watch.radius))
       }
     } else {
-      if currentStatus == .dragging {
+      if currentStatus.isAlarm {
         return .autoResolveAlarm(reason: .vesselReturnedInCircle(distance: currentDistance))
       }
     }

@@ -17,7 +17,24 @@ public enum AnchorPresentationState: Sendable, Equatable {
   case setup
   case droppedPendingPosition
   case dropped
-  case armed(isDragging: Bool)
+  case armed
+  case alarm(reason: AnchorAlarmReason)
+
+  /// `true` while the anchor watch is actively monitoring or alarming (`.armed` or `.alarm`).
+  public var isArmedOrAlarming: Bool {
+    switch self {
+    case .armed, .alarm:
+      return true
+    case .setup, .droppedPendingPosition, .dropped:
+      return false
+    }
+  }
+
+  /// `true` whenever an anchor watch alarm is active (regardless of reason).
+  public var isAlarm: Bool {
+    if case .alarm = self { return true }
+    return false
+  }
 }
 
 @Observable
@@ -99,7 +116,6 @@ final class AnchorViewModel {
   // MARK: - Reactive UI State Properties
   
   private(set) var status: AnchorStatus = .inactive
-  private(set) var triggerReason: AnchorTriggerReason?
   private(set) var currentDistance: Measurement<UnitLength>?
   private(set) var sog: Measurement<UnitSpeed>?
   private(set) var gpsAccuracy: Measurement<UnitLength>?
@@ -108,14 +124,26 @@ final class AnchorViewModel {
   private(set) var isAlertSilenced: Bool = false
   /// No fresh GPS fix for a while while armed: the UI warns before the silence alarm (no siren yet).
   private(set) var isSignalUncertain: Bool = false
+
+  /// Active alarm reason derived directly from `status` (never drifts out of sync).
+  var alarmReason: AnchorAlarmReason? {
+    status.alarmReason
+  }
   
   var isGPSAccuracyDegraded: Bool {
     guard let accuracy = gpsAccuracy else { return false }
     return accuracy > Measurement(value: 15.0, unit: .meters)
   }
 
-  var triggerReasonDescription: String? {
-    guard let reason = triggerReason else { return nil }
+  /// `true` only when the active anchor alarm is a physical distance violation (or debug drag
+  /// simulation), so GPS-only alarms (`.poorAccuracy`, `.gpsSignalLost`) do not color an in-circle
+  /// distance readout red.
+  var isDistanceExceeded: Bool {
+    alarmReason?.isDistanceViolation ?? false
+  }
+
+  var alarmReasonDescription: String? {
+    guard let reason = alarmReason else { return nil }
     switch reason {
     case .distanceExceeded(let distance, let radius):
       let distStr = distance.marineAnchorDistanceFormatted()
@@ -132,12 +160,46 @@ final class AnchorViewModel {
     }
   }
   
+  /// Localized title for the Anchor Watch panel navigation bar.
+  var panelTitle: LocalizedStringResource {
+    switch state {
+    case .setup: return "Anchor Setup"
+    case .droppedPendingPosition: return "Waiting for GPS..."
+    case .dropped: return "Anchor Dropped"
+    case .armed: return "Alarm Armed"
+    case .alarm(let reason):
+      switch reason.kind {
+      case .drag: return "DRAGGING ALERT"
+      case .gpsDegraded: return "GPS DEGRADED"
+      case .gpsLost: return "GPS LOST"
+      }
+    }
+  }
+
+  /// Localized headline for the full-screen critical alert (`AnchorAlertView`).
+  var fullScreenAlertTitle: LocalizedStringResource {
+    switch alarmReason?.kind {
+    case .gpsDegraded: return "GPS DEGRADED"
+    case .gpsLost: return "GPS LOST"
+    case .drag, .none: return "DRAGGING ANCHOR"
+    }
+  }
+
+  /// Localized title for the silenced-alarm capsule beneath the HUD (`AnchoringStatusCapsuleView`).
+  var silencedCapsuleTitle: LocalizedStringResource {
+    switch alarmReason?.kind {
+    case .gpsDegraded: return "GPS DEGRADED"
+    case .gpsLost: return "GPS LOST"
+    case .drag, .none: return "Anchor Dragging"
+    }
+  }
+
   var state: AnchorPresentationState {
     switch status {
     case .armed:
-      return .armed(isDragging: false)
-    case .dragging:
-      return .armed(isDragging: true)
+      return .armed
+    case .alarm(let reason):
+      return .alarm(reason: reason)
     case .dropped:
       return .dropped
     case .droppedPendingPosition:
@@ -195,9 +257,6 @@ final class AnchorViewModel {
     // that actually changed (in particular `status` and `isAlertSilenced` read by `ContentView`).
     if self.status != state.status {
       self.status = state.status
-    }
-    if self.triggerReason != state.triggerReason {
-      self.triggerReason = state.triggerReason
     }
     if self.currentDistance != state.currentDistance {
       self.currentDistance = state.currentDistance

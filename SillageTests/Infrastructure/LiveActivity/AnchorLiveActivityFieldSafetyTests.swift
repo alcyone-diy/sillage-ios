@@ -341,10 +341,11 @@ struct AnchorLiveActivityFieldSafetyTests {
     )
     let persistedDragging = AnchorSessionData(
       activeWatch: draggingWatch,
-      status: .dragging,
-      triggerReason: .distanceExceeded(
-        distance: Measurement(value: 52, unit: .meters),
-        radius: Measurement(value: 35, unit: .meters)
+      status: .alarm(
+        reason: .distanceExceeded(
+          distance: Measurement(value: 52, unit: .meters),
+          radius: Measurement(value: 35, unit: .meters)
+        )
       )
     )
 
@@ -394,13 +395,13 @@ struct AnchorLiveActivityFieldSafetyTests {
     #expect(mockSystemAlarmClient.scheduledRequests.isEmpty)
     #expect(mockAudio.startSirenCallCount == 0)
 
-    // Dragging status stays active while muted, and Live Activity keeps `.critical` red severity.
-    #expect(container.anchorService.status == .dragging)
+    // Alarm status stays active while muted, and Live Activity keeps `.critical` red severity.
+    #expect(container.anchorService.status.isAlarm)
     #expect(container.anchorService.isMuted == true)
 
     let published = try #require(mockLiveActivityClient.updates.last)
     #expect(published.id == "lock-screen-dragging-activity")
-    #expect(published.contentState.watchStatus == .dragging(reason: .distanceExceeded))
+    #expect(published.contentState.watchStatus == .alarm(reason: .distanceExceeded))
     #expect(published.contentState.isMuted == true)
     #expect(published.contentState.canSilenceAlarm == false)
     #expect(AnchorLiveActivitySeverity.resolve(for: published.contentState, isStale: false) == .critical)
@@ -424,7 +425,7 @@ struct AnchorLiveActivityFieldSafetyTests {
     try await waitUntil { inactiveHarness.liveActivityClient.requests.count == 1 }
 
     let started = try #require(inactiveHarness.liveActivityClient.requests.first)
-    #expect(started.contentState.watchStatus == .dragging(reason: .debugSimulation))
+    #expect(started.contentState.watchStatus == .alarm(reason: .debugSimulation))
     #expect(started.contentState.isMuted == false)
     #expect(started.contentState.canSilenceAlarm == true)
     #expect(AnchorLiveActivitySeverity.resolve(for: started.contentState, isStale: false) == .critical)
@@ -434,11 +435,11 @@ struct AnchorLiveActivityFieldSafetyTests {
     #expect(clamped.isClamped == true)
     #expect((clamped.unitDirection?.northRatio ?? 0) < -0.95)
 
-    // Muting stops siren while maintaining `.dragging` and `.critical` severity.
+    // Muting stops siren while maintaining `.alarm` and `.critical` severity.
     inactiveHarness.anchorService.silenceAlarm()
     try await waitUntil { inactiveHarness.liveActivityClient.updates.last?.contentState.isMuted == true }
     let mutedUpdate = try #require(inactiveHarness.liveActivityClient.updates.last)
-    #expect(mutedUpdate.contentState.watchStatus == .dragging(reason: .debugSimulation))
+    #expect(mutedUpdate.contentState.watchStatus == .alarm(reason: .debugSimulation))
     #expect(mutedUpdate.contentState.canSilenceAlarm == false)
     #expect(AnchorLiveActivitySeverity.resolve(for: mutedUpdate.contentState, isStale: false) == .critical)
     #expect(inactiveHarness.audio.stopSirenCallCount >= 1)
@@ -465,7 +466,7 @@ struct AnchorLiveActivityFieldSafetyTests {
     armedHarness.isAppActive = false
     armedHarness.anchorService.simulateDebugDragging()
     try await waitUntil {
-      armedHarness.liveActivityClient.updates.last?.contentState.watchStatus == .dragging(reason: .debugSimulation)
+      armedHarness.liveActivityClient.updates.last?.contentState.watchStatus == .alarm(reason: .debugSimulation)
         && armedHarness.systemAlarmClient.scheduledRequests.count == 1
     }
 
@@ -499,21 +500,21 @@ struct AnchorLiveActivityFieldSafetyTests {
     try await harness.deliverActiveFix(try harness.makeFix(distanceMeters: 12, bearingDegrees: 0))
     try await waitUntil { harness.liveActivityClient.requests.count == 1 }
 
-    // Vessel drags outside 40 m radius while locked -> AlarmKit + `.dragging`.
+    // Vessel drags outside 40 m radius while locked -> AlarmKit + `.alarm`.
     harness.isAppActive = false
     harness.currentDate = harness.currentDate.addingTimeInterval(2)
     try await harness.deliverActiveFix(try harness.makeFix(distanceMeters: 52, bearingDegrees: 90))
     try await waitUntil {
-      harness.anchorService.status == .dragging
+      harness.anchorService.status.isAlarm
         && harness.systemAlarmClient.scheduledRequests.count == 1
-        && harness.liveActivityClient.updates.last?.contentState.watchStatus == .dragging(reason: .distanceExceeded)
+        && harness.liveActivityClient.updates.last?.contentState.watchStatus == .alarm(reason: .distanceExceeded)
     }
 
     // 4 consecutive fixes inside radius must NOT auto-resolve yet (hysteresis).
     for step in 1..<(AnchorService.fixesInsideCircleToResolve) {
       harness.currentDate = harness.currentDate.addingTimeInterval(1)
       try await harness.deliverActiveFix(try harness.makeFix(distanceMeters: 15 + Double(step) * 0.2, bearingDegrees: 90))
-      #expect(harness.anchorService.status == .dragging)
+      #expect(harness.anchorService.status.isAlarm)
     }
 
     // 5th consecutive fix inside radius auto-resolves -> cancels AlarmKit and returns Live Activity to `.armed` (`.nominal`).
@@ -524,7 +525,7 @@ struct AnchorLiveActivityFieldSafetyTests {
         && harness.liveActivityClient.updates.last?.contentState.watchStatus == .armed
     }
 
-    #expect(harness.anchorService.triggerReason == nil)
+    #expect(harness.anchorService.alarmReason == nil)
     #expect(harness.anchorService.isMuted == false)
     #expect(harness.systemAlarmClient.activeAlarmIDs.isEmpty)
     #expect(harness.systemAlarmClient.stopOrCancelAllCount >= 1)
@@ -567,11 +568,11 @@ struct AnchorLiveActivityFieldSafetyTests {
     #expect(harness.systemAlarmClient.scheduledRequests.isEmpty)
     #expect(harness.audio.startSirenCallCount == 0)
 
-    // 60 s total silence -> `.dragging(.gpsSignalLost)` + AlarmKit + `.critical` Live Activity.
+    // 60 s total silence -> `.alarm(reason: .gpsSignalLost)` + AlarmKit + `.critical` Live Activity.
     await harness.advance(seconds: 50)
     try await waitUntil {
-      harness.anchorService.status == .dragging
-        && harness.liveActivityClient.updates.last?.contentState.watchStatus == .dragging(reason: .gpsSignalLost)
+      harness.anchorService.status == .alarm(reason: .gpsSignalLost)
+        && harness.liveActivityClient.updates.last?.contentState.watchStatus == .alarm(reason: .gpsSignalLost)
         && harness.systemAlarmClient.scheduledRequests.count == 1
     }
 
@@ -616,7 +617,7 @@ struct AnchorLiveActivityFieldSafetyTests {
     try await harness.deliverActiveFix(try harness.makeFix(distanceMeters: 10, bearingDegrees: 0, accuracyMeters: 4))
     try await waitUntil { harness.liveActivityClient.updates.last?.contentState.signalHealth == .nominal }
 
-    // Subcase B: Degraded stream with accuracy 28 m (> 20 m) -> escalates after 2 s to `.dragging(.poorAccuracy)`.
+    // Subcase B: Degraded stream with accuracy 28 m (> 20 m) -> escalates after 2 s to `.alarm(.poorAccuracy)`.
     harness.currentDate = harness.currentDate.addingTimeInterval(1)
     try await harness.deliverDegradedFix(try harness.makeFix(distanceMeters: 10, bearingDegrees: 0, accuracyMeters: 28))
     try await waitUntil { harness.liveActivityClient.updates.last?.contentState.signalHealth == .degraded }
@@ -624,8 +625,8 @@ struct AnchorLiveActivityFieldSafetyTests {
 
     await harness.advance(seconds: 2)
     try await waitUntil {
-      harness.anchorService.status == .dragging
-        && harness.liveActivityClient.updates.last?.contentState.watchStatus == .dragging(reason: .poorAccuracy)
+      harness.anchorService.status.isAlarm
+        && harness.liveActivityClient.updates.last?.contentState.watchStatus == .alarm(reason: .poorAccuracy)
     }
 
     let poorAccuracyState = try #require(harness.liveActivityClient.updates.last?.contentState)
@@ -852,15 +853,15 @@ struct AnchorLiveActivityFieldSafetyTests {
     }
     try await harness.deliverActiveFix(try harness.makeFix(distanceMeters: 55, bearingDegrees: 180, accuracyMeters: 4))
     try await waitUntil {
-      harness.anchorService.status == .dragging
+      harness.anchorService.status.isAlarm
         && harness.systemAlarmClient.scheduledRequests.count == 1
     }
     let dragDistance = try #require(harness.anchorService.currentDistance)
     #expect(dragDistance > Measurement<UnitLength>(value: 50, unit: .meters))
-    #expect(harness.anchorService.triggerReason == .distanceExceeded(
+    #expect(harness.anchorService.status == .alarm(reason: .distanceExceeded(
       distance: dragDistance,
       radius: Measurement(value: 40, unit: .meters)
-    ))
+    )))
     // No background Live Activity recreation attempted while screen is still locked.
     #expect(harness.liveActivityClient.requests.count == 1)
 
@@ -871,27 +872,27 @@ struct AnchorLiveActivityFieldSafetyTests {
     #expect(harness.liveActivityClient.requests.count == 2)
     let renewed = try #require(harness.liveActivityClient.requests.last)
     #expect(renewed.attributes.sessionId == sessionId)
-    #expect(renewed.contentState.watchStatus == .dragging(reason: .distanceExceeded))
+    #expect(renewed.contentState.watchStatus == .alarm(reason: .distanceExceeded))
     #expect(renewed.contentState.expiresAt == harness.currentDate.addingTimeInterval(8 * 3600))
     #expect(AnchorLiveActivitySeverity.resolve(for: renewed.contentState, isStale: false) == .critical)
   }
 
   // MARK: - 3.4 Surfaces & Locales
 
-  @Test("AnchorLiveActivitySeverity keeps .critical across all drag reasons even when muted or stale, and maps caution/standby/nominal accurately")
+  @Test("AnchorLiveActivitySeverity keeps .critical across all alarm reasons even when muted or stale, and maps caution/standby/nominal accurately")
   func severityResolutionSafetyInvariants() {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     let expiresAt = now.addingTimeInterval(AnchorLiveActivityAttributes.activityDurationLimit)
 
-    // Dragging MUST stay `.critical` for every reason regardless of mute or stale state.
-    let allReasons: [AnchorLiveActivityAttributes.ContentState.DragReason] = [
+    // Active alarm MUST stay `.critical` for every reason regardless of mute or stale state.
+    let allReasons: [AnchorLiveActivityAttributes.ContentState.AlarmReason] = [
       .distanceExceeded, .poorAccuracy, .gpsSignalLost, .debugSimulation
     ]
     for reason in allReasons {
       for isMuted in [false, true] {
         for isStale in [false, true] {
           let state = AnchorLiveActivityAttributes.ContentState(
-            watchStatus: .dragging(reason: reason),
+            watchStatus: .alarm(reason: reason),
             isMuted: isMuted,
             signalHealth: reason == .distanceExceeded ? .nominal : .degraded,
             distanceMeters: 50,
@@ -1025,6 +1026,12 @@ struct AnchorLiveActivityFieldSafetyTests {
     let expectedFrenchStrings: [String: String] = [
       "DRAGGING": "CHASSE",
       "DRAGGING — Siren muted": "CHASSE — Sirène coupée",
+      "GPS DEGRADED": "GPS DÉGRADÉ",
+      "GPS DEGRADED — Siren muted": "GPS DÉGRADÉ — Sirène coupée",
+      "GPS LOST": "GPS PERDU",
+      "GPS LOST — Siren muted": "GPS PERDU — Sirène coupée",
+      "Anchor alarm, GPS degraded": "Alarme de mouillage, GPS dégradé",
+      "Anchor alarm, GPS lost": "Alarme de mouillage, GPS perdu",
       "Silence Siren": "Couper la sirène",
       "ANCHOR WATCH": "VEILLE MOUILLAGE",
       "ANCHOR DROPPED": "ANCRE POSÉE",

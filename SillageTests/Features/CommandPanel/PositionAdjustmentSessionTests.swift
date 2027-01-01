@@ -48,7 +48,7 @@ struct PositionAdjustmentSessionTests {
     #expect(
       !ContentView.canPresentDraftSheet(
         activePanel: .none,
-        anchorStatus: .dragging,
+        anchorStatus: .alarm(reason: .gpsSignalLost),
         isAnchorAlertSilenced: false
       )
     )
@@ -59,7 +59,7 @@ struct PositionAdjustmentSessionTests {
     #expect(
       ContentView.canPresentDraftSheet(
         activePanel: .none,
-        anchorStatus: .dragging,
+        anchorStatus: .alarm(reason: .gpsSignalLost),
         isAnchorAlertSilenced: true
       )
     )

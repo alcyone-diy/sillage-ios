@@ -127,13 +127,13 @@ private final class MockAnchorSystemAlarmClient: AnchorSystemAlarmClientProtocol
 struct AnchorAlertOrchestratorTests {
 
   private func samplePayload(
-    reason: AnchorTriggerReason? = .distanceExceeded(
+    reason: AnchorAlarmReason = .distanceExceeded(
       distance: Measurement(value: 55, unit: .meters),
       radius: Measurement(value: 35, unit: .meters)
     ),
     isResumed: Bool = false
-  ) -> AnchorDraggingAlertPayload {
-    AnchorDraggingAlertPayload(
+  ) -> AnchorAlarmAlertPayload {
+    AnchorAlarmAlertPayload(
       reason: reason,
       notificationTitle: "⚓️ DRAGGING ANCHOR!",
       notificationBody: "Vessel position is 55 m from anchor point (radius limit: 35 m).",
@@ -167,7 +167,7 @@ struct AnchorAlertOrchestratorTests {
       acquireBackgroundTask: { _ in nil }
     )
 
-    orchestrator.triggerDraggingAlert(samplePayload())
+    orchestrator.triggerAlarmAlert(samplePayload())
 
     let sentNotification = await waitUntil { notifications.sentNotifications.count == 1 }
     #expect(sentNotification)
@@ -195,7 +195,7 @@ struct AnchorAlertOrchestratorTests {
       acquireBackgroundTask: { _ in nil }
     )
 
-    orchestrator.triggerDraggingAlert(samplePayload())
+    orchestrator.triggerAlarmAlert(samplePayload())
 
     let scheduled = await waitUntil { client.scheduledRequests.count == 1 }
     #expect(scheduled)
@@ -222,7 +222,7 @@ struct AnchorAlertOrchestratorTests {
       acquireBackgroundTask: { _ in nil }
     )
 
-    orchestrator.triggerDraggingAlert(samplePayload())
+    orchestrator.triggerAlarmAlert(samplePayload())
 
     let sentNotification = await waitUntil { notifications.sentNotifications.count == 1 }
     #expect(sentNotification)
@@ -246,7 +246,7 @@ struct AnchorAlertOrchestratorTests {
       acquireBackgroundTask: { _ in nil }
     )
 
-    orchestrator.triggerDraggingAlert(samplePayload(isResumed: true))
+    orchestrator.triggerAlarmAlert(samplePayload(isResumed: true))
 
     let fellBack = await waitUntil {
       audio.startSirenCallCount == 1 && notifications.sentNotifications.count == 1
@@ -273,7 +273,7 @@ struct AnchorAlertOrchestratorTests {
       acquireBackgroundTask: { _ in nil }
     )
 
-    orchestrator.triggerDraggingAlert(samplePayload())
+    orchestrator.triggerAlarmAlert(samplePayload())
     let enteredSchedule = await waitUntil { client.hasPendingSchedule }
     #expect(enteredSchedule)
     let scheduledID = try #require(client.scheduledRequests.first?.id)
@@ -306,7 +306,7 @@ struct AnchorAlertOrchestratorTests {
       acquireBackgroundTask: { _ in nil }
     )
 
-    orchestrator.triggerDraggingAlert(samplePayload())
+    orchestrator.triggerAlarmAlert(samplePayload())
     let enteredSchedule = await waitUntil { client.hasPendingSchedule }
     #expect(enteredSchedule)
 
@@ -340,7 +340,7 @@ struct AnchorAlertOrchestratorTests {
     }
 
     // 1. Trigger alarm -> enters alerting -> removed by user tapping Stop => triggers callback.
-    orchestrator.triggerDraggingAlert(samplePayload())
+    orchestrator.triggerAlarmAlert(samplePayload())
     #expect(await waitUntil { client.scheduledRequests.count == 1 })
     let alarm1 = try #require(client.scheduledRequests.last?.id)
 
@@ -350,7 +350,7 @@ struct AnchorAlertOrchestratorTests {
     #expect(await waitUntil { externalStopCount == 1 })
 
     // 2. Trigger alarm -> manually cancelled via stopAllAlerts() => must NOT trigger callback.
-    orchestrator.triggerDraggingAlert(samplePayload())
+    orchestrator.triggerAlarmAlert(samplePayload())
     #expect(await waitUntil { client.scheduledRequests.count == 2 })
     let alarm2 = try #require(client.scheduledRequests.last?.id)
 
@@ -364,7 +364,7 @@ struct AnchorAlertOrchestratorTests {
 
     // 3. Pre-alert removal before fireDate => must NOT trigger externalStop,
     //    AND must fall back immediately to in-app siren + critical notification on the active generation.
-    orchestrator.triggerDraggingAlert(samplePayload())
+    orchestrator.triggerAlarmAlert(samplePayload())
     #expect(await waitUntil { client.scheduledRequests.count == 3 })
     let alarm3 = try #require(client.scheduledRequests.last?.id)
     client.yieldAlarmUpdates([AnchorSystemAlarmDescriptor(id: alarm3, state: .scheduled)])
@@ -385,7 +385,7 @@ struct AnchorAlertOrchestratorTests {
 
     // 4. Stale pre-alert removal after generation moved on (e.g. stopAllAlerts before update arrives)
     //    must NOT trigger fallback.
-    orchestrator.triggerDraggingAlert(samplePayload())
+    orchestrator.triggerAlarmAlert(samplePayload())
     #expect(await waitUntil { client.scheduledRequests.count == 4 })
     let alarm4 = try #require(client.scheduledRequests.last?.id)
     client.yieldAlarmUpdates([AnchorSystemAlarmDescriptor(id: alarm4, state: .scheduled)])
@@ -399,7 +399,7 @@ struct AnchorAlertOrchestratorTests {
     #expect(notifications.sentNotifications.count == 1)
 
     // 5. Scheduled removal well past fireDate (app suspended while alerting) => triggers callback, no fallback siren.
-    orchestrator.triggerDraggingAlert(samplePayload())
+    orchestrator.triggerAlarmAlert(samplePayload())
     #expect(await waitUntil { client.scheduledRequests.count == 5 })
     let alarm5 = try #require(client.scheduledRequests.last?.id)
     client.yieldAlarmUpdates([AnchorSystemAlarmDescriptor(id: alarm5, state: .scheduled)])
@@ -497,7 +497,7 @@ struct AnchorAlertOrchestratorTests {
       timestamp: Date()
     )
     gps.simulateFix(outsideFix)
-    #expect(await waitUntil { service.status == .dragging && client.scheduledRequests.count == 1 })
+    #expect(await waitUntil { service.status.isAlarm && client.scheduledRequests.count == 1 })
     #expect(audio.startSirenCallCount == 0)
 
     // Auto-resolve (`vesselReturnedInCircle`) cancels AlarmKit alarm.
@@ -520,7 +520,7 @@ struct AnchorAlertOrchestratorTests {
 
     // Re-trigger drag, then silenceAlarm() cancels AlarmKit alarm.
     gps.simulateFix(outsideFix)
-    #expect(await waitUntil { service.status == .dragging && client.scheduledRequests.count == 2 })
+    #expect(await waitUntil { service.status.isAlarm && client.scheduledRequests.count == 2 })
     let cancelCountBeforeSilence = client.stopOrCancelAllCallCount
     service.silenceAlarm()
     #expect(service.isMuted)
@@ -541,10 +541,11 @@ struct AnchorAlertOrchestratorTests {
     let persistedDraggingStore = MockAnchorStateStore()
     persistedDraggingStore.session = AnchorSessionData(
       activeWatch: AnchorWatch(coordinate: anchorCoord, radius: radius),
-      status: .dragging,
-      triggerReason: .distanceExceeded(
-        distance: Measurement(value: 60, unit: .meters),
-        radius: radius
+      status: .alarm(
+        reason: .distanceExceeded(
+          distance: Measurement(value: 60, unit: .meters),
+          radius: radius
+        )
       )
     )
     let resumedClient = MockAnchorSystemAlarmClient()
@@ -567,7 +568,7 @@ struct AnchorAlertOrchestratorTests {
       stateStore: persistedDraggingStore,
       alertOrchestrator: resumedOrchestrator
     )
-    #expect(resumedService.status == .dragging)
+    #expect(resumedService.status.isAlarm)
     #expect(await waitUntil { resumedClient.scheduledRequests.count == 1 })
     #expect(resumedAudio.startSirenCallCount == 0)
 
@@ -575,7 +576,7 @@ struct AnchorAlertOrchestratorTests {
     appState.isActive = true
     service.arm(coordinate: anchorCoord, radius: radius)
     gps.simulateFix(outsideFix)
-    #expect(await waitUntil { service.status == .dragging && audio.startSirenCallCount == 1 })
+    #expect(await waitUntil { service.status.isAlarm && audio.startSirenCallCount == 1 })
     #expect(client.scheduledRequests.count == 2)
   }
 
@@ -606,8 +607,8 @@ struct AnchorAlertOrchestratorTests {
     #expect(permissions.requestAlarmAuthorizationCallCount == 0)
   }
 
-  @Test("resumeDraggingAlertIfNeeded does not double-trigger when a fresh drag occurs during bootstrap and is idempotent")
-  func resumeDraggingAlertIfNeededSkipsFreshMidBootstrapDragAndIsIdempotent() async {
+  @Test("resumeAlarmAlertIfNeeded does not double-trigger when a fresh drag occurs during bootstrap and is idempotent")
+  func resumeAlarmAlertIfNeededSkipsFreshMidBootstrapDragAndIsIdempotent() async {
     let gps = MockPositioningService()
     let audio = MockAlarmAudioService()
     let notifications = RecordingNotificationService()
@@ -640,7 +641,7 @@ struct AnchorAlertOrchestratorTests {
       alarmAudioService: audio,
       stateStore: armedStore,
       alertOrchestrator: orchestrator,
-      deferDraggingAlertResume: true
+      deferAlarmAlertResume: true
     )
     #expect(await waitUntil { gps.isSubscribed })
 
@@ -655,10 +656,10 @@ struct AnchorAlertOrchestratorTests {
       timestamp: Date()
     )
     gps.simulateFix(outsideFix)
-    #expect(await waitUntil { armedService.status == .dragging && client.scheduledRequests.count == 1 })
+    #expect(await waitUntil { armedService.status.isAlarm && client.scheduledRequests.count == 1 })
 
-    // Bootstrap reaches `.ready` and invokes `resumeDraggingAlertIfNeeded()`: must NOT schedule a second alarm.
-    armedService.resumeDraggingAlertIfNeeded()
+    // Bootstrap reaches `.ready` and invokes `resumeAlarmAlertIfNeeded()`: must NOT schedule a second alarm.
+    armedService.resumeAlarmAlertIfNeeded()
     for _ in 0..<15 { await Task.yield() }
     #expect(client.scheduledRequests.count == 1)
 
@@ -666,8 +667,7 @@ struct AnchorAlertOrchestratorTests {
     let draggingStore = MockAnchorStateStore()
     draggingStore.session = AnchorSessionData(
       activeWatch: AnchorWatch(coordinate: anchorCoord, radius: radius),
-      status: .dragging,
-      triggerReason: .gpsSignalLost
+      status: .alarm(reason: .gpsSignalLost)
     )
     let deferredClient = MockAnchorSystemAlarmClient()
     deferredClient.isSupportedAndAuthorized = true
@@ -687,13 +687,13 @@ struct AnchorAlertOrchestratorTests {
       alarmAudioService: MockAlarmAudioService(),
       stateStore: draggingStore,
       alertOrchestrator: deferredOrchestrator,
-      deferDraggingAlertResume: true
+      deferAlarmAlertResume: true
     )
     #expect(deferredClient.scheduledRequests.isEmpty)
 
-    deferredService.resumeDraggingAlertIfNeeded()
+    deferredService.resumeAlarmAlertIfNeeded()
     #expect(await waitUntil { deferredClient.scheduledRequests.count == 1 })
-    deferredService.resumeDraggingAlertIfNeeded()
+    deferredService.resumeAlarmAlertIfNeeded()
     for _ in 0..<15 { await Task.yield() }
     #expect(deferredClient.scheduledRequests.count == 1)
   }
@@ -714,7 +714,7 @@ struct AnchorAlertOrchestratorTests {
     // AlarmKit authorized suppresses Critical Alerts & Time Sensitive warnings on iOS 26+.
     #expect(
       AnchorAlarmView.resolveNotificationCapabilityWarning(
-        state: .armed(isDragging: false),
+        state: .armed,
         notificationStatus: .authorized,
         criticalAlertStatus: .disabled,
         timeSensitiveStatus: .disabled,
@@ -734,7 +734,7 @@ struct AnchorAlertOrchestratorTests {
     // Denied notifications still warn even if AlarmKit is authorized (needed for GPS degraded & fallback).
     #expect(
       AnchorAlarmView.resolveNotificationCapabilityWarning(
-        state: .armed(isDragging: false),
+        state: .armed,
         notificationStatus: .denied,
         criticalAlertStatus: .notSupported,
         timeSensitiveStatus: .disabled,
@@ -745,7 +745,7 @@ struct AnchorAlertOrchestratorTests {
     // When AlarmKit is unsupported (iOS < 26) or notDetermined, existing Critical Alert / Time Sensitive warnings remain active.
     #expect(
       AnchorAlarmView.resolveNotificationCapabilityWarning(
-        state: .armed(isDragging: false),
+        state: .armed,
         notificationStatus: .authorized,
         criticalAlertStatus: .disabled,
         timeSensitiveStatus: .enabled,
@@ -754,7 +754,7 @@ struct AnchorAlertOrchestratorTests {
     )
     #expect(
       AnchorAlarmView.resolveNotificationCapabilityWarning(
-        state: .armed(isDragging: false),
+        state: .armed,
         notificationStatus: .authorized,
         criticalAlertStatus: .notSupported,
         timeSensitiveStatus: .disabled,
@@ -763,7 +763,7 @@ struct AnchorAlertOrchestratorTests {
     )
     #expect(
       AnchorAlarmView.resolveNotificationCapabilityWarning(
-        state: .armed(isDragging: false),
+        state: .armed,
         notificationStatus: .authorized,
         criticalAlertStatus: .notSupported,
         timeSensitiveStatus: .enabled,
@@ -775,7 +775,7 @@ struct AnchorAlertOrchestratorTests {
     // prioritized ahead of Time Sensitive because enabling AlarmKit bypasses both Silent Mode and Focus modes.
     #expect(
       AnchorAlarmView.resolveNotificationCapabilityWarning(
-        state: .armed(isDragging: false),
+        state: .armed,
         notificationStatus: .authorized,
         criticalAlertStatus: .notSupported,
         timeSensitiveStatus: .enabled,
@@ -784,7 +784,7 @@ struct AnchorAlertOrchestratorTests {
     )
     #expect(
       AnchorAlarmView.resolveNotificationCapabilityWarning(
-        state: .armed(isDragging: false),
+        state: .armed,
         notificationStatus: .authorized,
         criticalAlertStatus: .notSupported,
         timeSensitiveStatus: .disabled,
@@ -795,7 +795,7 @@ struct AnchorAlertOrchestratorTests {
     // Critical Alerts enabled suppresses systemAlarmsDisabled too.
     #expect(
       AnchorAlarmView.resolveNotificationCapabilityWarning(
-        state: .armed(isDragging: false),
+        state: .armed,
         notificationStatus: .authorized,
         criticalAlertStatus: .enabled,
         timeSensitiveStatus: .enabled,

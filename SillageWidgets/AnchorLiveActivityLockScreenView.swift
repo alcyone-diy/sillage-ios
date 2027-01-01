@@ -187,12 +187,13 @@ private struct AnchorLockScreenBannerView: View {
             Image(systemName: "scope")
               .font(.caption2)
             Text(accuracyText)
-              .font(.caption.weight(.medium))
+              .font(.caption.weight(state.isAccuracyAlert ? .semibold : .medium))
               .monospacedDigit()
           }
-          .foregroundStyle(palette.secondaryText)
+          .foregroundStyle(palette.accuracyForeground(for: state))
           .lineLimit(1)
           .minimumScaleFactor(0.8)
+          .widgetAccentable(state.isAccuracyAlert || state.signalHealth == .degraded)
         }
       }
     }
@@ -230,7 +231,7 @@ private struct AnchorWatchSmartStackView: View {
           .lineLimit(1)
           .minimumScaleFactor(0.75)
 
-          if state.watchStatus.isDragging && state.isMuted {
+          if state.watchStatus.isAlarm && state.isMuted {
             Image(systemName: "bell.slash.fill")
               .font(.caption2)
               .accessibilityLabel(Text("Siren muted", bundle: .sillageLiveActivityShared))
@@ -280,14 +281,14 @@ private struct AnchorWatchSmartStackView: View {
 
   @ViewBuilder
   private var watchFootnote: some View {
-    if isStale && state.watchStatus.isDragging {
+    if isStale && state.watchStatus.isAlarm {
       Text("Display paused", bundle: .sillageLiveActivityShared)
         .font(.caption2.weight(.medium))
         .foregroundStyle(palette.staleBannerForeground)
         .lineLimit(1)
         .minimumScaleFactor(0.75)
     } else if let secondaryStatus = AnchorLiveActivityPresentation.secondaryStatusText(for: state) {
-      // Show the drag reason even when muted (muted state is already communicated by `bell.slash.fill` in the header).
+      // Show the alarm reason even when muted (muted state is already communicated by `bell.slash.fill` in the header).
       Text(secondaryStatus, bundle: .sillageLiveActivityShared)
         .font(.caption2.weight(.medium))
         .foregroundStyle(palette.statusAccent)
@@ -295,10 +296,11 @@ private struct AnchorWatchSmartStackView: View {
         .minimumScaleFactor(0.75)
     } else if let accuracyText = AnchorLiveActivityFormatters.gpsAccuracy(state.gpsAccuracy, locale: locale) {
       Text(accuracyText)
-        .font(.caption2.weight(.medium))
+        .font(.caption2.weight(state.isAccuracyAlert ? .semibold : .medium))
         .monospacedDigit()
-        .foregroundStyle(palette.secondaryText)
+        .foregroundStyle(palette.accuracyForeground(for: state))
         .lineLimit(1)
+        .widgetAccentable(state.isAccuracyAlert || state.signalHealth == .degraded)
     }
   }
 }
@@ -321,8 +323,8 @@ struct AnchorDistanceOverRadiusText: View {
       Text(distanceText)
         .font(primaryFont)
         .monospacedDigit()
-        .foregroundStyle(palette.distanceForeground)
-        .widgetAccentable(palette.severity != .nominal && palette.severity != .standby)
+        .foregroundStyle(palette.distanceForeground(for: state))
+        .widgetAccentable(state.isDistanceAlert || state.isApproachingLimit)
 
       Text(verbatim: "/ \(radiusText)")
         .font(secondaryFont)

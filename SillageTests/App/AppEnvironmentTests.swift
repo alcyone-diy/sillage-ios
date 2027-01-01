@@ -369,7 +369,7 @@ final class AppEnvironmentTests: XCTestCase {
       initialAccuracy: Measurement(value: 6, unit: .meters)
     )
     let mockStore = MockAppEnvironmentAnchorStateStore(
-      initialSession: AnchorSessionData(activeWatch: watch, status: .armed, triggerReason: nil)
+      initialSession: AnchorSessionData(activeWatch: watch, status: .armed)
     )
     // Inject a mock PositioningService so simulated CoreLocation fixes far from (47.2, -1.5)
     // do not immediately transition the restored watch from `.armed` to `.dragging`.

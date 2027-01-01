@@ -22,10 +22,10 @@ final class AnchorService {
   private let stateStore: AnchorStateStoreProtocol
   public let alarmAudioService: any AlarmAudioServiceProtocol
   private let alertOrchestrator: any AnchorAlertOrchestrating
-  private let deferDraggingAlertResume: Bool
-  /// Tracks whether `resumeWatch()` actually deferred a persisted `.dragging` alert during bootstrap,
-  /// preventing `resumeDraggingAlertIfNeeded()` from double-triggering if a fresh drag occurred mid-bootstrap.
-  private var hasPendingDeferredDraggingAlert = false
+  private let deferAlarmAlertResume: Bool
+  /// Tracks whether `resumeWatch()` actually deferred a persisted `.alarm` alert during bootstrap,
+  /// preventing `resumeAlarmAlertIfNeeded()` from double-triggering if a fresh alarm occurred mid-bootstrap.
+  private var hasPendingDeferredAlarmAlert = false
   
   private enum DegradedPhase {
     case none
@@ -35,13 +35,17 @@ final class AnchorService {
 
   private(set) var activeWatch: AnchorWatch?
   private(set) var status: AnchorStatus = .inactive
-  private(set) var triggerReason: AnchorTriggerReason?
   private(set) var isMuted: Bool = false
   private(set) var isSensorDegraded: Bool = false
   /// `true` while an armed watch has not received a fresh fix for `signalUncertainAfter`, before the silence alarm.
   private(set) var isSignalUncertain: Bool = false
   private var degradedPhase: DegradedPhase = .none
-  
+
+  /// Active alarm reason when `status` is `.alarm(reason:)`, or `nil` otherwise.
+  var alarmReason: AnchorAlarmReason? {
+    status.alarmReason
+  }
+
   var defaultRadius: Measurement<UnitLength> {
     get { preferencesService.savedAnchorRadius }
     set { preferencesService.savedAnchorRadius = newValue }
@@ -56,7 +60,6 @@ final class AnchorService {
     AnchorState(
       activeWatch: activeWatch,
       status: status,
-      triggerReason: triggerReason,
       currentDistance: currentDistance,
       latestFix: latestFix,
       gpsAccuracy: gpsAccuracy,
@@ -229,7 +232,7 @@ final class AnchorService {
     alarmAudioService: any AlarmAudioServiceProtocol,
     stateStore: AnchorStateStoreProtocol,
     alertOrchestrator: (any AnchorAlertOrchestrating)? = nil,
-    deferDraggingAlertResume: Bool = false,
+    deferAlarmAlertResume: Bool = false,
     degradedAlertDelay: Duration = .seconds(2),
     signalSilenceTimeout: Duration = AnchorService.defaultSignalSilenceTimeout,
     signalUncertainAfter: Duration = AnchorService.defaultSignalUncertainAfter,
@@ -247,7 +250,7 @@ final class AnchorService {
       alarmAudioService: alarmAudioService,
       notificationService: notificationService
     )
-    self.deferDraggingAlertResume = deferDraggingAlertResume
+    self.deferAlarmAlertResume = deferAlarmAlertResume
     self.degradedAlertDelay = degradedAlertDelay
     self.signalSilenceTimeout = signalSilenceTimeout
     self.signalUncertainAfter = signalUncertainAfter
@@ -259,7 +262,6 @@ final class AnchorService {
     let session = stateStore.loadSession()
     self.activeWatch = session.activeWatch
     self.status = session.status
-    self.triggerReason = session.triggerReason
     
     if self.status != .inactive {
       // Subscribe before resuming monitoring so synchronous providers cannot drop an initial fix,
@@ -341,9 +343,8 @@ final class AnchorService {
       self.status = .droppedPendingPosition
     }
     
-    self.triggerReason = nil
     self.isMuted = false
-    self.hasPendingDeferredDraggingAlert = false
+    self.hasPendingDeferredAlarmAlert = false
     resetDegradedState()
     persistState()
     
@@ -404,9 +405,8 @@ final class AnchorService {
     )
     self.activeWatch = watch
     self.status = .armed
-    self.triggerReason = nil
     self.isMuted = false
-    self.hasPendingDeferredDraggingAlert = false
+    self.hasPendingDeferredAlarmAlert = false
     resetDegradedState()
     persistState()
     
@@ -431,9 +431,8 @@ final class AnchorService {
     consecutiveFixesInsideCircle = 0
     
     self.status = .dropped
-    self.triggerReason = nil
     self.isMuted = false
-    self.hasPendingDeferredDraggingAlert = false
+    self.hasPendingDeferredAlarmAlert = false
     resetDegradedState()
     stopSignalWatchdog()
     persistState()
@@ -459,9 +458,8 @@ final class AnchorService {
     
     self.activeWatch = nil
     self.status = .inactive
-    self.triggerReason = nil
     self.isMuted = false
-    self.hasPendingDeferredDraggingAlert = false
+    self.hasPendingDeferredAlarmAlert = false
     resetDegradedState()
     stopSignalWatchdog()
     persistState()
@@ -485,18 +483,18 @@ final class AnchorService {
   }
   
   func silenceAlarm() {
-    // CRITICAL MARINE SAFETY: Never arm a hidden pre-mute outside `.dragging`.
+    // CRITICAL MARINE SAFETY: Never arm a hidden pre-mute outside `.alarm`.
     // A late Lock Screen or notification silence tap after auto-resolution or re-arming would
-    // otherwise silence the next real drag alarm with no visible muted indicator.
+    // otherwise silence the next real anchor alarm with no visible muted indicator.
     // Still stop any residual siren or system alarm defensively without setting `isMuted`.
-    guard status == .dragging else {
-      Logger.anchor.info("⚓️ Ignoring silenceAlarm() while status is \(String(describing: self.status), privacy: .public); ensuring alerts are stopped without muting.")
+    guard status.isAlarm else {
+      Logger.anchor.info("⚓️ Ignoring silenceAlarm() while status is \(self.status.logLabel, privacy: .public); ensuring alerts are stopped without muting.")
       alertOrchestrator.stopAllAlerts(clearNotifications: false)
       return
     }
     Logger.anchor.info("⚓️ Silencing anchor alarm notifications.")
     isMuted = true
-    hasPendingDeferredDraggingAlert = false
+    hasPendingDeferredAlarmAlert = false
     alertOrchestrator.stopAllAlerts()
     notifyStateChange()
   }
@@ -507,32 +505,40 @@ final class AnchorService {
     notifyStateChange()
   }
   
-  /// Triggers a deferred persisted `.dragging` alert once `AppEnvironment` finishes bootstrapping
+  /// Triggers a deferred persisted `.alarm` alert once `AppEnvironment` finishes bootstrapping
   /// and confirms no cold-launch `SilenceAnchorAlarmIntent` is pending.
-  func resumeDraggingAlertIfNeeded() {
-    guard hasPendingDeferredDraggingAlert else { return }
-    hasPendingDeferredDraggingAlert = false
-    guard status == .dragging, !isMuted else { return }
-    alertOrchestrator.triggerDraggingAlert(makeAlertPayload(for: triggerReason, isResumed: true))
+  func resumeAlarmAlertIfNeeded() {
+    guard hasPendingDeferredAlarmAlert else { return }
+    hasPendingDeferredAlarmAlert = false
+    guard case .alarm(let reason) = status, !isMuted else {
+      Logger.anchor.info("[ANCHOR_ALARM] ⚓️ Skipped deferred persisted .alarm restart (status: \(self.status.logLabel, privacy: .public), isMuted: \(self.isMuted, privacy: .public)).")
+      return
+    }
+    Logger.anchor.fault("[ANCHOR_ALARM] 🚨 ANCHOR ALARM RE-TRIGGERED [deferred persisted relaunch] — \(AnchorAlarmDiagnostics.formatReason(reason), privacy: .public) | Details: App bootstrap completed without a pending silence command; restarting persisted .alarm alert.")
+    alertOrchestrator.triggerAlarmAlert(makeAlertPayload(for: reason, isResumed: true))
   }
 
   private func resumeWatch() {
-    Logger.anchor.info("⚓️ Resuming anchor watch from persisted state.")
+    Logger.anchor.info("[ANCHOR_ALARM] ⚓️ Resuming anchor watch from persisted state (status: \(self.status.logLabel, privacy: .public), reason: \(AnchorAlarmDiagnostics.formatOptionalReason(self.alarmReason), privacy: .public), isMuted: \(self.isMuted, privacy: .public)).")
     startMonitoringSession()
     switch status {
     case .armed:
       alertOrchestrator.prepareForWatch()
       // A relaunch gets a fresh silence window to obtain its first fix.
       restartSignalWatchdog()
-    case .dragging:
-      // Relaunching directly into persisted `.dragging` must explicitly restart the active alert channel
-      // unless bootstrap defers activation to `resumeDraggingAlertIfNeeded()`.
+    case .alarm(let reason):
+      // Relaunching directly into persisted `.alarm` must explicitly restart the active alert channel
+      // unless bootstrap defers activation to `resumeAlarmAlertIfNeeded()`.
       if !isMuted {
-        if deferDraggingAlertResume {
-          hasPendingDeferredDraggingAlert = true
+        if deferAlarmAlertResume {
+          Logger.anchor.info("[ANCHOR_ALARM] ⚓️ Deferring persisted .alarm restart until bootstrap completes (reason: \(AnchorAlarmDiagnostics.formatReason(reason), privacy: .public)).")
+          hasPendingDeferredAlarmAlert = true
         } else {
-          alertOrchestrator.triggerDraggingAlert(makeAlertPayload(for: triggerReason, isResumed: true))
+          Logger.anchor.fault("[ANCHOR_ALARM] 🚨 ANCHOR ALARM RE-TRIGGERED [persisted relaunch] — \(AnchorAlarmDiagnostics.formatReason(reason), privacy: .public) | Details: Resumed persisted .alarm state from disk while unmuted.")
+          alertOrchestrator.triggerAlarmAlert(makeAlertPayload(for: reason, isResumed: true))
         }
+      } else {
+        Logger.anchor.info("[ANCHOR_ALARM] ⚓️ Persisted .alarm anchor watch is muted; not restarting alert.")
       }
     case .inactive, .droppedPendingPosition, .dropped:
       break
@@ -546,7 +552,7 @@ final class AnchorService {
   /// updates; the monitoring token is released completely when the anchor is weighed (`clear()`).
   private var monitoringDistanceFilter: PositioningDistanceFilter {
     switch status {
-    case .armed, .dragging:
+    case .armed, .alarm:
       return .unfiltered
     case .inactive, .droppedPendingPosition, .dropped:
       return .distance(Measurement(value: 1.0, unit: .meters))
@@ -575,7 +581,7 @@ final class AnchorService {
   }
 
   /// Restarts the silence countdown from now. Only an armed watch is monitored: other statuses never raise
-  /// `.gpsSignalLost`, and `.dragging` already has an active alarm.
+  /// `.gpsSignalLost`, and `.alarm` already has an active alarm.
   private func restartSignalWatchdog() {
     signalWatchdogTask.task?.cancel()
     signalWatchdogTask.task = nil
@@ -600,15 +606,25 @@ final class AnchorService {
 
   private func markSignalUncertain() {
     guard status == .armed, !isSignalUncertain else { return }
-    Logger.anchor.warning("⚓️ No fresh GPS fix for a while at anchor. Awaiting fix before raising the alarm.")
+    let uncertainSeconds = min(signalUncertainAfter, signalSilenceTimeout).totalSeconds
+    let remainingSeconds = (signalSilenceTimeout - min(signalUncertainAfter, signalSilenceTimeout)).totalSeconds
+    Logger.anchor.warning("[ANCHOR_ALARM] ⚓️ No fresh GPS fix for \(String(format: "%.1f", uncertainSeconds), privacy: .public)s at anchor. Awaiting fix before raising GPS-loss alarm in \(String(format: "%.1f", remainingSeconds), privacy: .public)s.")
     isSignalUncertain = true
     notifyStateChange()
   }
 
   private func handleSignalSilenceExpired() {
     guard status == .armed else { return }
-    Logger.anchor.fault("⚓️ GNSS silence timeout expired while armed.")
-    triggerAlarm(reason: .gpsSignalLost)
+    let timeoutStr = String(format: "%.1f", signalSilenceTimeout.totalSeconds)
+    let lastFixInfo: String
+    if let lastTimestamp = lastWatchdogFixTimestamp {
+      let age = now().timeIntervalSince(lastTimestamp)
+      lastFixInfo = "last watchdog fix \(String(format: "%.1f", age))s ago"
+    } else {
+      lastFixInfo = "no fresh/progressing fix received since arming"
+    }
+    let explanation = "GNSS silence watchdog expired after \(timeoutStr)s without a fresh or progressing fix (\(lastFixInfo), signalUncertainShown: \(isSignalUncertain))."
+    triggerAlarm(reason: .gpsSignalLost, explanation: explanation)
   }
 
   /// Feeds the watchdog with an incoming fix; the countdown restarts only for a fix proving a live stream.
@@ -646,8 +662,7 @@ final class AnchorService {
     
     let session = AnchorSessionData(
       activeWatch: activeWatch,
-      status: status,
-      triggerReason: triggerReason
+      status: status
     )
     stateStore.saveSession(session)
   }
@@ -685,19 +700,27 @@ final class AnchorService {
         case .degraded(let fix):
           self?.registerFixForSignalWatchdog(fix)
           self?.handleDegradedLocationFix(fix)
-        case .lost:
-          self?.handleLostFix()
+        case .lost(let error):
+          self?.handleLostFix(error: error)
         }
       }
     }
   }
   
   /// GPS stream lost: forget the last position so it can neither be shown nor reused to place an anchor.
-  private func handleLostFix() {
+  private func handleLostFix(error: Error) {
     consecutiveFixesInsideCircle = 0
     discardLatestFix()
     if status == .armed {
-      triggerAlarm(reason: .gpsSignalLost)
+      let errorDescription: String
+      if let clError = error as? CLError {
+        errorDescription = "CLError(code: \(clError.code.rawValue)) \(clError.localizedDescription)"
+      } else {
+        errorDescription = "\(type(of: error)): \(error.localizedDescription)"
+      }
+      let authStatus = String(describing: positioningService.currentAuthorizationStatus)
+      let explanation = "Positioning stream emitted .lost (\(errorDescription), authorizationStatus: \(authStatus))."
+      triggerAlarm(reason: .gpsSignalLost, explanation: explanation)
     } else {
       notifyStateChange()
     }
@@ -723,13 +746,16 @@ final class AnchorService {
     consecutiveFixesInsideCircle = 0
     processLocationFix(fix, evaluateAlarm: false, notify: false)
 
-    guard status == .armed || status == .dragging else {
+    guard status.isArmedOrAlarming else {
       notifyStateChange()
       return
     }
     isSensorDegraded = true
 
-    if triggerDegradedAlarmIfNeeded(includeAccuracyAlarms: status == .armed && degradedPhase == .elapsed) {
+    if triggerDegradedAlarmIfNeeded(
+      includeAccuracyAlarms: status == .armed && degradedPhase == .elapsed,
+      source: .incomingDegradedFix
+    ) {
       return
     }
 
@@ -741,12 +767,25 @@ final class AnchorService {
     switch degradedPhase {
     case .none:
       degradedPhase = .debouncing
-      Logger.anchor.warning("⚓️ GPS accuracy degraded at anchor. Debouncing accuracy alarm while preserving distance checks when accuracy suffices.")
+      let accuracyMeters = String(format: "%.1f", fix.horizontalAccuracy.converted(to: .meters).value)
+      let delaySeconds = String(format: "%.1f", degradedAlertDelay.totalSeconds)
+      if let watch = activeWatch {
+        let radiusMeters = String(format: "%.1f", watch.radius.converted(to: .meters).value)
+        let requiredMeters = String(format: "%.1f", AnchorEvaluator.requiredAccuracy(for: watch.radius).converted(to: .meters).value)
+        Logger.anchor.warning("[ANCHOR_ALARM] ⚓️ GPS accuracy degraded at anchor (accuracy: \(accuracyMeters, privacy: .public)m, required: <= \(requiredMeters, privacy: .public)m for radius \(radiusMeters, privacy: .public)m). Debouncing accuracy alarm for \(delaySeconds, privacy: .public)s while preserving distance checks when accuracy suffices.")
+      } else {
+        Logger.anchor.warning("[ANCHOR_ALARM] ⚓️ GPS accuracy degraded at anchor (accuracy: \(accuracyMeters, privacy: .public)m). Debouncing accuracy alarm for \(delaySeconds, privacy: .public)s while preserving distance checks when accuracy suffices.")
+      }
       scheduleDegradedAlertTask()
       notifyStateChange()
     case .debouncing, .elapsed:
       notifyStateChange()
     }
+  }
+
+  private enum DegradedEvaluationSource {
+    case incomingDegradedFix
+    case debounceTimerExpired
   }
 
   private func scheduleDegradedAlertTask() {
@@ -761,7 +800,7 @@ final class AnchorService {
             self.status == .armed else { return }
 
       self.degradedPhase = .elapsed
-      self.triggerDegradedAlarmIfNeeded(includeAccuracyAlarms: true)
+      self.triggerDegradedAlarmIfNeeded(includeAccuracyAlarms: true, source: .debounceTimerExpired)
     }
   }
 
@@ -772,8 +811,11 @@ final class AnchorService {
   /// - `.poorAccuracy` and `.gpsSignalLost` trigger only while `.armed` once `includeAccuracyAlarms` is true.
   /// - Never evaluates `.autoResolveAlarm` on degraded GPS data.
   @discardableResult
-  private func triggerDegradedAlarmIfNeeded(includeAccuracyAlarms: Bool) -> Bool {
-    guard status == .armed || (status == .dragging && triggerReason?.canEscalateToDistanceExceeded == true),
+  private func triggerDegradedAlarmIfNeeded(
+    includeAccuracyAlarms: Bool,
+    source: DegradedEvaluationSource
+  ) -> Bool {
+    guard status == .armed || status.canEscalateToDistanceExceeded,
           let watch = activeWatch,
           let fix = latestFix else {
       return false
@@ -782,7 +824,6 @@ final class AnchorService {
       fix: fix,
       watch: watch,
       currentStatus: status,
-      currentTriggerReason: triggerReason,
       precomputedDistance: currentDistance
     )
     guard case .triggerAlarm(let reason) = evaluationResult else {
@@ -790,11 +831,37 @@ final class AnchorService {
     }
     switch reason {
     case .distanceExceeded:
-      triggerAlarm(reason: reason)
+      let note = "immediate distance check on .degraded fix (accuracy <= radius/2, degradedPhase: \(String(describing: degradedPhase)))"
+      let explanation = AnchorAlarmDiagnostics.evaluatorTriggerExplanation(
+        reason: reason,
+        fix: fix,
+        watch: watch,
+        distance: currentDistance,
+        streamState: "degraded",
+        now: now(),
+        additionalNote: note
+      )
+      triggerAlarm(reason: reason, explanation: explanation)
       return true
     case .gpsSignalLost, .poorAccuracy:
       guard status == .armed, includeAccuracyAlarms else { return false }
-      triggerAlarm(reason: reason)
+      let note: String
+      switch source {
+      case .debounceTimerExpired:
+        note = "degraded accuracy debounce (\(String(format: "%.1f", degradedAlertDelay.totalSeconds))s) expired while fix remained degraded"
+      case .incomingDegradedFix:
+        note = "incoming .degraded fix after debounce window had already elapsed"
+      }
+      let explanation = AnchorAlarmDiagnostics.evaluatorTriggerExplanation(
+        reason: reason,
+        fix: fix,
+        watch: watch,
+        distance: currentDistance,
+        streamState: "degraded",
+        now: now(),
+        additionalNote: note
+      )
+      triggerAlarm(reason: reason, explanation: explanation)
       return true
     case .debugSimulation:
       return false
@@ -855,12 +922,11 @@ final class AnchorService {
         fix: fix,
         watch: watch,
         currentStatus: status,
-        currentTriggerReason: triggerReason,
         precomputedDistance: distance
       )
       
-      // Record swing point if vessel moved spatially >= 2m in dropped, armed, or dragging status
-      if status == .dropped || status == .armed || status == .dragging {
+      // Record swing point if vessel moved spatially >= 2m in dropped, armed, or alarm status
+      if status == .dropped || status.isArmedOrAlarming {
         recordSwingPointIfNeeded(fix: fix)
       }
 
@@ -875,7 +941,22 @@ final class AnchorService {
         break
         
       case .triggerAlarm(let reason):
-        triggerAlarm(reason: reason)
+        let additionalNote: String?
+        if case .poorAccuracy = reason {
+          additionalNote = "triggered immediately on .active fix (accuracy <= 50m positioning threshold, so no degraded debounce)"
+        } else {
+          additionalNote = nil
+        }
+        let explanation = AnchorAlarmDiagnostics.evaluatorTriggerExplanation(
+          reason: reason,
+          fix: fix,
+          watch: watch,
+          distance: distance,
+          streamState: "active",
+          now: now(),
+          additionalNote: additionalNote
+        )
+        triggerAlarm(reason: reason, explanation: explanation)
         return
         
       case .autoResolveAlarm(let reason):
@@ -888,9 +969,8 @@ final class AnchorService {
         case .vesselReturnedInCircle(let distance):
           Logger.anchor.info("⚓️ Vessel returned within anchor radius (\(Int(distance.value), privacy: .public)m). Auto-resolving alarm.")
           status = .armed
-          triggerReason = nil
           isMuted = false
-          hasPendingDeferredDraggingAlert = false
+          hasPendingDeferredAlarmAlert = false
           alertOrchestrator.stopAllAlerts()
           persistState()
           restartSignalWatchdog()
@@ -913,7 +993,7 @@ final class AnchorService {
   /// the circular buffer over long anchorage periods. Updates in-memory state immediately for live map rendering,
   /// while disk persistence is debounced asynchronously to ensure eventual consistency even if movement stops.
   private func recordSwingPointIfNeeded(fix: NavigationFix) {
-    guard activeWatch != nil, (status == .dropped || status == .armed || status == .dragging) else { return }
+    guard activeWatch != nil, (status == .dropped || status.isArmedOrAlarming) else { return }
 
     let newCoord = fix.coordinate
     if let lastCoordinate = activeWatch?.swingHistory.last?.coordinate {
@@ -950,7 +1030,7 @@ final class AnchorService {
   /// Constructs localized notification titles and descriptive bodies for anchor alarm triggers.
   /// Technical Design Choice: Uses `marineAnchorDistanceFormatted()` on `Measurement<UnitLength>`
   /// to ensure dynamic unit representation (meters for metric, feet for US/UK) based on user phone settings.
-  private func notificationContent(for reason: AnchorTriggerReason) -> (title: String, body: String) {
+  private func notificationContent(for reason: AnchorAlarmReason) -> (title: String, body: String) {
     switch reason {
     case .distanceExceeded(let distance, let radius):
       let distStr = distance.marineAnchorDistanceFormatted()
@@ -980,19 +1060,11 @@ final class AnchorService {
   }
 
   private func makeAlertPayload(
-    for reason: AnchorTriggerReason?,
+    for reason: AnchorAlarmReason,
     isResumed: Bool
-  ) -> AnchorDraggingAlertPayload {
-    let content: (title: String, body: String)
-    if let reason {
-      content = notificationContent(for: reason)
-    } else {
-      content = (
-        title: String(localized: "⚓️ DRAGGING ANCHOR!"),
-        body: String(localized: "Anchor alarm active.")
-      )
-    }
-    return AnchorDraggingAlertPayload(
+  ) -> AnchorAlarmAlertPayload {
+    let content = notificationContent(for: reason)
+    return AnchorAlarmAlertPayload(
       reason: reason,
       notificationTitle: content.title,
       notificationBody: content.body,
@@ -1000,8 +1072,17 @@ final class AnchorService {
     )
   }
 
-  private func triggerAlarm(reason: AnchorTriggerReason) {
-    Logger.anchor.fault("🚨 ANCHOR ALARM TRIGGERED! Reason: \(String(describing: reason), privacy: .public)")
+  private func triggerAlarm(reason: AnchorAlarmReason, explanation: String) {
+    let previousStatus = status
+    let wasMuted = isMuted
+    let transition: String
+    if case .alarm(let previousReason) = previousStatus {
+      transition = "escalation from \(AnchorAlarmDiagnostics.formatReason(previousReason)), wasMuted: \(wasMuted)"
+    } else {
+      transition = "from status: \(previousStatus.logLabel)"
+    }
+    let summary = AnchorAlarmDiagnostics.formatReason(reason)
+    Logger.anchor.fault("[ANCHOR_ALARM] 🚨 ANCHOR ALARM TRIGGERED [\(transition, privacy: .public)] — \(summary, privacy: .public) | Details: \(explanation, privacy: .public)")
     
     consecutiveFixesInsideCircle = 0
     cancelDegradedAlertTask()
@@ -1009,14 +1090,13 @@ final class AnchorService {
     if isSensorDegraded {
       degradedPhase = .elapsed
     }
-    self.triggerReason = reason
-    self.status = .dragging
+    self.status = .alarm(reason: reason)
     // Real dragging overriding a silenced GPS alarm must always unmute and re-alert (`SAFETY_INVARIANTS.md` §1).
     self.isMuted = false
-    self.hasPendingDeferredDraggingAlert = false
+    self.hasPendingDeferredAlarmAlert = false
     persistState()
     
-    alertOrchestrator.triggerDraggingAlert(makeAlertPayload(for: reason, isResumed: false))
+    alertOrchestrator.triggerAlarmAlert(makeAlertPayload(for: reason, isResumed: false))
     
     notifyStateChange()
   }
@@ -1049,7 +1129,7 @@ final class AnchorService {
     }
     self.currentDistance = Measurement(value: 165, unit: .meters)
     ensureListeningToGPS()
-    triggerAlarm(reason: .debugSimulation)
+    triggerAlarm(reason: .debugSimulation, explanation: "Triggered manually via simulateDebugDragging().")
   }
 }
 
@@ -1086,12 +1166,13 @@ private final class FallbackInAppAnchorAlertOrchestrator: AnchorAlertOrchestrati
     alarmAudioService.prepareAudioSession()
   }
 
-  func triggerDraggingAlert(_ payload: AnchorDraggingAlertPayload) {
+  func triggerAlarmAlert(_ payload: AnchorAlarmAlertPayload) {
     alertGeneration &+= 1
     let generation = alertGeneration
     notificationTask?.cancel()
     notificationTask = nil
 
+    Logger.anchor.fault("[ANCHOR_ALARM] 🚨 Dispatching fallback in-app anchor alarm (reason: \(AnchorAlarmDiagnostics.formatReason(payload.reason), privacy: .public), resumed: \(payload.isResumed, privacy: .public), sendNotification: \(!payload.isResumed, privacy: .public)).")
     alarmAudioService.startSiren()
     guard !payload.isResumed else { return }
 

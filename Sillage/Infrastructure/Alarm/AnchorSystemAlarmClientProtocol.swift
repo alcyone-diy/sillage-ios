@@ -29,7 +29,7 @@ nonisolated struct AnchorSystemAlarmDescriptor: Sendable, Equatable {
 nonisolated struct AnchorSystemAlarmRequest: Sendable, Equatable {
   let id: UUID
   let fireDate: Date
-  let reason: AnchorTriggerReason?
+  let reason: AnchorAlarmReason
   let soundName: String
 }
 

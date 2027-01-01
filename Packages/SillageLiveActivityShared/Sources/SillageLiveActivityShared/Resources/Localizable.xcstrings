@@ -12,6 +12,28 @@
         }
       }
     },
+    "Anchor alarm, GPS degraded" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alarme de mouillage, GPS dégradé"
+          }
+        }
+      }
+    },
+    "Anchor alarm, GPS lost" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alarme de mouillage, GPS perdu"
+          }
+        }
+      }
+    },
     "Anchor dragging" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -162,6 +184,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "GPS dégradé"
+          }
+        }
+      }
+    },
+    "GPS DEGRADED" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPS DÉGRADÉ"
+          }
+        }
+      }
+    },
+    "GPS DEGRADED — Siren muted" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPS DÉGRADÉ — Sirène coupée"
+          }
+        }
+      }
+    },
+    "GPS LOST" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPS PERDU"
+          }
+        }
+      }
+    },
+    "GPS LOST — Siren muted" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPS PERDU — Sirène coupée"
           }
         }
       }

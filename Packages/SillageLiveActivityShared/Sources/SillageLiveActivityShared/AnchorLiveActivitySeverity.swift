@@ -19,13 +19,13 @@ public enum AnchorLiveActivitySeverity: Equatable, Sendable {
 
   /// Resolves the semantic urgency tier for a Live Activity snapshot.
   ///
-  /// Safety invariant: `.dragging` always resolves to `.critical` even when the siren is muted
-  /// or the display is stale so an active drag alarm can never be visually downgraded.
+  /// Safety invariant: `.alarm` always resolves to `.critical` even when the siren is muted
+  /// or the display is stale so an active anchor alarm can never be visually downgraded.
   public static func resolve(
     for state: AnchorLiveActivityAttributes.ContentState,
     isStale: Bool
   ) -> AnchorLiveActivitySeverity {
-    if state.watchStatus.isDragging {
+    if state.watchStatus.isAlarm {
       return .critical
     }
     // Pending initial GPS lock always highlights in caution amber so the skipper immediately

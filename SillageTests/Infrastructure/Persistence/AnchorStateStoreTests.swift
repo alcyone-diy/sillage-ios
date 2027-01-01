@@ -37,11 +37,11 @@ final class AnchorStateStoreTests: XCTestCase {
     for index in 0..<50 {
       let radius = Measurement(value: Double(25 + index), unit: UnitLength.meters)
       let watch = AnchorWatch(coordinate: coord, radius: radius)
-      store.saveSession(AnchorSessionData(activeWatch: watch, status: .dropped, triggerReason: nil))
-      store.saveSession(AnchorSessionData(activeWatch: watch, status: .armed, triggerReason: nil))
-      store.saveSession(AnchorSessionData(activeWatch: watch, status: .dragging, triggerReason: .gpsSignalLost))
+      store.saveSession(AnchorSessionData(activeWatch: watch, status: .dropped))
+      store.saveSession(AnchorSessionData(activeWatch: watch, status: .armed))
+      store.saveSession(AnchorSessionData(activeWatch: watch, status: .alarm(reason: .gpsSignalLost)))
     }
-    let finalSession = AnchorSessionData(activeWatch: nil, status: .inactive, triggerReason: nil)
+    let finalSession = AnchorSessionData(activeWatch: nil, status: .inactive)
     store.saveSession(finalSession)
 
     await store.flush()
@@ -58,7 +58,7 @@ final class AnchorStateStoreTests: XCTestCase {
       radius: Measurement(value: 45, unit: .meters),
       initialAccuracy: Measurement(value: 19, unit: .meters)
     )
-    let session = AnchorSessionData(activeWatch: watch, status: .armed, triggerReason: nil)
+    let session = AnchorSessionData(activeWatch: watch, status: .armed)
 
     store.saveSession(session)
     await store.flush()
@@ -81,10 +81,11 @@ final class AnchorStateStoreTests: XCTestCase {
     )
     let initialSession = AnchorSessionData(
       activeWatch: watch,
-      status: .dragging,
-      triggerReason: .distanceExceeded(
-        distance: Measurement(value: 75, unit: .meters),
-        radius: Measurement(value: 60, unit: .meters)
+      status: .alarm(
+        reason: .distanceExceeded(
+          distance: Measurement(value: 75, unit: .meters),
+          radius: Measurement(value: 60, unit: .meters)
+        )
       )
     )
     initialStore.saveSession(initialSession)
@@ -93,7 +94,7 @@ final class AnchorStateStoreTests: XCTestCase {
     let preloadedStore = await AnchorStateStore.load(directoryURL: tempDir)
     XCTAssertEqual(preloadedStore.loadSession(), initialSession)
 
-    let cleared = AnchorSessionData(activeWatch: nil, status: .inactive, triggerReason: nil)
+    let cleared = AnchorSessionData(activeWatch: nil, status: .inactive)
     preloadedStore.saveSession(cleared)
     await preloadedStore.flush()
 
@@ -101,9 +102,68 @@ final class AnchorStateStoreTests: XCTestCase {
     XCTAssertEqual(reloaded.loadSession(), cleared)
   }
 
+  func testLoadAsync_migratesLegacyDraggingSessionWithTriggerReason() async throws {
+    let watch = AnchorWatch(
+      coordinate: CLLocationCoordinate2D(latitude: 46.159, longitude: -1.151),
+      radius: Measurement(value: 60, unit: .meters),
+      initialAccuracy: Measurement(value: 8, unit: .meters)
+    )
+    let expectedReason = AnchorAlarmReason.poorAccuracy(
+      accuracy: Measurement(value: 80, unit: .meters),
+      requiredAccuracy: Measurement(value: 30, unit: .meters)
+    )
+    let watchJSON = try String(decoding: JSONEncoder().encode(watch), as: UTF8.self)
+    let reasonJSON = try String(decoding: JSONEncoder().encode(expectedReason), as: UTF8.self)
+    let legacyJSON = """
+    {"activeWatch":\(watchJSON),"status":"dragging","triggerReason":\(reasonJSON)}
+    """
+
+    let fileURL = tempDir.appendingPathComponent("anchor_session.json")
+    try Data(legacyJSON.utf8).write(to: fileURL, options: .atomic)
+
+    let store = await AnchorStateStore.load(directoryURL: tempDir)
+    let restored = store.loadSession()
+    XCTAssertEqual(restored.status, .alarm(reason: expectedReason))
+    XCTAssertEqual(restored.activeWatch?.radius, Measurement(value: 60, unit: .meters))
+  }
+
+  func testLoadAsync_legacyDraggingWithCorruptedOrMissingTriggerReason_failsSafeIntoAlarm() async throws {
+    let watch = AnchorWatch(
+      coordinate: CLLocationCoordinate2D(latitude: 46.159, longitude: -1.151),
+      radius: Measurement(value: 55, unit: .meters),
+      initialAccuracy: Measurement(value: 6, unit: .meters)
+    )
+    let watchJSON = try String(decoding: JSONEncoder().encode(watch), as: UTF8.self)
+    let fileURL = tempDir.appendingPathComponent("anchor_session.json")
+
+    // 1. Corrupted legacy `triggerReason` with an active watch must fail safe to `.alarm(.distanceExceeded)`, never `.inactive`.
+    let corruptedReasonJSON = """
+    {"activeWatch":\(watchJSON),"status":"dragging","triggerReason":{"unknownFutureReason":{}}}
+    """
+    try Data(corruptedReasonJSON.utf8).write(to: fileURL, options: .atomic)
+
+    let storeWithWatch = await AnchorStateStore.load(directoryURL: tempDir)
+    XCTAssertEqual(
+      storeWithWatch.loadSession().status,
+      .alarm(
+        reason: .distanceExceeded(
+          distance: Measurement(value: 55, unit: .meters),
+          radius: Measurement(value: 55, unit: .meters)
+        )
+      )
+    )
+
+    // 2. Missing legacy `triggerReason` without an active watch must fail safe to `.alarm(.gpsSignalLost)`.
+    let watchlessLegacyJSON = #"{"status":"dragging"}"#
+    try Data(watchlessLegacyJSON.utf8).write(to: fileURL, options: .atomic)
+
+    let storeWithoutWatch = await AnchorStateStore.load(directoryURL: tempDir)
+    XCTAssertEqual(storeWithoutWatch.loadSession().status, .alarm(reason: .gpsSignalLost))
+  }
+
   func testLoadAsync_returnsInactiveWhenNoPersistedFileExists() async {
     let store = await AnchorStateStore.load(directoryURL: tempDir)
-    XCTAssertEqual(store.loadSession(), AnchorSessionData(activeWatch: nil, status: .inactive, triggerReason: nil))
+    XCTAssertEqual(store.loadSession(), AnchorSessionData(activeWatch: nil, status: .inactive))
   }
 
   func testLoadAsync_fallsBackToInactiveWhenPersistedFileIsCorrupted() async throws {
@@ -111,6 +171,6 @@ final class AnchorStateStoreTests: XCTestCase {
     try Data("{corrupted-json".utf8).write(to: fileURL, options: .atomic)
 
     let store = await AnchorStateStore.load(directoryURL: tempDir)
-    XCTAssertEqual(store.loadSession(), AnchorSessionData(activeWatch: nil, status: .inactive, triggerReason: nil))
+    XCTAssertEqual(store.loadSession(), AnchorSessionData(activeWatch: nil, status: .inactive))
   }
 }

@@ -315,11 +315,10 @@ final class AnchorServiceTests: XCTestCase {
     )
     
     mockGPS.simulateFix(badFix)
-    try await waitFor { service.status == .dragging }
+    try await waitFor { service.status.isAlarm }
     
-    // Status must change to .dragging with .gpsSignalLost trigger reason
-    XCTAssertEqual(service.status, .dragging)
-    XCTAssertEqual(service.triggerReason, .gpsSignalLost)
+    // Status must change to .alarm(reason: .gpsSignalLost)
+    XCTAssertEqual(service.status, .alarm(reason: .gpsSignalLost))
   }
   
   func testAnchorService_triggersAlarm_PoorAccuracy() async throws {
@@ -339,15 +338,15 @@ final class AnchorServiceTests: XCTestCase {
     )
     
     mockGPS.simulateFix(degradedFix)
-    try await waitFor { service.status == .dragging }
+    try await waitFor { service.status.isAlarm }
     
-    // Status must change to dragging with poorAccuracy reason
-    XCTAssertEqual(service.status, .dragging)
-    if case .poorAccuracy(let acc, let req) = service.triggerReason {
+    // Status must change to alarm with poorAccuracy reason
+    XCTAssertTrue(service.status.isAlarm)
+    if case .poorAccuracy(let acc, let req) = service.alarmReason {
       XCTAssertEqual(acc.value, 26.0)
       XCTAssertEqual(req.value, 25.0)
     } else {
-      XCTFail("Expected .poorAccuracy trigger reason")
+      XCTFail("Expected .poorAccuracy alarm reason")
     }
   }
   
@@ -368,14 +367,14 @@ final class AnchorServiceTests: XCTestCase {
     )
     
     mockGPS.simulateFix(validFix)
-    try await waitFor { service.status == .dragging && mockNotif.sentNotifications.count == 1 }
+    try await waitFor { service.status.isAlarm && mockNotif.sentNotifications.count == 1 }
     
-    // Status must change to dragging
-    XCTAssertEqual(service.status, .dragging)
-    if case .distanceExceeded(_, let rad) = service.triggerReason {
+    // Status must change to alarm
+    XCTAssertTrue(service.status.isAlarm)
+    if case .distanceExceeded(_, let rad) = service.alarmReason {
       XCTAssertEqual(rad.value, 50.0)
     } else {
-      XCTFail("Expected .distanceExceeded trigger reason")
+      XCTFail("Expected .distanceExceeded alarm reason")
     }
     XCTAssertEqual(mockNotif.sentNotifications.count, 1)
     XCTAssertEqual(mockNotif.sentNotifications.first?.title, String(localized: "⚓️ DRAGGING ANCHOR!"))
@@ -393,10 +392,9 @@ final class AnchorServiceTests: XCTestCase {
     
     struct GPSTestError: Error {}
     mockGPS.locationContinuation?.yield(.lost(GPSTestError()))
-    try await waitFor { service.status == .dragging }
+    try await waitFor { service.status.isAlarm }
     
-    XCTAssertEqual(service.status, .dragging)
-    XCTAssertEqual(service.triggerReason, .gpsSignalLost)
+    XCTAssertEqual(service.status, .alarm(reason: .gpsSignalLost))
   }
   
   func testAnchorService_silenceAlarm_preventsNotifications_and_resetsOnReturn() async throws {
@@ -416,9 +414,9 @@ final class AnchorServiceTests: XCTestCase {
     )
     
     mockGPS.simulateFix(validFix)
-    try await waitFor { service.status == .dragging && mockNotif.sentNotifications.count == 1 }
+    try await waitFor { service.status.isAlarm && mockNotif.sentNotifications.count == 1 }
     
-    XCTAssertEqual(service.status, .dragging)
+    XCTAssertTrue(service.status.isAlarm)
     XCTAssertEqual(mockNotif.sentNotifications.count, 1)
     
     // Silence the alarm
@@ -440,8 +438,8 @@ final class AnchorServiceTests: XCTestCase {
     mockGPS.simulateFix(furtherFix)
     try await waitFor { (service.currentDistance?.value ?? 0) > 200.0 }
     
-    // Notification shouldn't trigger again because it is muted (and already dragging)
-    XCTAssertEqual(service.status, .dragging)
+    // Notification shouldn't trigger again because it is muted (and already alarming)
+    XCTAssertTrue(service.status.isAlarm)
     XCTAssertEqual(mockNotif.sentNotifications.count, 1)
     
     // Return inside radius
@@ -473,7 +471,7 @@ final class AnchorServiceTests: XCTestCase {
     }
     let expectedTimestamp = lastReturnTimestamp
     try await waitFor { service.latestFix?.timestamp == expectedTimestamp }
-    XCTAssertEqual(service.status, .dragging)
+    XCTAssertTrue(service.status.isAlarm)
 
     mockGPS.simulateFix(returnFix)
     try await waitFor { service.status == .armed }
@@ -483,9 +481,9 @@ final class AnchorServiceTests: XCTestCase {
     
     // Go back outside
     mockGPS.simulateFix(validFix)
-    try await waitFor { service.status == .dragging && mockNotif.sentNotifications.count == 2 }
+    try await waitFor { service.status.isAlarm && mockNotif.sentNotifications.count == 2 }
     
-    XCTAssertEqual(service.status, .dragging)
+    XCTAssertTrue(service.status.isAlarm)
     XCTAssertEqual(mockNotif.sentNotifications.count, 2) // Notification triggers again!
   }
 
@@ -498,7 +496,7 @@ final class AnchorServiceTests: XCTestCase {
     // Simulate a late Lock Screen / notification silence tap arriving after auto-resolution or re-arming.
     service.silenceAlarm()
 
-    XCTAssertFalse(service.isMuted, "silenceAlarm() outside .dragging must never arm a hidden pre-mute")
+    XCTAssertFalse(service.isMuted, "silenceAlarm() outside .alarm must never arm a hidden pre-mute")
     XCTAssertEqual(mockAudio.stopSirenCallCount, 1, "Defensive siren stop should still execute")
 
     // A subsequent real dragging event must still trigger both siren and critical notification.
@@ -512,9 +510,9 @@ final class AnchorServiceTests: XCTestCase {
       timestamp: Date()
     )
     mockGPS.simulateFix(draggingFix)
-    try await waitFor { self.service.status == .dragging && self.mockNotif.sentNotifications.count == 1 }
+    try await waitFor { self.service.status.isAlarm && self.mockNotif.sentNotifications.count == 1 }
 
-    XCTAssertEqual(service.status, .dragging)
+    XCTAssertTrue(service.status.isAlarm)
     XCTAssertFalse(service.isMuted)
     XCTAssertEqual(mockAudio.startSirenCallCount, 1)
     XCTAssertTrue(mockAudio.isPlaying)
@@ -541,7 +539,7 @@ final class AnchorServiceTests: XCTestCase {
     func next() -> TimeInterval { offset += 0.001; return offset }
 
     mockGPS.simulateFix(makeFix(latitude: 45.001, at: next())) // ~111 m: outside
-    try await waitFor { service.status == .dragging }
+    try await waitFor { service.status.isAlarm }
 
     let required = AnchorService.fixesInsideCircleToResolve
     for _ in 1..<required {
@@ -550,7 +548,7 @@ final class AnchorServiceTests: XCTestCase {
     let outside = makeFix(latitude: 45.001, at: next())
     mockGPS.simulateFix(outside)
     try await waitFor { service.latestFix?.timestamp == outside.timestamp }
-    XCTAssertEqual(service.status, .dragging)
+    XCTAssertTrue(service.status.isAlarm)
 
     // The count restarted: one fewer than required still keeps the alarm.
     var lastInside = makeFix(latitude: 45.0001, at: next())
@@ -560,7 +558,7 @@ final class AnchorServiceTests: XCTestCase {
     }
     let lastInsideTimestamp = lastInside.timestamp
     try await waitFor { service.latestFix?.timestamp == lastInsideTimestamp }
-    XCTAssertEqual(service.status, .dragging)
+    XCTAssertTrue(service.status.isAlarm)
 
     mockGPS.simulateFix(makeFix(latitude: 45.0001, at: next()))
     try await waitFor { service.status == .armed }
@@ -641,8 +639,7 @@ final class AnchorServiceTests: XCTestCase {
     let stateStore = MockAnchorStateStore()
     stateStore.session = AnchorSessionData(
       activeWatch: AnchorWatch(coordinate: savedCoord, radius: Measurement(value: 60, unit: .meters)),
-      status: .dropped,
-      triggerReason: nil
+      status: .dropped
     )
     
     // Re-initialize a new service with this mock state store
@@ -1118,8 +1115,8 @@ final class AnchorServiceTests: XCTestCase {
       timestamp: Date()
     )
     mockGPS.simulateFix(draggingFix)
-    try await waitFor { self.service.status == .dragging }
-    XCTAssertEqual(service.status, .dragging)
+    try await waitFor { self.service.status.isAlarm }
+    XCTAssertTrue(service.status.isAlarm)
   }
 
   func testAnchorService_clearPreservingSetupUpdates_keepsTokenAndGPSListeningActive() async throws {
@@ -1196,7 +1193,7 @@ final class AnchorServiceTests: XCTestCase {
     XCTAssertTrue(emittedStates.first?.isSensorDegraded == true)
     emittedStates.removeAll()
 
-    // 4. .active fix triggering .dragging in .armed emits exactly once
+    // 4. .active fix triggering .alarm in .armed emits exactly once
     debouncedService.arm(coordinate: anchorCoord, radius: Measurement(value: 50.0, unit: .meters))
     try await waitFor { emittedStates.count == 1 }
     emittedStates.removeAll()
@@ -1206,7 +1203,7 @@ final class AnchorServiceTests: XCTestCase {
     try await waitFor { emittedStates.count >= 1 }
     try await Task.sleep(for: .milliseconds(30))
     XCTAssertEqual(emittedStates.count, 1)
-    XCTAssertEqual(emittedStates.first?.status, .dragging)
+    XCTAssertEqual(emittedStates.first?.status.isAlarm, true)
   }
 
   private func makeDebouncedService(degradedAlertDelay: Duration) async throws -> AnchorService {
@@ -1271,17 +1268,17 @@ final class AnchorServiceTests: XCTestCase {
     debouncedService.arm(coordinate: anchorCoord, radius: Measurement(value: 50, unit: .meters))
 
     mockGPS.locationContinuation?.yield(.degraded(makeFix(coordinate: anchorCoord, horizontalAccuracyMeters: 65.0)))
-    try await waitFor { debouncedService.status == .dragging && self.mockNotif.sentNotifications.count == 1 }
+    try await waitFor { debouncedService.status.isAlarm && self.mockNotif.sentNotifications.count == 1 }
     try await Task.sleep(for: .milliseconds(80))
 
     XCTAssertEqual(mockAudio.startSirenCallCount, 1)
     XCTAssertEqual(mockNotif.sentNotifications.count, 1)
     XCTAssertEqual(mockNotif.sentNotifications.first?.identifier, NotificationIntent.anchorDragging.rawValue)
-    if case .poorAccuracy(let acc, let req) = debouncedService.triggerReason {
+    if case .poorAccuracy(let acc, let req) = debouncedService.alarmReason {
       XCTAssertEqual(acc.value, 65.0)
       XCTAssertEqual(req.value, 25.0)
     } else {
-      XCTFail("Expected .poorAccuracy trigger reason, got \(String(describing: debouncedService.triggerReason))")
+      XCTFail("Expected .poorAccuracy alarm reason, got \(String(describing: debouncedService.alarmReason))")
     }
   }
 
@@ -1326,12 +1323,12 @@ final class AnchorServiceTests: XCTestCase {
 
     struct GPSTestError: Error {}
     mockGPS.locationContinuation?.yield(.lost(GPSTestError()))
-    try await waitFor { debouncedService.status == .dragging && self.mockNotif.sentNotifications.count == 1 }
+    try await waitFor { debouncedService.status.isAlarm && self.mockNotif.sentNotifications.count == 1 }
     try await Task.sleep(for: .milliseconds(160))
 
     XCTAssertEqual(mockNotif.sentNotifications.count, 1)
     XCTAssertEqual(mockNotif.sentNotifications.first?.identifier, NotificationIntent.anchorDragging.rawValue)
-    XCTAssertEqual(debouncedService.triggerReason, .gpsSignalLost)
+    XCTAssertEqual(debouncedService.status, .alarm(reason: .gpsSignalLost))
   }
 
   func testAnchorService_degradedGPS_worseningAccuracyAfterDebounce_triggersPoorAccuracyAlarm() async throws {
@@ -1349,21 +1346,21 @@ final class AnchorServiceTests: XCTestCase {
 
     // 2. Subsequent .degraded fix worsens to 120m (> 75m requiredAccuracy) -> triggers .poorAccuracy immediately
     mockGPS.locationContinuation?.yield(.degraded(makeFix(coordinate: anchorCoord, horizontalAccuracyMeters: 120.0)))
-    try await waitFor { debouncedService.status == .dragging && self.mockNotif.sentNotifications.count == 1 }
+    try await waitFor { debouncedService.status.isAlarm && self.mockNotif.sentNotifications.count == 1 }
 
     XCTAssertEqual(mockAudio.startSirenCallCount, 1)
     XCTAssertEqual(mockNotif.sentNotifications.last?.identifier, NotificationIntent.anchorDragging.rawValue)
-    if case .poorAccuracy(let acc, let req) = debouncedService.triggerReason {
+    if case .poorAccuracy(let acc, let req) = debouncedService.alarmReason {
       XCTAssertEqual(acc.value, 120.0)
       XCTAssertEqual(req.value, 75.0)
     } else {
-      XCTFail("Expected .poorAccuracy trigger reason, got \(String(describing: debouncedService.triggerReason))")
+      XCTFail("Expected .poorAccuracy alarm reason, got \(String(describing: debouncedService.alarmReason))")
     }
 
     // 3. Degraded fix back <= 75m inside circle must NOT auto-resolve while still .degraded
     mockGPS.locationContinuation?.yield(.degraded(makeFix(coordinate: anchorCoord, horizontalAccuracyMeters: 65.0)))
     try await Task.sleep(for: .milliseconds(80))
-    XCTAssertEqual(debouncedService.status, .dragging)
+    XCTAssertTrue(debouncedService.status.isAlarm)
     XCTAssertTrue(debouncedService.isSensorDegraded)
 
     // 4. Reliable .active fix inside circle auto-resolves
@@ -1441,10 +1438,11 @@ final class AnchorServiceTests: XCTestCase {
         radius: Measurement(value: 50, unit: .meters),
         initialAccuracy: Measurement(value: 5, unit: .meters)
       ),
-      status: .dragging,
-      triggerReason: .distanceExceeded(
-        distance: Measurement(value: 75, unit: .meters),
-        radius: Measurement(value: 50, unit: .meters)
+      status: .alarm(
+        reason: .distanceExceeded(
+          distance: Measurement(value: 75, unit: .meters),
+          radius: Measurement(value: 50, unit: .meters)
+        )
       )
     )
     let draggingAudio = MockAlarmAudioService()
@@ -1460,7 +1458,7 @@ final class AnchorServiceTests: XCTestCase {
     )
     try await waitFor { draggingGPS.isSubscribed }
 
-    XCTAssertEqual(draggingService.status, .dragging)
+    XCTAssertTrue(draggingService.status.isAlarm)
     XCTAssertEqual(draggingAudio.prepareAudioSessionCallCount, 0)
     XCTAssertEqual(draggingAudio.startSirenCallCount, 1)
     XCTAssertTrue(draggingAudio.isPlaying)

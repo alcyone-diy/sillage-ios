@@ -209,7 +209,6 @@ private final class ControllerTestHarness {
     vesselCoordinate: CLLocationCoordinate2D? = nil,
     distanceMeters: Double? = 10,
     accuracyMeters: Double? = 4,
-    triggerReason: AnchorTriggerReason? = nil,
     isMuted: Bool = false,
     isSensorDegraded: Bool = false,
     isSignalUncertain: Bool = false,
@@ -237,7 +236,6 @@ private final class ControllerTestHarness {
     return AnchorState(
       activeWatch: status == .inactive ? nil : watch,
       status: status,
-      triggerReason: triggerReason,
       currentDistance: distanceMeters.map { Measurement(value: $0, unit: .meters) },
       latestFix: fix,
       gpsAccuracy: accuracyMeters.map { Measurement(value: $0, unit: .meters) },
@@ -737,44 +735,42 @@ struct AnchorLiveActivityControllerTests {
     #expect(harness.client.updates.count == 2)
     #expect(harness.client.updates.last?.contentState.signalHealth == .uncertain)
 
-    // 3. Dragging triggered -> immediate update
+    // 3. Alarm triggered -> immediate update
     harness.advanceDate(seconds: 1)
     let vessel45m = try harness.coordinate(distanceMeters: 45, bearingDegrees: 0)
+    let dragStatus = AnchorStatus.alarm(
+      reason: .distanceExceeded(
+        distance: Measurement(value: 45, unit: .meters),
+        radius: Measurement(value: 40, unit: .meters)
+      )
+    )
     await harness.controller.handleState(
       harness.makeState(
-        status: .dragging,
+        status: dragStatus,
         radiusMeters: 40,
         vesselCoordinate: vessel45m,
         distanceMeters: 45,
-        triggerReason: .distanceExceeded(
-          distance: Measurement(value: 45, unit: .meters),
-          radius: Measurement(value: 40, unit: .meters)
-        ),
         isMuted: false
       )
     )
     #expect(harness.client.updates.count == 3)
-    #expect(harness.client.updates.last?.contentState.watchStatus == .dragging(reason: .distanceExceeded))
+    #expect(harness.client.updates.last?.contentState.watchStatus == .alarm(reason: .distanceExceeded))
     #expect(harness.client.updates.last?.contentState.isMuted == false)
     #expect(harness.client.updates.last?.contentState.canSilenceAlarm == true)
 
-    // 4. Silencing siren while dragging -> immediate update keeping `.dragging` status orthogonal to `isMuted`
+    // 4. Silencing siren while alarming -> immediate update keeping `.alarm` status orthogonal to `isMuted`
     harness.advanceDate(seconds: 1)
     await harness.controller.handleState(
       harness.makeState(
-        status: .dragging,
+        status: dragStatus,
         radiusMeters: 40,
         vesselCoordinate: vessel45m,
         distanceMeters: 45,
-        triggerReason: .distanceExceeded(
-          distance: Measurement(value: 45, unit: .meters),
-          radius: Measurement(value: 40, unit: .meters)
-        ),
         isMuted: true
       )
     )
     #expect(harness.client.updates.count == 4)
-    #expect(harness.client.updates.last?.contentState.watchStatus == .dragging(reason: .distanceExceeded))
+    #expect(harness.client.updates.last?.contentState.watchStatus == .alarm(reason: .distanceExceeded))
     #expect(harness.client.updates.last?.contentState.isMuted == true)
     #expect(harness.client.updates.last?.contentState.canSilenceAlarm == false)
 
@@ -1102,14 +1098,14 @@ struct AnchorLiveActivityControllerTests {
     try await waitFor { client.requests.count == 1 }
 
     let started = try #require(client.requests.first)
-    #expect(started.contentState.watchStatus == .dragging(reason: .debugSimulation))
+    #expect(started.contentState.watchStatus == .alarm(reason: .debugSimulation))
     #expect(started.contentState.isMuted == false)
     #expect(started.contentState.canSilenceAlarm == true)
 
-    // Silence siren -> immediate update, dragging status remains intact
+    // Silence siren -> immediate update, alarm status remains intact
     anchorService.silenceAlarm()
     try await waitFor { client.updates.count == 1 }
-    #expect(client.updates.last?.contentState.watchStatus == .dragging(reason: .debugSimulation))
+    #expect(client.updates.last?.contentState.watchStatus == .alarm(reason: .debugSimulation))
     #expect(client.updates.last?.contentState.isMuted == true)
     #expect(client.updates.last?.contentState.canSilenceAlarm == false)
 
@@ -1249,34 +1245,34 @@ struct AnchorLiveActivityControllerTests {
   func fixLossWhileDraggingPublishesImmediately() async throws {
     let harness = ControllerTestHarness()
     let draggingPos = try harness.coordinate(distanceMeters: 45, bearingDegrees: 0)
-    let dragReason = AnchorTriggerReason.distanceExceeded(
-      distance: Measurement(value: 45, unit: .meters),
-      radius: Measurement(value: 40, unit: .meters)
+    let dragStatus = AnchorStatus.alarm(
+      reason: .distanceExceeded(
+        distance: Measurement(value: 45, unit: .meters),
+        radius: Measurement(value: 40, unit: .meters)
+      )
     )
 
     await harness.controller.handleState(
       harness.makeState(
-        status: .dragging,
+        status: dragStatus,
         radiusMeters: 40,
         vesselCoordinate: draggingPos,
         distanceMeters: 45,
-        accuracyMeters: 5,
-        triggerReason: dragReason
+        accuracyMeters: 5
       )
     )
     #expect(harness.client.requests.count == 1)
     #expect(harness.client.requests.first?.contentState.vesselPoint != nil)
 
-    // 1 s later, GPS transitions to `.lost` while still `.dragging(.distanceExceeded)`
+    // 1 s later, GPS transitions to `.lost` while still `.alarm(reason: .distanceExceeded)`
     harness.currentDate = harness.currentDate.addingTimeInterval(1)
     await harness.controller.handleState(
       harness.makeState(
-        status: .dragging,
+        status: dragStatus,
         radiusMeters: 40,
         vesselCoordinate: nil,
         distanceMeters: 45,
-        accuracyMeters: nil,
-        triggerReason: dragReason
+        accuracyMeters: nil
       )
     )
 
@@ -1412,37 +1408,37 @@ struct AnchorLiveActivityControllerTests {
     #expect(harness.client.updates.count == 1)
     #expect(harness.client.updates.last?.contentState.distance == Measurement(value: 12, unit: .meters))
 
-    // Enter `.dragging(.distanceExceeded)` -> immediate publish.
+    // Enter `.alarm(reason: .distanceExceeded)` -> immediate publish.
     harness.advanceDate(seconds: 1)
     let pos55 = try harness.coordinate(distanceMeters: 55, bearingDegrees: 0)
     await harness.controller.handleState(
       harness.makeState(
-        status: .dragging,
+        status: .alarm(
+          reason: .distanceExceeded(
+            distance: Measurement(value: 55, unit: .meters),
+            radius: Measurement(value: 50, unit: .meters)
+          )
+        ),
         radiusMeters: 50,
         vesselCoordinate: pos55,
-        distanceMeters: 55,
-        triggerReason: .distanceExceeded(
-          distance: Measurement(value: 55, unit: .meters),
-          radius: Measurement(value: 50, unit: .meters)
-        )
+        distanceMeters: 55
       )
     )
     #expect(harness.client.updates.count == 2)
-    #expect(harness.client.updates.last?.contentState.watchStatus == .dragging(reason: .distanceExceeded))
+    #expect(harness.client.updates.last?.contentState.watchStatus == .alarm(reason: .distanceExceeded))
 
-    // Changing `dragReason` while already `.dragging` (e.g. to `.gpsSignalLost`) 1 s later must bypass throttle.
+    // Changing alarm reason while already `.alarm` (e.g. to `.gpsSignalLost`) 1 s later must bypass throttle.
     harness.advanceDate(seconds: 1)
     await harness.controller.handleState(
       harness.makeState(
-        status: .dragging,
+        status: .alarm(reason: .gpsSignalLost),
         radiusMeters: 50,
         vesselCoordinate: pos55,
-        distanceMeters: 55,
-        triggerReason: .gpsSignalLost
+        distanceMeters: 55
       )
     )
     #expect(harness.client.updates.count == 3)
-    #expect(harness.client.updates.last?.contentState.watchStatus == .dragging(reason: .gpsSignalLost))
+    #expect(harness.client.updates.last?.contentState.watchStatus == .alarm(reason: .gpsSignalLost))
   }
 
   @Test("Incoming state while an ActivityKit update is in flight serializes instead of bypassing via fast-path")

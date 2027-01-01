@@ -941,7 +941,7 @@ final class AlarmKitPoCViewModel {
       if shouldSyncSilence,
          syncAlarmUpdatesToSilence,
          let anchorService,
-         anchorService.status == .dragging,
+         anchorService.status.isAlarm,
          !anchorService.isMuted {
         appendLog(
           category: "SYNC",
@@ -1045,9 +1045,9 @@ final class AlarmKitPoCViewModel {
   }
 
   private func updateAnchorStateSnapshot(_ state: AnchorState) {
-    anchorStatusLabel = String(describing: state.status)
+    anchorStatusLabel = state.status.logLabel
     isAnchorMuted = state.isMuted
-    anchorTriggerReasonLabel = state.triggerReason.map { String(describing: $0) } ?? "None"
+    anchorTriggerReasonLabel = state.alarmReason.map { String(describing: $0) } ?? "None"
   }
 
   /// Retains the `DefaultBackgroundMonitoringService` instance for the full lifetime of its token

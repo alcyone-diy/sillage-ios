@@ -264,9 +264,9 @@ struct AnchorServiceAlarmEscalationTests {
     try await sut.deliverLocation(distanceMeters: 10.0, horizontalAccuracyMeters: 30.0)
     try await waitUntil { sut.notifications.sentNotifications.count == 1 }
 
-    #expect(sut.service.status == .dragging)
-    if case .poorAccuracy = sut.service.triggerReason {} else {
-      Issue.record("Expected .poorAccuracy, got \(String(describing: sut.service.triggerReason))")
+    #expect(sut.service.status.isAlarm)
+    if case .poorAccuracy = sut.service.alarmReason {} else {
+      Issue.record("Expected .poorAccuracy, got \(String(describing: sut.service.alarmReason))")
     }
     #expect(sut.audio.isPlaying == true)
     #expect(ContentView.isAnchorAlertPresented(status: sut.viewModel.status, isAlertSilenced: sut.viewModel.isAlertSilenced) == true)
@@ -280,41 +280,41 @@ struct AnchorServiceAlarmEscalationTests {
     #expect(sut.service.isMuted == true)
     #expect(sut.audio.isPlaying == false)
     #expect(ContentView.isAnchorAlertPresented(status: sut.viewModel.status, isAlertSilenced: sut.viewModel.isAlertSilenced) == false)
-    #expect(sut.liveActivityClient.updates.last?.contentState.watchStatus == .dragging(reason: .poorAccuracy))
+    #expect(sut.liveActivityClient.updates.last?.contentState.watchStatus == .alarm(reason: .poorAccuracy))
 
     // 3. GPS recovers (5 m accuracy) while the vessel has drifted 110 m outside the 50 m circle.
     try await sut.deliverLocation(distanceMeters: 110.0, horizontalAccuracyMeters: 5.0)
     try await waitUntil {
       sut.service.isMuted == false
         && sut.notifications.sentNotifications.count == 2
-        && sut.liveActivityClient.updates.last?.contentState.watchStatus == .dragging(reason: .distanceExceeded)
+        && sut.liveActivityClient.updates.last?.contentState.watchStatus == .alarm(reason: .distanceExceeded)
     }
 
-    #expect(sut.service.status == .dragging)
+    #expect(sut.service.status.isAlarm)
     #expect(sut.service.isMuted == false)
     #expect(sut.audio.isPlaying == true)
     #expect(sut.audio.startSirenCallCount == 2)
 
-    if case .distanceExceeded(let distance, let radius) = sut.service.triggerReason {
+    if case .distanceExceeded(let distance, let radius) = sut.service.alarmReason {
       #expect(abs(distance.converted(to: .meters).value - 110.0) < 1.0)
       #expect(radius == Measurement(value: 50.0, unit: .meters))
     } else {
-      Issue.record("Expected .distanceExceeded after escalation, got \(String(describing: sut.service.triggerReason))")
+      Issue.record("Expected .distanceExceeded after escalation, got \(String(describing: sut.service.alarmReason))")
     }
 
     // Persisted session, ViewModel, full-screen alert presentation, notification, and Live Activity must all reflect real dragging.
-    if case .distanceExceeded = sut.stateStore.session.triggerReason {} else {
-      Issue.record("Persisted session must update triggerReason to .distanceExceeded")
+    if case .distanceExceeded = sut.stateStore.session.status.alarmReason {} else {
+      Issue.record("Persisted session must update status.alarmReason to .distanceExceeded")
     }
     #expect(sut.viewModel.isAlertSilenced == false)
-    if case .distanceExceeded = sut.viewModel.triggerReason {} else {
-      Issue.record("ViewModel triggerReason must update to .distanceExceeded")
+    if case .distanceExceeded = sut.viewModel.alarmReason {} else {
+      Issue.record("ViewModel alarmReason must update to .distanceExceeded")
     }
     #expect(ContentView.isAnchorAlertPresented(status: sut.viewModel.status, isAlertSilenced: sut.viewModel.isAlertSilenced) == true)
     #expect(sut.notifications.sentNotifications.last?.title == String(localized: "⚓️ DRAGGING ANCHOR!"))
 
     let escalatedLiveState = try #require(sut.liveActivityClient.updates.last?.contentState)
-    #expect(escalatedLiveState.watchStatus == .dragging(reason: .distanceExceeded))
+    #expect(escalatedLiveState.watchStatus == .alarm(reason: .distanceExceeded))
     #expect(escalatedLiveState.isMuted == false)
     #expect(escalatedLiveState.canSilenceAlarm == true)
     #expect(escalatedLiveState.signalHealth == .nominal)
@@ -342,8 +342,7 @@ struct AnchorServiceAlarmEscalationTests {
     #expect(sut.service.isSignalUncertain == true)
     await sut.jump(seconds: 51.0)
     try await waitUntil {
-      sut.service.status == .dragging
-        && sut.service.triggerReason == .gpsSignalLost
+      sut.service.status == .alarm(reason: .gpsSignalLost)
         && sut.systemAlarmClient.scheduledRequests.count == 1
     }
 
@@ -358,10 +357,10 @@ struct AnchorServiceAlarmEscalationTests {
     try await waitUntil {
       sut.service.isMuted == false
         && sut.systemAlarmClient.scheduledRequests.count == 2
-        && sut.liveActivityClient.updates.last?.contentState.watchStatus == .dragging(reason: .distanceExceeded)
+        && sut.liveActivityClient.updates.last?.contentState.watchStatus == .alarm(reason: .distanceExceeded)
     }
 
-    #expect(sut.service.status == .dragging)
+    #expect(sut.service.status.isAlarm)
     #expect(sut.service.isMuted == false)
     let latestAlarm = try #require(sut.systemAlarmClient.scheduledRequests.last)
     if case .distanceExceeded = latestAlarm.reason {} else {
@@ -383,9 +382,9 @@ struct AnchorServiceAlarmEscalationTests {
     // 1. Degraded 120 m accuracy (> 75 m) triggers `.poorAccuracy` after 2 s debounce.
     try await sut.deliverLocation(distanceMeters: 20.0, horizontalAccuracyMeters: 120.0)
     await sut.advance(seconds: 2.0)
-    try await waitUntil { sut.service.status == .dragging && sut.notifications.sentNotifications.count == 1 }
-    if case .poorAccuracy = sut.service.triggerReason {} else {
-      Issue.record("Expected .poorAccuracy, got \(String(describing: sut.service.triggerReason))")
+    try await waitUntil { sut.service.status.isAlarm && sut.notifications.sentNotifications.count == 1 }
+    if case .poorAccuracy = sut.service.alarmReason {} else {
+      Issue.record("Expected .poorAccuracy, got \(String(describing: sut.service.alarmReason))")
     }
 
     // 2. Skipper silences the poor-accuracy alarm.
@@ -399,15 +398,15 @@ struct AnchorServiceAlarmEscalationTests {
     try await sut.deliverLocation(distanceMeters: 260.0, horizontalAccuracyMeters: 60.0)
     try await waitUntil { sut.notifications.sentNotifications.count == 2 }
 
-    #expect(sut.service.status == .dragging)
+    #expect(sut.service.status.isAlarm)
     #expect(sut.service.isMuted == false)
     #expect(sut.service.isSensorDegraded == true)
     #expect(sut.audio.isPlaying == true)
-    if case .distanceExceeded(let distance, let radius) = sut.service.triggerReason {
+    if case .distanceExceeded(let distance, let radius) = sut.service.alarmReason {
       #expect(distance.converted(to: .meters).value > 255.0)
       #expect(radius == Measurement(value: 150.0, unit: .meters))
     } else {
-      Issue.record("Expected .distanceExceeded on 60 m degraded fix for 150 m radius, got \(String(describing: sut.service.triggerReason))")
+      Issue.record("Expected .distanceExceeded on 60 m degraded fix for 150 m radius, got \(String(describing: sut.service.alarmReason))")
     }
   }
 
@@ -423,7 +422,7 @@ struct AnchorServiceAlarmEscalationTests {
 
     // Trigger `.gpsSignalLost` through the real CoreLocation terminal-error `.lost` stream path.
     sut.positioning.locationManager(CLLocationManager(), didFailWithError: CLError(.denied))
-    try await waitUntil { sut.service.status == .dragging && sut.service.triggerReason == .gpsSignalLost }
+    try await waitUntil { sut.service.status == .alarm(reason: .gpsSignalLost) }
 
     sut.service.silenceAlarm()
     #expect(sut.service.isMuted == true)
@@ -431,16 +430,16 @@ struct AnchorServiceAlarmEscalationTests {
     // Recover across ±180° with nil SOG and nil COG (-1 course/speed in CLLocation).
     try await sut.deliverCoordinate(westOfDateLine, horizontalAccuracyMeters: 5.0)
 
-    #expect(sut.service.status == .dragging)
+    #expect(sut.service.status.isAlarm)
     #expect(sut.service.isMuted == false)
     #expect(sut.audio.isPlaying == true)
     #expect(sut.service.latestFix?.speedOverGround == nil)
     #expect(sut.service.latestFix?.courseOverGround == nil)
-    if case .distanceExceeded(let distance, _) = sut.service.triggerReason {
+    if case .distanceExceeded(let distance, _) = sut.service.alarmReason {
       #expect(distance.converted(to: .meters).value > 95.0)
       #expect(distance.converted(to: .meters).value < 120.0)
     } else {
-      Issue.record("Expected .distanceExceeded across ±180°, got \(String(describing: sut.service.triggerReason))")
+      Issue.record("Expected .distanceExceeded across ±180°, got \(String(describing: sut.service.alarmReason))")
     }
   }
 
@@ -463,7 +462,7 @@ struct AnchorServiceAlarmEscalationTests {
     await sut.settle()
     try await sut.deliverLocation(distanceMeters: 140.0, horizontalAccuracyMeters: 5.0)
 
-    #expect(sut.service.status == .dragging)
+    #expect(sut.service.status.isAlarm)
     #expect(sut.service.isMuted == true)
     #expect(sut.audio.isPlaying == false)
     #expect(sut.notifications.sentNotifications.count == 1)
@@ -487,19 +486,19 @@ struct AnchorServiceAlarmEscalationTests {
     )
     sut.service.simulateDebugDragging()
     await sut.settle()
-    #expect(sut.service.triggerReason == .debugSimulation)
+    #expect(sut.service.status == .alarm(reason: .debugSimulation))
 
     sut.service.silenceAlarm()
     #expect(sut.service.isMuted == true)
     let sirenStartsAfterDebug = sut.audio.startSirenCallCount
 
     try await sut.deliverLocation(distanceMeters: 10.0, horizontalAccuracyMeters: 5.0)
-    #expect(sut.service.triggerReason == .debugSimulation)
+    #expect(sut.service.status == .alarm(reason: .debugSimulation))
     #expect(sut.service.isMuted == true)
     #expect(sut.audio.startSirenCallCount == sirenStartsAfterDebug)
   }
 
-  @Test("Unmuted GPS alarm recovering outside circle upgrades triggerReason to distanceExceeded once with a single state emission")
+  @Test("Unmuted GPS alarm recovering outside circle upgrades alarmReason to distanceExceeded once with a single state emission")
   func unmutedGpsAlarmUpgradesTriggerReasonOnceWithSingleStateEmission() async throws {
     let sut = await RealChainEscalationSUT.makeSettled(isAppActive: true, alarmKitAuthorized: false)
     defer { sut.tearDown() }
@@ -508,8 +507,7 @@ struct AnchorServiceAlarmEscalationTests {
 
     // Trigger `.gpsSignalLost` via 0 m accuracy and leave it UNMUTED.
     try await sut.deliverLocation(distanceMeters: 10.0, horizontalAccuracyMeters: 0.0)
-    try await waitUntil { sut.service.status == .dragging && sut.notifications.sentNotifications.count == 1 }
-    #expect(sut.service.triggerReason == .gpsSignalLost)
+    try await waitUntil { sut.service.status == .alarm(reason: .gpsSignalLost) && sut.notifications.sentNotifications.count == 1 }
     #expect(sut.service.isMuted == false)
 
     var emittedSnapshots: [AnchorState] = []
@@ -526,7 +524,7 @@ struct AnchorServiceAlarmEscalationTests {
     try await waitUntil { sut.notifications.sentNotifications.count == 2 }
 
     #expect(emittedSnapshots.count == 1)
-    if case .distanceExceeded = sut.service.triggerReason {} else {
+    if case .distanceExceeded = sut.service.alarmReason {} else {
       Issue.record("Expected unmuted .gpsSignalLost to upgrade to .distanceExceeded")
     }
     #expect(sut.notifications.sentNotifications.last?.title == String(localized: "⚓️ DRAGGING ANCHOR!"))
@@ -557,10 +555,9 @@ struct AnchorServiceAlarmEscalationTests {
 
       await sut.arm(radiusMeters: radius)
 
-      // Enter `.dragging(.gpsSignalLost)` and silence it.
+      // Enter `.alarm(reason: .gpsSignalLost)` and silence it.
       try await sut.deliverLocation(distanceMeters: 5.0, horizontalAccuracyMeters: 0.0)
-      #expect(sut.service.status == .dragging)
-      #expect(sut.service.triggerReason == .gpsSignalLost)
+      #expect(sut.service.status == .alarm(reason: .gpsSignalLost))
       sut.service.silenceAlarm()
       #expect(sut.service.isMuted == true)
       #expect(sut.audio.isPlaying == false)
@@ -579,10 +576,10 @@ struct AnchorServiceAlarmEscalationTests {
           "radius=\(radius)m, accuracy=\(accuracy)m must unmute and escalate silenced GPS alarm"
         )
         #expect(sut.audio.isPlaying == true)
-        if case .distanceExceeded = sut.service.triggerReason {
+        if case .distanceExceeded = sut.service.alarmReason {
           // Expected
         } else {
-          Issue.record("radius=\(radius)m, accuracy=\(accuracy)m expected .distanceExceeded, got \(String(describing: sut.service.triggerReason))")
+          Issue.record("radius=\(radius)m, accuracy=\(accuracy)m expected .distanceExceeded, got \(String(describing: sut.service.alarmReason))")
         }
       } else {
         // Untrustworthy fix (`accuracy > radius / 2`): position cannot prove physical drag yet; stays muted.
@@ -591,7 +588,7 @@ struct AnchorServiceAlarmEscalationTests {
           "radius=\(radius)m, accuracy=\(accuracy)m (> \(requiredAccuracy)m) must not unmute on untrustworthy fix"
         )
         #expect(sut.audio.isPlaying == false)
-        #expect(sut.service.triggerReason == .gpsSignalLost)
+        #expect(sut.service.status == .alarm(reason: .gpsSignalLost))
       }
     }
   }
@@ -605,7 +602,7 @@ struct AnchorServiceAlarmEscalationTests {
 
     // Trigger `.poorAccuracy` and silence it.
     try await sut.deliverLocation(distanceMeters: 10.0, horizontalAccuracyMeters: 35.0)
-    try await waitUntil { sut.service.status == .dragging }
+    try await waitUntil { sut.service.status.isAlarm }
     sut.service.silenceAlarm()
     #expect(sut.service.isMuted == true)
 
@@ -613,7 +610,7 @@ struct AnchorServiceAlarmEscalationTests {
     try await sut.deliverLocation(distanceMeters: 120.0, horizontalAccuracyMeters: 35.0)
     #expect(sut.service.isMuted == true)
     #expect(sut.audio.isPlaying == false)
-    if case .poorAccuracy = sut.service.triggerReason {} else {
+    if case .poorAccuracy = sut.service.alarmReason {} else {
       Issue.record("Expected .poorAccuracy to remain until an accurate fix proves physical drag")
     }
 
@@ -624,7 +621,7 @@ struct AnchorServiceAlarmEscalationTests {
     }
 
     #expect(sut.service.status == .armed)
-    #expect(sut.service.triggerReason == nil)
+    #expect(sut.service.alarmReason == nil)
     #expect(sut.service.isMuted == false)
     #expect(sut.audio.startSirenCallCount == sirenStartsBeforeRecovery)
     #expect(sut.audio.isPlaying == false)

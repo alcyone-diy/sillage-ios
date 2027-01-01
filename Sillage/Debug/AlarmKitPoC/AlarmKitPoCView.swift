@@ -279,7 +279,7 @@ struct AlarmKitPoCView: View {
         Text("\(viewModel.anchorStatusLabel) (muted: \(viewModel.isAnchorMuted ? "yes" : "no"))")
           .marineFont(.caption)
           .monospaced()
-          .foregroundStyle(viewModel.anchorStatusLabel == "dragging" ? .red : .secondary)
+          .foregroundStyle(viewModel.anchorStatusLabel.hasPrefix("alarm") ? .red : .secondary)
       }
       .marineListCell()
 

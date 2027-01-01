@@ -54,8 +54,8 @@ final class AnchorLiveActivityCommandHandler: AnchorLiveActivityCommandHandling 
       Logger.anchor.error("⚓️ SilenceAnchorAlarmIntent could not silence alarm: AppEnvironment did not reach ready state.")
       return
     }
-    guard container.anchorService.status == .dragging else {
-      Logger.anchor.info("⚓️ SilenceAnchorAlarmIntent ignored: anchor watch is no longer dragging.")
+    guard container.anchorService.status.isAlarm else {
+      Logger.anchor.info("⚓️ SilenceAnchorAlarmIntent ignored: anchor watch has no active alarm.")
       // Flush current state so any stale Lock Screen Silence button clears before iOS suspends.
       await container.anchorLiveActivityController.synchronizeCurrentState()
       return

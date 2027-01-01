@@ -162,7 +162,7 @@ final class AlarmKitAnchorSystemAlarmClient: AnchorSystemAlarmClientProtocol {
     return AnchorSystemAlarmDescriptor(id: alarm.id, state: mappedState)
   }
 
-  private nonisolated static func localizedAlertTitle(for reason: AnchorTriggerReason?) -> LocalizedStringResource {
+  private nonisolated static func localizedAlertTitle(for reason: AnchorAlarmReason) -> LocalizedStringResource {
     switch reason {
     case .distanceExceeded:
       return "⚓️ DRAGGING ANCHOR!"
@@ -172,12 +172,10 @@ final class AlarmKitAnchorSystemAlarmClient: AnchorSystemAlarmClientProtocol {
       return "⚠️ Anchor Alarm: GPS Lost"
     case .debugSimulation:
       return "⚓️ DRAGGING ANCHOR! (Debug)"
-    case nil:
-      return "DRAGGING ANCHOR"
     }
   }
 
-  private nonisolated static func reasonCode(for reason: AnchorTriggerReason?) -> String {
+  private nonisolated static func reasonCode(for reason: AnchorAlarmReason) -> String {
     switch reason {
     case .distanceExceeded:
       return "distanceExceeded"
@@ -187,8 +185,6 @@ final class AlarmKitAnchorSystemAlarmClient: AnchorSystemAlarmClientProtocol {
       return "gpsSignalLost"
     case .debugSimulation:
       return "debugSimulation"
-    case nil:
-      return "unknown"
     }
   }
 }

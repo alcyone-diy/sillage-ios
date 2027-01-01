@@ -158,7 +158,7 @@ struct ChartBackgroundPauseTests {
       sogKnots: 2
     )))
     try await waitFor {
-      fixture.anchorService.status == .dragging
+      fixture.anchorService.status.isAlarm
         && (fixture.anchorService.activeWatch?.swingHistory.count ?? 0) >= 1
     }
 
@@ -188,7 +188,7 @@ struct ChartBackgroundPauseTests {
     // Domain services MUST have processed everything uninterrupted.
     try await waitFor {
       fixture.instrumentDampingService.state?.gpsState == .degraded
-        && fixture.anchorService.status == .dragging
+        && fixture.anchorService.status.isAlarm
         && fixture.routeService.currentRoutes.contains(where: { $0.id == backgroundRoute.id })
     }
     try await Task.sleep(for: .milliseconds(50))

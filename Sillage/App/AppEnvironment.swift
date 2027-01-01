@@ -617,7 +617,7 @@ final class AppEnvironment {
     // Start external stop observation BEFORE resuming or silencing persisted alerts.
     container.anchorAlertOrchestrator.start { [weak anchorService = container.anchorService] in
       guard let anchorService,
-            anchorService.status == .dragging,
+            anchorService.status.isAlarm,
             !anchorService.isMuted else {
         return
       }
@@ -627,18 +627,18 @@ final class AppEnvironment {
     // Consume any cold-launch `SilenceAnchorAlarmIntent` deterministically at `.ready` instead of
     // merely skipping alert resumption: even if the intent's Task was cancelled before waking,
     // the user's Stop is honored (`isMuted = true`, residual system alarms stopped) and we never
-    // leave `status == .dragging && !isMuted` silently un-alerted.
+    // leave `status.isAlarm && !isMuted` silently un-alerted.
     let hadPendingSilence = self.hasPendingAnchorSilenceCommand
     self.hasPendingAnchorSilenceCommand = false
     if hadPendingSilence {
-      if container.anchorService.status == .dragging {
+      if container.anchorService.status.isAlarm {
         Logger.anchor.info("⚓️ Consuming pending cold-launch SilenceAnchorAlarmIntent before resuming alerts.")
         container.anchorService.silenceAlarm()
       } else {
         container.anchorAlertOrchestrator.stopAllAlerts(clearNotifications: false)
       }
     } else {
-      container.anchorService.resumeDraggingAlertIfNeeded()
+      container.anchorService.resumeAlarmAlertIfNeeded()
     }
 
     // Start after silence consumption with zero suspension points in between so
@@ -941,7 +941,7 @@ final class AppEnvironment {
       alarmAudioService: alarmAudioService,
       stateStore: stateStore,
       alertOrchestrator: anchorAlertOrchestrator,
-      deferDraggingAlertResume: true
+      deferAlarmAlertResume: true
     )
     return (anchorService: anchorService, anchorAlertOrchestrator: anchorAlertOrchestrator)
   }

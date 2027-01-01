@@ -143,11 +143,11 @@ private struct AnchorDynamicIslandCompactTrailingView: View {
     }
     .font(.caption.weight(.semibold))
     .monospacedDigit()
-    .foregroundStyle(palette.distanceForeground)
+    .foregroundStyle(palette.distanceForeground(for: state))
     .lineLimit(1)
     .minimumScaleFactor(0.6)
     .allowsTightening(true)
-    .widgetAccentable(palette.severity != .nominal && palette.severity != .standby)
+    .widgetAccentable(state.isDistanceAlert || state.isApproachingLimit)
     .dynamicTypeSize(.large)
   }
 }
@@ -168,10 +168,10 @@ private struct AnchorDynamicIslandMinimalView: View {
   }
 
   private var ringProgress: CGFloat {
-    guard state.watchStatus.isArmedOrDragging else {
+    guard state.watchStatus.isArmedOrAlarming else {
       return 0.0
     }
-    if state.watchStatus.isDragging {
+    if state.watchStatus.isAlarm {
       return 1.0
     }
     guard let ratio = state.distanceRadiusRatio else {
@@ -182,7 +182,7 @@ private struct AnchorDynamicIslandMinimalView: View {
 
   var body: some View {
     ZStack {
-      if state.watchStatus.isArmedOrDragging {
+      if state.watchStatus.isArmedOrAlarming {
         Circle()
           .stroke(palette.statusAccent.opacity(0.24), lineWidth: 2)
       } else {
@@ -249,7 +249,7 @@ private struct AnchorDynamicIslandExpandedLeadingView: View {
       .lineLimit(1)
       .minimumScaleFactor(0.75)
 
-      if state.watchStatus.isDragging && state.isMuted {
+      if state.watchStatus.isAlarm && state.isMuted {
         Image(systemName: "bell.slash.fill")
           .font(.caption2)
           .accessibilityLabel(Text("Siren muted", bundle: .sillageLiveActivityShared))
@@ -294,9 +294,10 @@ private struct AnchorDynamicIslandExpandedTrailingView: View {
         Text(accuracyText)
           .font(.caption2.weight(.semibold))
           .monospacedDigit()
-          .foregroundStyle(palette.secondaryText)
+          .foregroundStyle(palette.accuracyForeground(for: state))
           .lineLimit(1)
           .fixedSize(horizontal: true, vertical: false)
+          .widgetAccentable(state.isAccuracyAlert || state.signalHealth == .degraded)
       }
 
       if let lastFixDate = state.lastFixDate {
@@ -445,7 +446,7 @@ private extension AnchorLiveActivityAttributes.ContentState {
   )
 
   static let previewDragging = AnchorLiveActivityAttributes.ContentState(
-    watchStatus: .dragging(reason: .distanceExceeded),
+    watchStatus: .alarm(reason: .distanceExceeded),
     isMuted: false,
     signalHealth: .nominal,
     distanceMeters: 62,
@@ -464,7 +465,7 @@ private extension AnchorLiveActivityAttributes.ContentState {
   )
 
   static let previewDraggingMuted = AnchorLiveActivityAttributes.ContentState(
-    watchStatus: .dragging(reason: .distanceExceeded),
+    watchStatus: .alarm(reason: .distanceExceeded),
     isMuted: true,
     signalHealth: .nominal,
     distanceMeters: 44,

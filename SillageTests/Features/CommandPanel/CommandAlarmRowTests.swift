@@ -21,7 +21,7 @@ final class CommandAlarmRowTests: XCTestCase {
     // Helper function reproducing AnchorCommandRowView.alarmState logic
     func evaluateState(for status: AnchorStatus) -> CommandAlarmState? {
       switch status {
-      case .dragging:
+      case .alarm:
         return .triggered
       case .armed:
         return .armed
@@ -34,7 +34,7 @@ final class CommandAlarmRowTests: XCTestCase {
     XCTAssertNil(evaluateState(for: .droppedPendingPosition))
     XCTAssertNil(evaluateState(for: .dropped))
     XCTAssertEqual(evaluateState(for: .armed), CommandAlarmState.armed)
-    XCTAssertEqual(evaluateState(for: .dragging), CommandAlarmState.triggered)
+    XCTAssertEqual(evaluateState(for: .alarm(reason: .gpsSignalLost)), CommandAlarmState.triggered)
   }
 
   func testAnchorCrashSurvivalAndColdStartRestoration() {
@@ -49,8 +49,7 @@ final class CommandAlarmRowTests: XCTestCase {
     let persistentStore = MockAnchorStateStore()
     persistentStore.session = AnchorSessionData(
       activeWatch: savedWatch,
-      status: .armed,
-      triggerReason: nil
+      status: .armed
     )
 
     let positioning = MockPositioningService()
@@ -85,13 +84,13 @@ final class CommandAlarmRowTests: XCTestCase {
       createdAt: Date()
     )
     let persistentStore = MockAnchorStateStore()
+    let expectedReason = AnchorAlarmReason.distanceExceeded(
+      distance: Measurement(value: 45.0, unit: .meters),
+      radius: Measurement(value: 30.0, unit: .meters)
+    )
     persistentStore.session = AnchorSessionData(
       activeWatch: savedWatch,
-      status: .dragging,
-      triggerReason: .distanceExceeded(
-        distance: Measurement(value: 45.0, unit: .meters),
-        radius: Measurement(value: 30.0, unit: .meters)
-      )
+      status: .alarm(reason: expectedReason)
     )
 
     let positioning = MockPositioningService()
@@ -111,8 +110,8 @@ final class CommandAlarmRowTests: XCTestCase {
 
     let restoredViewModel = AnchorViewModel(anchorService: restoredService)
 
-    // Immediate state upon cold boot reflects triggered dragging alert
-    XCTAssertEqual(restoredViewModel.status, AnchorStatus.dragging)
+    // Immediate state upon cold boot reflects triggered anchor alarm
+    XCTAssertEqual(restoredViewModel.status, AnchorStatus.alarm(reason: expectedReason))
   }
 
   // MARK: - Barometer Command Row Tests

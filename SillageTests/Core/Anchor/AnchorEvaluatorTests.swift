@@ -78,6 +78,15 @@ final class AnchorEvaluatorTests: XCTestCase {
     }
   }
   
+  private var sampleDragAlarmStatus: AnchorStatus {
+    .alarm(
+      reason: .distanceExceeded(
+        distance: Measurement(value: 60.0, unit: .meters),
+        radius: Measurement(value: 40.0, unit: .meters)
+      )
+    )
+  }
+
   func testEvaluate_whenVesselReturnsInsideCircle_autoResolvesAlarm() {
     let watch = AnchorWatch(
       coordinate: centerCoord,
@@ -103,7 +112,7 @@ final class AnchorEvaluatorTests: XCTestCase {
       timestamp: Date()
     )
     
-    let result = evaluator.evaluate(fix: fix, watch: watch, currentStatus: .dragging)
+    let result = evaluator.evaluate(fix: fix, watch: watch, currentStatus: sampleDragAlarmStatus)
     
     if case .autoResolveAlarm(let reason) = result {
       if case .vesselReturnedInCircle(let distance) = reason {
@@ -213,7 +222,7 @@ final class AnchorEvaluatorTests: XCTestCase {
         .triggerAlarm(reason: .gpsSignalLost)
       )
       XCTAssertEqual(
-        evaluator.evaluate(fix: corruptFix, watch: watch, currentStatus: .dragging),
+        evaluator.evaluate(fix: corruptFix, watch: watch, currentStatus: sampleDragAlarmStatus),
         .maintainState
       )
     }
@@ -242,7 +251,7 @@ final class AnchorEvaluatorTests: XCTestCase {
 
     let insideDistance = Measurement<UnitLength>(value: 15.0, unit: .meters)
     XCTAssertEqual(
-      evaluator.evaluate(fix: fix, watch: watch, currentStatus: .dragging, precomputedDistance: insideDistance),
+      evaluator.evaluate(fix: fix, watch: watch, currentStatus: sampleDragAlarmStatus, precomputedDistance: insideDistance),
       .autoResolveAlarm(reason: .vesselReturnedInCircle(distance: insideDistance))
     )
   }
@@ -275,7 +284,7 @@ final class AnchorEvaluatorTests: XCTestCase {
         .triggerAlarm(reason: .gpsSignalLost)
       )
       XCTAssertEqual(
-        evaluator.evaluate(fix: fix, watch: watch, currentStatus: .dragging, precomputedDistance: invalidDistance),
+        evaluator.evaluate(fix: fix, watch: watch, currentStatus: sampleDragAlarmStatus, precomputedDistance: invalidDistance),
         .maintainState
       )
     }
@@ -302,7 +311,7 @@ final class AnchorEvaluatorTests: XCTestCase {
       .triggerAlarm(reason: .gpsSignalLost)
     )
     XCTAssertEqual(
-      evaluator.evaluate(fix: corruptFix, watch: watch, currentStatus: .dragging, precomputedDistance: validInsideDistance),
+      evaluator.evaluate(fix: corruptFix, watch: watch, currentStatus: sampleDragAlarmStatus, precomputedDistance: validInsideDistance),
       .maintainState
     )
 
@@ -325,7 +334,7 @@ final class AnchorEvaluatorTests: XCTestCase {
       .triggerAlarm(reason: .gpsSignalLost)
     )
     XCTAssertEqual(
-      evaluator.evaluate(fix: validFix, watch: corruptWatch, currentStatus: .dragging, precomputedDistance: validInsideDistance),
+      evaluator.evaluate(fix: validFix, watch: corruptWatch, currentStatus: sampleDragAlarmStatus, precomputedDistance: validInsideDistance),
       .maintainState
     )
   }
@@ -351,7 +360,7 @@ final class AnchorEvaluatorTests: XCTestCase {
       timestamp: Date()
     )
 
-    let sensorReasons: [AnchorTriggerReason] = [
+    let sensorReasons: [AnchorAlarmReason] = [
       .poorAccuracy(
         accuracy: Measurement(value: 30.0, unit: .meters),
         requiredAccuracy: Measurement(value: 20.0, unit: .meters)
@@ -363,8 +372,7 @@ final class AnchorEvaluatorTests: XCTestCase {
       let result = evaluator.evaluate(
         fix: accurateOutsideFix,
         watch: watch,
-        currentStatus: .dragging,
-        currentTriggerReason: priorReason
+        currentStatus: .alarm(reason: priorReason)
       )
       guard case .triggerAlarm(let newReason) = result,
             case .distanceExceeded(let distance, let radius) = newReason else {
@@ -375,14 +383,13 @@ final class AnchorEvaluatorTests: XCTestCase {
       XCTAssertEqual(radius, watch.radius)
     }
 
-    // Confirmed physical drag, debug simulation, or unknown legacy nil reason must NOT re-trigger on every 1 Hz fix.
-    let nonEscalatingReasons: [AnchorTriggerReason?] = [
+    // Confirmed physical drag or debug simulation must NOT re-trigger on every 1 Hz fix.
+    let nonEscalatingReasons: [AnchorAlarmReason] = [
       .distanceExceeded(
         distance: Measurement(value: 60.0, unit: .meters),
         radius: watch.radius
       ),
-      .debugSimulation,
-      nil
+      .debugSimulation
     ]
 
     for priorReason in nonEscalatingReasons {
@@ -390,8 +397,7 @@ final class AnchorEvaluatorTests: XCTestCase {
         evaluator.evaluate(
           fix: accurateOutsideFix,
           watch: watch,
-          currentStatus: .dragging,
-          currentTriggerReason: priorReason
+          currentStatus: .alarm(reason: priorReason)
         ),
         .maintainState
       )

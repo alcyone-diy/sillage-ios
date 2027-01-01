@@ -42,11 +42,11 @@ final class AnchorAlertOrchestrator: AnchorAlertOrchestrating {
   private struct TrackedSystemAlarm {
     let fireDate: Date
     let generation: UInt64
-    let payload: AnchorDraggingAlertPayload
+    let payload: AnchorAlarmAlertPayload
   }
 
   /// Monotonic token invalidating any in-flight async `scheduleAlarm` / notification task
-  /// as soon as `stopAllAlerts` or a newer `triggerDraggingAlert` is issued.
+  /// as soon as `stopAllAlerts` or a newer `triggerAlarmAlert` is issued.
   private var alertGeneration: UInt64 = 0
   private var trackedAlarms: [UUID: TrackedSystemAlarm] = [:]
   private var previousAlarmStates: [UUID: AnchorSystemAlarmState] = [:]
@@ -116,7 +116,7 @@ final class AnchorAlertOrchestrator: AnchorAlertOrchestrating {
     alarmAudioService.prepareAudioSession()
   }
 
-  func triggerDraggingAlert(_ payload: AnchorDraggingAlertPayload) {
+  func triggerAlarmAlert(_ payload: AnchorAlarmAlertPayload) {
     alertGeneration &+= 1
     let generation = alertGeneration
     activeScheduleTask?.cancel()
@@ -124,9 +124,12 @@ final class AnchorAlertOrchestrator: AnchorAlertOrchestrating {
     activeNotificationTask?.cancel()
     activeNotificationTask = nil
 
-    if !isAppActive(), systemAlarmClient.isSupportedAndAuthorized {
+    let appActive = isAppActive()
+    let alarmKitReady = systemAlarmClient.isSupportedAndAuthorized
+    if !appActive, alarmKitReady {
       triggerSystemAlarmWithFallback(payload: payload, generation: generation)
     } else {
+      Logger.anchor.fault("[ANCHOR_ALARM] 🚨 Dispatching in-app anchor alarm (reason: \(AnchorAlarmDiagnostics.formatReason(payload.reason), privacy: .public), resumed: \(payload.isResumed, privacy: .public), appActive: \(appActive, privacy: .public), alarmKitAuthorized: \(alarmKitReady, privacy: .public), sendNotification: \(!payload.isResumed, privacy: .public)).")
       triggerInAppAlert(
         payload: payload,
         generation: generation,
@@ -153,7 +156,7 @@ final class AnchorAlertOrchestrator: AnchorAlertOrchestrating {
   // MARK: - Private Arbitration Paths
 
   private func triggerSystemAlarmWithFallback(
-    payload: AnchorDraggingAlertPayload,
+    payload: AnchorAlarmAlertPayload,
     generation: UInt64
   ) {
     // Ensure no residual in-app siren competes with AlarmKit's audio session.
@@ -188,12 +191,12 @@ final class AnchorAlertOrchestrator: AnchorAlertOrchestrating {
           systemAlarmClient.stopOrCancelAlarm(id: alarmID)
           return
         }
-        Logger.anchor.fault("🚨 Scheduled AlarmKit full-screen anchor alarm (id: \(alarmID.uuidString, privacy: .public)).")
+        Logger.anchor.fault("[ANCHOR_ALARM] 🚨 Scheduled AlarmKit full-screen anchor alarm (id: \(alarmID.uuidString, privacy: .public), reason: \(AnchorAlarmDiagnostics.formatReason(payload.reason), privacy: .public), resumed: \(payload.isResumed, privacy: .public)).")
       } catch {
         guard let self else { return }
         self.trackedAlarms.removeValue(forKey: alarmID)
         guard !Task.isCancelled, self.alertGeneration == generation else { return }
-        Logger.anchor.error("🚨 AlarmKit schedule failed (\(error.localizedDescription, privacy: .public)); falling back immediately to in-app siren and critical notification.")
+        Logger.anchor.error("[ANCHOR_ALARM] 🚨 AlarmKit schedule failed (\(error.localizedDescription, privacy: .public)); falling back immediately to in-app siren and critical notification.")
         self.triggerInAppAlert(
           payload: payload,
           generation: generation,
@@ -204,7 +207,7 @@ final class AnchorAlertOrchestrator: AnchorAlertOrchestrating {
   }
 
   private func triggerInAppAlert(
-    payload: AnchorDraggingAlertPayload,
+    payload: AnchorAlarmAlertPayload,
     generation: UInt64,
     sendNotification: Bool
   ) {
@@ -268,8 +271,8 @@ final class AnchorAlertOrchestrator: AnchorAlertOrchestrating {
         Logger.anchor.info("⚓️ AlarmKit alarm \(removedID.uuidString, privacy: .public) removed past fire date while suspended; syncing silence state.")
         shouldNotifyExternalStop = true
       } else {
-        Logger.anchor.fault("🚨 AlarmKit alarm \(removedID.uuidString, privacy: .public) removed before alerting (was \(String(describing: previousState), privacy: .public)); not muting anchor watch.")
-        // Marine safety failsafe: `AnchorService` is already `.dragging` and will not re-emit `.triggerAlarm`,
+        Logger.anchor.fault("[ANCHOR_ALARM] 🚨 AlarmKit alarm \(removedID.uuidString, privacy: .public) removed before alerting (was \(String(describing: previousState), privacy: .public)); not muting anchor watch.")
+        // Marine safety failsafe: `AnchorService` is already in `.alarm` and will not re-emit `.triggerAlarm`,
         // so an unexpected pre-alert eviction from `alarmd` must immediately fall back to audio + notification.
         if let tracked, tracked.generation == self.alertGeneration {
           preAlertFallbackContext = tracked
@@ -285,7 +288,7 @@ final class AnchorAlertOrchestrator: AnchorAlertOrchestrating {
     if shouldNotifyExternalStop {
       onSystemAlarmStoppedByUser?()
     } else if let fallback = preAlertFallbackContext, fallback.generation == self.alertGeneration {
-      Logger.anchor.fault("🚨 Falling back immediately to in-app siren and critical notification after pre-alert AlarmKit eviction.")
+      Logger.anchor.fault("[ANCHOR_ALARM] 🚨 Falling back immediately to in-app siren and critical notification after pre-alert AlarmKit eviction (reason: \(AnchorAlarmDiagnostics.formatReason(fallback.payload.reason), privacy: .public)).")
       triggerInAppAlert(
         payload: fallback.payload,
         generation: fallback.generation,

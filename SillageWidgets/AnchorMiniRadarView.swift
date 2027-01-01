@@ -77,7 +77,7 @@ struct AnchorMiniRadarView: View {
     // 2. Safety swing circle (1.0·R).
     // Draw a solid circle only when the alarm is actively watching; use a dashed outline while
     // dropped/pending so an unarmed reference radius is visually distinct from an armed fence.
-    let isArmedFence = state.watchStatus.isArmedOrDragging
+    let isArmedFence = state.watchStatus.isArmedOrAlarming
     if isArmedFence, !isSimplified, palette.radarSwingCircleFill != .clear {
       context.fill(swingCirclePath, with: .color(palette.radarSwingCircleFill))
     }

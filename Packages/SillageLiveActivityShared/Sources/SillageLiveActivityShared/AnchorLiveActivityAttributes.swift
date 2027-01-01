@@ -44,7 +44,7 @@ public struct AnchorLiveActivityAttributes: ActivityAttributes, Sendable {
   // MARK: - ContentState
 
   public struct ContentState: Codable, Hashable, Sendable {
-    public enum DragReason: String, Codable, Hashable, Sendable {
+    public enum AlarmReason: String, Codable, Hashable, Sendable {
       case distanceExceeded
       case poorAccuracy
       case gpsSignalLost
@@ -52,35 +52,90 @@ public struct AnchorLiveActivityAttributes: ActivityAttributes, Sendable {
     }
 
     /// Safety-critical watch status kept orthogonal to `isMuted` so silencing the
-    /// siren never hides or downgrades an active dragging alert.
+    /// siren never hides or downgrades an active anchor alarm.
     public enum WatchStatus: Codable, Hashable, Sendable {
       case droppedPendingPosition
       case dropped
       case armed
-      case dragging(reason: DragReason)
+      case alarm(reason: AlarmReason)
 
-      /// `true` only when the drag alarm is actively watching (`.armed` or `.dragging`).
-      public var isArmedOrDragging: Bool {
+      /// `true` only when the anchor alarm is actively watching (`.armed` or `.alarm`).
+      public var isArmedOrAlarming: Bool {
         switch self {
-        case .armed, .dragging:
+        case .armed, .alarm:
           return true
         case .droppedPendingPosition, .dropped:
           return false
         }
       }
 
-      public var isDragging: Bool {
-        if case .dragging = self {
+      public var isAlarm: Bool {
+        if case .alarm = self {
           return true
         }
         return false
       }
 
-      public var dragReason: DragReason? {
-        if case .dragging(let reason) = self {
+      public var alarmReason: AlarmReason? {
+        if case .alarm(let reason) = self {
           return reason
         }
         return nil
+      }
+
+      private enum CodingKeys: String, CodingKey {
+        case droppedPendingPosition
+        case dropped
+        case armed
+        case alarm
+        case dragging // Legacy ActivityKit payload compatibility across app updates.
+      }
+
+      private enum ReasonCodingKeys: String, CodingKey {
+        case reason
+      }
+
+      public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if container.contains(.droppedPendingPosition) {
+          self = .droppedPendingPosition
+        } else if container.contains(.dropped) {
+          self = .dropped
+        } else if container.contains(.armed) {
+          self = .armed
+        } else if container.contains(.alarm) {
+          let nested = try container.nestedContainer(keyedBy: ReasonCodingKeys.self, forKey: .alarm)
+          let reason = try nested.decode(AlarmReason.self, forKey: .reason)
+          self = .alarm(reason: reason)
+        } else if container.contains(.dragging) {
+          let nested = try container.nestedContainer(keyedBy: ReasonCodingKeys.self, forKey: .dragging)
+          let reason = try nested.decode(AlarmReason.self, forKey: .reason)
+          self = .alarm(reason: reason)
+        } else {
+          throw DecodingError.dataCorrupted(
+            DecodingError.Context(
+              codingPath: decoder.codingPath,
+              debugDescription: "Unknown WatchStatus case"
+            )
+          )
+        }
+      }
+
+      private enum EmptyCodingKeys: CodingKey {}
+
+      public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .droppedPendingPosition:
+          _ = container.nestedContainer(keyedBy: EmptyCodingKeys.self, forKey: .droppedPendingPosition)
+        case .dropped:
+          _ = container.nestedContainer(keyedBy: EmptyCodingKeys.self, forKey: .dropped)
+        case .armed:
+          _ = container.nestedContainer(keyedBy: EmptyCodingKeys.self, forKey: .armed)
+        case .alarm(let reason):
+          var nested = container.nestedContainer(keyedBy: ReasonCodingKeys.self, forKey: .alarm)
+          try nested.encode(reason, forKey: .reason)
+        }
       }
     }
 
@@ -249,7 +304,7 @@ public struct AnchorLiveActivityAttributes: ActivityAttributes, Sendable {
       return ratio.isFinite ? ratio : nil
     }
 
-    /// Returns `true` when the vessel is actively armed (not dropped or dragging) and within
+    /// Returns `true` when the vessel is actively armed (not dropped or alarming) and within
     /// the outer caution band (`>= 75%` of the swing radius).
     public var isApproachingLimit: Bool {
       guard case .armed = watchStatus, let ratio = distanceRadiusRatio else {
@@ -283,9 +338,28 @@ public struct AnchorLiveActivityAttributes: ActivityAttributes, Sendable {
       return RadarPoint(eastRatio: vesselEastRatio, northRatio: vesselNorthRatio)
     }
 
-    /// Only show the interactive Silence button while actively dragging and not yet muted.
+    /// Only show the interactive Silence button while an alarm is active and not yet muted.
     public var canSilenceAlarm: Bool {
-      watchStatus.isDragging && !isMuted
+      watchStatus.isAlarm && !isMuted
+    }
+
+    /// `true` when the active alarm was triggered by exceeding the safety radius
+    /// (physical drag or debug simulation), as opposed to a GPS sensor alarm.
+    public var isDistanceAlert: Bool {
+      switch watchStatus {
+      case .alarm(let reason):
+        return reason == .distanceExceeded || reason == .debugSimulation
+      case .droppedPendingPosition, .dropped, .armed:
+        return false
+      }
+    }
+
+    /// `true` when the active alarm was triggered specifically by poor GPS accuracy.
+    public var isAccuracyAlert: Bool {
+      if case .alarm(let reason) = watchStatus {
+        return reason == .poorAccuracy
+      }
+      return false
     }
   }
 }

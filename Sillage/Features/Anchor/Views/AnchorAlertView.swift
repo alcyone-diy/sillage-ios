@@ -39,7 +39,7 @@ struct AnchorAlertView: View {
             .font(.system(size: 64, weight: .heavy))
             .foregroundColor(.white)
           
-          Text("DRAGGING ANCHOR")
+          Text(anchorViewModel.fullScreenAlertTitle)
             .font(.system(size: 32, weight: .black, design: .default))
             .foregroundColor(.white)
             .lineLimit(1)
@@ -47,7 +47,7 @@ struct AnchorAlertView: View {
             .padding(.horizontal, 16)
             .multilineTextAlignment(.center)
 
-          if let reasonDesc = anchorViewModel.triggerReasonDescription {
+          if let reasonDesc = anchorViewModel.alarmReasonDescription {
             Text(reasonDesc)
               .font(.system(size: 18, weight: .bold))
               .foregroundColor(.white)

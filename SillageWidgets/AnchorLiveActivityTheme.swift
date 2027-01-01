@@ -42,11 +42,11 @@ struct AnchorLiveActivityPalette: Sendable {
     self.isLuminanceReduced = isLuminanceReduced
   }
 
-  /// Dark neutral tint for armed watch and deep crimson alert wash for dragging (muted or not).
+  /// Dark neutral tint for armed watch and deep crimson alert wash for active alarms (muted or not).
   static func backgroundTint(
     for state: AnchorLiveActivityAttributes.ContentState
   ) -> Color {
-    state.watchStatus.isDragging ? crimsonAlertBackground : obsidianBackground
+    state.watchStatus.isAlarm ? crimsonAlertBackground : obsidianBackground
   }
 
   /// Foreground color for system Live Activity controls over the dark background tint.
@@ -96,13 +96,30 @@ struct AnchorLiveActivityPalette: Sendable {
     return isLuminanceReduced ? Self.nightSlateSecondary.opacity(0.62) : Self.nightSlateSecondary
   }
 
-  var distanceForeground: Color {
-    switch severity {
-    case .standby, .nominal:
-      return primaryText
-    case .caution, .critical:
+  /// Foreground color for the vessel-to-anchor distance readout.
+  /// Only highlights in alert red when the safety radius is actually exceeded (`.distanceExceeded` /
+  /// `.debugSimulation`), or in caution amber when approaching the limit while armed (`>= 75% R`).
+  /// GPS-only alarms (`.poorAccuracy`, `.gpsSignalLost`) keep distance neutral so an in-circle
+  /// reading (e.g. `10 m / 300 m`) is never misread as a radius breach.
+  func distanceForeground(for state: AnchorLiveActivityAttributes.ContentState) -> Color {
+    if state.isDistanceAlert || state.isApproachingLimit {
       return statusAccent
     }
+    return primaryText
+  }
+
+  /// Foreground color for the GPS horizontal accuracy readout (`±...`).
+  /// Highlights in alert red during a `.poorAccuracy` alarm and in caution amber whenever
+  /// GPS accuracy is degraded outside a `.poorAccuracy` alarm; stays neutral otherwise.
+  func accuracyForeground(for state: AnchorLiveActivityAttributes.ContentState) -> Color {
+    if state.isAccuracyAlert {
+      return statusAccent
+    }
+    if state.signalHealth == .degraded {
+      guard isFullColor else { return .primary }
+      return isLuminanceReduced ? Self.cautionAmber.opacity(0.74) : Self.cautionAmber
+    }
+    return secondaryText
   }
 
   // MARK: - Mini-Radar Tokens
@@ -217,7 +234,7 @@ enum AnchorLiveActivityPresentation {
     for state: AnchorLiveActivityAttributes.ContentState
   ) -> String {
     switch state.watchStatus {
-    case .dragging:
+    case .alarm:
       return "exclamationmark.triangle.fill"
     case .droppedPendingPosition:
       return "location.slash.fill"
@@ -238,8 +255,15 @@ enum AnchorLiveActivityPresentation {
     for state: AnchorLiveActivityAttributes.ContentState
   ) -> LocalizedStringKey {
     switch state.watchStatus {
-    case .dragging:
-      return state.isMuted ? "DRAGGING — Siren muted" : "DRAGGING"
+    case .alarm(let reason):
+      switch reason {
+      case .poorAccuracy:
+        return state.isMuted ? "GPS DEGRADED — Siren muted" : "GPS DEGRADED"
+      case .gpsSignalLost:
+        return state.isMuted ? "GPS LOST — Siren muted" : "GPS LOST"
+      case .distanceExceeded, .debugSimulation:
+        return state.isMuted ? "DRAGGING — Siren muted" : "DRAGGING"
+      }
     case .armed:
       return "ANCHOR WATCH"
     case .dropped, .droppedPendingPosition:
@@ -253,8 +277,15 @@ enum AnchorLiveActivityPresentation {
     isStale: Bool
   ) -> LocalizedStringKey {
     switch state.watchStatus {
-    case .dragging:
-      return "DRAGGING"
+    case .alarm(let reason):
+      switch reason {
+      case .poorAccuracy:
+        return "GPS DEGRADED"
+      case .gpsSignalLost:
+        return "GPS LOST"
+      case .distanceExceeded, .debugSimulation:
+        return "DRAGGING"
+      }
     case .dropped, .droppedPendingPosition:
       return isStale ? "Display paused" : "ANCHOR DROPPED"
     case .armed:
@@ -268,8 +299,15 @@ enum AnchorLiveActivityPresentation {
     for state: AnchorLiveActivityAttributes.ContentState
   ) -> LocalizedStringKey {
     switch state.watchStatus {
-    case .dragging:
-      return "DRAGGING"
+    case .alarm(let reason):
+      switch reason {
+      case .poorAccuracy:
+        return "GPS DEGRADED"
+      case .gpsSignalLost:
+        return "GPS LOST"
+      case .distanceExceeded, .debugSimulation:
+        return "DRAGGING"
+      }
     case .armed:
       return "ANCHOR WATCH"
     case .dropped, .droppedPendingPosition:
@@ -281,13 +319,13 @@ enum AnchorLiveActivityPresentation {
   static func staleBannerText(
     for watchStatus: AnchorLiveActivityAttributes.ContentState.WatchStatus
   ) -> LocalizedStringKey {
-    watchStatus.isArmedOrDragging
+    watchStatus.isArmedOrAlarming
       ? "Display paused — open Sillage (watch active)"
       : "Display paused — open Sillage (alarm off)"
   }
 
-  static func dragReasonText(
-    for reason: AnchorLiveActivityAttributes.ContentState.DragReason
+  static func alarmReasonText(
+    for reason: AnchorLiveActivityAttributes.ContentState.AlarmReason
   ) -> LocalizedStringKey {
     switch reason {
     case .distanceExceeded:
@@ -301,13 +339,13 @@ enum AnchorLiveActivityPresentation {
     }
   }
 
-  /// Contextual secondary status message (drag reason, alarm-off reminder, signal health, or caution zone).
+  /// Contextual secondary status message (alarm reason, alarm-off reminder, signal health, or caution zone).
   static func secondaryStatusText(
     for state: AnchorLiveActivityAttributes.ContentState
   ) -> LocalizedStringKey? {
     switch state.watchStatus {
-    case .dragging(let reason):
-      return dragReasonText(for: reason)
+    case .alarm(let reason):
+      return alarmReasonText(for: reason)
     case .droppedPendingPosition:
       return state.signalHealth == .degraded ? "GPS degraded" : "Waiting for GPS"
     case .dropped:
@@ -335,8 +373,15 @@ enum AnchorLiveActivityPresentation {
     for state: AnchorLiveActivityAttributes.ContentState
   ) -> LocalizedStringKey {
     switch state.watchStatus {
-    case .dragging:
-      return "Anchor dragging"
+    case .alarm(let reason):
+      switch reason {
+      case .poorAccuracy:
+        return "Anchor alarm, GPS degraded"
+      case .gpsSignalLost:
+        return "Anchor alarm, GPS lost"
+      case .distanceExceeded, .debugSimulation:
+        return "Anchor dragging"
+      }
     case .armed:
       return "Anchor watch"
     case .dropped:

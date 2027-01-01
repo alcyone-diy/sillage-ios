@@ -23,22 +23,11 @@ public struct AnchorAlarmView: View {
   public init() {}
   
   private var isArmed: Bool {
-    if case .armed = viewModel.state { return true }
-    return false
+    viewModel.state.isArmedOrAlarming
   }
-  
-  private var isDragging: Bool {
-    if case .armed(let dragging) = viewModel.state { return dragging }
-    return false
-  }
-  
-  private var navigationTitleText: LocalizedStringKey {
-    switch viewModel.state {
-    case .setup: return "Anchor Setup"
-    case .droppedPendingPosition: return "Waiting for GPS..."
-    case .dropped: return "Anchor Dropped"
-    case .armed(let dragging): return dragging ? "DRAGGING ALERT" : "Alarm Armed"
-    }
+
+  private var isAlarmActive: Bool {
+    viewModel.state.isAlarm
   }
   
   public var body: some View {
@@ -64,7 +53,7 @@ public struct AnchorAlarmView: View {
     }
     .marineListBackground()
     .listSectionSpacing(.compact)
-    .navigationTitle(navigationTitleText)
+    .navigationTitle(viewModel.panelTitle)
     .navigationBarTitleDisplayMode(.inline)
     .onAppear {
       viewModel.isSetupModeActive = true
@@ -169,7 +158,7 @@ public struct AnchorAlarmView: View {
 
   private var hasPrimaryHeaderAlert: Bool {
     if case .droppedPendingPosition = viewModel.state { return true }
-    if isDragging && viewModel.triggerReasonDescription != nil { return true }
+    if isAlarmActive && viewModel.alarmReasonDescription != nil { return true }
     if viewModel.isSignalUncertain { return true }
     if let initialAcc = viewModel.initialAccuracy?.converted(to: .meters).value, initialAcc > 15.0 { return true }
     if viewModel.isGPSAccuracyDegraded && viewModel.gpsAccuracy != nil { return true }
@@ -204,7 +193,7 @@ public struct AnchorAlarmView: View {
         Text("Anchor dropped. Position will lock automatically on first GPS fix.")
           .multilineTextAlignment(.center)
       }
-    } else if isDragging, let reasonDesc = viewModel.triggerReasonDescription {
+    } else if isAlarmActive, let reasonDesc = viewModel.alarmReasonDescription {
       destructiveBanner {
         Image(systemName: "exclamationmark.triangle.fill")
         Text(reasonDesc)
@@ -360,7 +349,7 @@ public struct AnchorAlarmView: View {
           if let dist = viewModel.currentDistance {
             Text(dist.marineAnchorDistanceFormatted(locale: locale))
               .font(.system(.title, design: .default).monospacedDigit().bold())
-              .foregroundColor(isDragging ? marineTheme.colors.destructive : marineTheme.colors.primary)
+              .foregroundColor(viewModel.isDistanceExceeded ? marineTheme.colors.destructive : marineTheme.colors.primary)
               .frame(height: marineTheme.minTouchTarget)
           } else {
             Text(verbatim: "---")
@@ -491,10 +480,10 @@ public struct AnchorAlarmView: View {
           }
         )
         
-      case .armed:
+      case .armed, .alarm:
         adjustPositionButton
         
-        SlideActionButton(isDragging: isDragging, title: "SLIDE TO DISARM", action: {
+        SlideActionButton(isAlarmActive: isAlarmActive, title: "SLIDE TO DISARM", action: {
           Logger.anchor.info("User requested to disarm alarm")
           viewModel.disarmAlarm()
         })
@@ -537,7 +526,7 @@ public struct AnchorAlarmView: View {
 fileprivate struct SlideActionButton: View {
   @Environment(\.marineTheme) private var marineTheme
 
-  var isDragging: Bool = false
+  var isAlarmActive: Bool = false
   var customTrackColor: Color?
   var customThumbColor: Color?
   var customTextColor: Color?
@@ -613,7 +602,7 @@ fileprivate struct SlideActionButton: View {
       }
     }
     .frame(height: marineTheme.minTouchTarget)
-    .phaseAnimator(isDragging ? [false, true] : [false]) { content, phase in
+    .phaseAnimator(isAlarmActive ? [false, true] : [false]) { content, phase in
       content
         .scaleEffect(phase ? 1.02 : 1.0)
         .opacity(phase ? 0.8 : 1.0)

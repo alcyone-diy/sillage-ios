@@ -10,19 +10,19 @@
 
 import Foundation
 
-/// Payload describing an active anchor-dragging alarm handed from `AnchorService`
+/// Payload describing an active anchor watch alarm handed from `AnchorService`
 /// to its injected alert orchestrator.
-nonisolated public struct AnchorDraggingAlertPayload: Sendable, Equatable {
-  public let reason: AnchorTriggerReason?
+nonisolated public struct AnchorAlarmAlertPayload: Sendable, Equatable {
+  public let reason: AnchorAlarmReason
   public let notificationTitle: String
   public let notificationBody: String
-  /// `true` when resuming a persisted `.dragging` watch across an app relaunch.
+  /// `true` when resuming a persisted `.alarm` watch across an app relaunch.
   /// Avoids duplicating a previously delivered local notification on the foreground/siren-only path
   /// while still using AlarmKit in the background and falling back to siren + notification on failure.
   public let isResumed: Bool
 
   public init(
-    reason: AnchorTriggerReason?,
+    reason: AnchorAlarmReason,
     notificationTitle: String,
     notificationBody: String,
     isResumed: Bool = false
@@ -47,11 +47,11 @@ public protocol AnchorAlertOrchestrating: AnyObject, Sendable {
   /// Pre-warms audio session resources when an anchor watch is armed.
   func prepareForWatch()
 
-  /// Triggers a dragging alarm alert through the active delivery channel.
-  func triggerDraggingAlert(_ payload: AnchorDraggingAlertPayload)
+  /// Triggers an anchor alarm alert through the active delivery channel.
+  func triggerAlarmAlert(_ payload: AnchorAlarmAlertPayload)
 
   /// Stops all active alarm outputs (siren, scheduled/alerting system alarm, and optionally notifications).
-  /// - Parameter clearNotifications: Pass `false` when defensively stopping residual alerts outside `.dragging`
+  /// - Parameter clearNotifications: Pass `false` when defensively stopping residual alerts outside `.alarm`
   ///   so unrelated notifications are preserved.
   func stopAllAlerts(clearNotifications: Bool)
 }
