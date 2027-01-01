@@ -171,8 +171,9 @@ final class AppEnvironment {
     readyWaiters.count
   }
 
-  /// Marks that a cold-launch `SilenceAnchorAlarmIntent` arrived before bootstrap completed.
-  /// Consumed deterministically when reaching `.ready` so persisted `.dragging` never schedules
+  /// Marks that a cold-launch Lock Screen silence command (`SilenceAnchorAlarmIntent` or
+  /// `anchorActionSilence` notification action) arrived before bootstrap completed.
+  /// Consumed deterministically when reaching `.ready` so persisted `.alarm` never schedules
   /// a phantom resumed AlarmKit alarm or siren blip ahead of the user's Stop action.
   func markPendingAnchorSilenceCommand() {
     hasPendingAnchorSilenceCommand = true
@@ -181,8 +182,9 @@ final class AppEnvironment {
   /// Awaits until `AppEnvironment` finishes bootstrapping and reaches `.ready`, returning its
   /// `AppContainer`. Returns `nil` if bootstrap fails (`.error`) or the awaiting task is cancelled.
   ///
-  /// Used by cold-launch `LiveActivityIntent` handlers (e.g. `SilenceAnchorAlarmIntent`) so
-  /// Lock Screen actions wait deterministically for `AnchorService` without racing bootstrap.
+  /// Used by cold-launch Lock Screen silence handlers (`SilenceAnchorAlarmIntent` and
+  /// `anchorActionSilence` notification responses) so actions wait deterministically for
+  /// `AnchorService` without racing bootstrap or letting iOS suspend the background process early.
   func waitUntilReady() async -> AppContainer? {
     switch state {
     case .ready(let container):
@@ -624,15 +626,16 @@ final class AppEnvironment {
       anchorService.silenceAlarm()
     }
 
-    // Consume any cold-launch `SilenceAnchorAlarmIntent` deterministically at `.ready` instead of
-    // merely skipping alert resumption: even if the intent's Task was cancelled before waking,
-    // the user's Stop is honored (`isMuted = true`, residual system alarms stopped) and we never
+    // Consume any cold-launch Lock Screen silence command (`SilenceAnchorAlarmIntent` or
+    // `anchorActionSilence` notification action) deterministically at `.ready` instead of merely
+    // skipping alert resumption: even if the handler's Task was cancelled before waking, the
+    // user's Stop is honored (`isMuted = true`, residual system alarms stopped) and we never
     // leave `status.isAlarm && !isMuted` silently un-alerted.
     let hadPendingSilence = self.hasPendingAnchorSilenceCommand
     self.hasPendingAnchorSilenceCommand = false
     if hadPendingSilence {
       if container.anchorService.status.isAlarm {
-        Logger.anchor.info("⚓️ Consuming pending cold-launch SilenceAnchorAlarmIntent before resuming alerts.")
+        Logger.anchor.info("⚓️ Consuming pending cold-launch anchor silence command before resuming alerts.")
         container.anchorService.silenceAlarm()
       } else {
         container.anchorAlertOrchestrator.stopAllAlerts(clearNotifications: false)

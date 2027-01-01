@@ -506,7 +506,7 @@ final class AnchorService {
   }
   
   /// Triggers a deferred persisted `.alarm` alert once `AppEnvironment` finishes bootstrapping
-  /// and confirms no cold-launch `SilenceAnchorAlarmIntent` is pending.
+  /// and confirms no cold-launch Lock Screen silence command is pending.
   func resumeAlarmAlertIfNeeded() {
     guard hasPendingDeferredAlarmAlert else { return }
     hasPendingDeferredAlarmAlert = false

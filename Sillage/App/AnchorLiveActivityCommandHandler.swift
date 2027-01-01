@@ -42,30 +42,44 @@ final class AnchorLiveActivityCommandHandler: AnchorLiveActivityCommandHandling 
       Logger.anchor.error("⚓️ SilenceAnchorAlarmIntent ignored: AppEnvironment is no longer available.")
       return
     }
+    await Self.silenceAnchorAlarm(in: environment, source: "SilenceAnchorAlarmIntent")
+  }
+
+  /// Shared Lock Screen / background anchor-silence sequence used by both
+  /// `SilenceAnchorAlarmIntent` and the `anchorActionSilence` notification action.
+  @MainActor
+  static func silenceAnchorAlarm(in environment: AppEnvironment, source: String) async {
     // Signal before awaiting bootstrap so `.ready` consumes the silence deterministically
     // without scheduling a phantom resumed AlarmKit alarm or siren blip during cold launch.
+    let markedPending: Bool
     switch environment.state {
     case .uninitialized, .bootstrapping:
       environment.markPendingAnchorSilenceCommand()
+      markedPending = true
     case .ready, .error:
-      break
+      markedPending = false
     }
+
     guard let container = await environment.waitUntilReady() else {
-      Logger.anchor.error("⚓️ SilenceAnchorAlarmIntent could not silence alarm: AppEnvironment did not reach ready state.")
+      Logger.anchor.error("⚓️ \(source, privacy: .public) could not silence alarm: AppEnvironment did not reach ready state.")
       return
     }
-    guard container.anchorService.status.isAlarm else {
-      Logger.anchor.info("⚓️ SilenceAnchorAlarmIntent ignored: anchor watch has no active alarm.")
-      // Flush current state so any stale Lock Screen Silence button clears before iOS suspends.
-      await container.anchorLiveActivityController.synchronizeCurrentState()
-      return
+
+    if container.anchorService.status.isAlarm {
+      if !container.anchorService.isMuted {
+        Logger.anchor.info("⚓️ \(source, privacy: .public) silencing anchor alarm.")
+        container.anchorService.silenceAlarm()
+      }
+    } else {
+      Logger.anchor.info("⚓️ \(source, privacy: .public) ignored: anchor watch has no active alarm.")
+      if !markedPending {
+        // Defensively stop any residual siren or system alarm without arming a hidden pre-mute.
+        container.anchorService.silenceAlarm()
+      }
     }
-    if !container.anchorService.isMuted {
-      Logger.anchor.info("⚓️ SilenceAnchorAlarmIntent silencing anchor alarm.")
-      container.anchorService.silenceAlarm()
-    }
-    // Await the ActivityKit update before returning from `perform()` so iOS does not suspend the
-    // background process while the Silence button is still shown on the Lock Screen.
+
+    // Await the ActivityKit update before returning to iOS so the background process is not
+    // suspended while the Lock Screen Live Activity still shows an active Silence button.
     await container.anchorLiveActivityController.synchronizeCurrentState()
   }
 }
