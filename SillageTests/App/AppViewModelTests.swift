@@ -50,24 +50,19 @@ final class AppViewModelTests: XCTestCase {
     XCTAssertEqual(viewModel.pendingNotificationIntent, .anchorDragging)
   }
 
-  func testSilenceActionNotificationDoesNotSetPendingIntent() {
+  func testSilenceActionNotificationNeverQueuesAsUINavigationIntent() {
     let viewModel = AppViewModel(preferencesService: MockPreferencesService())
     viewModel.isReady = true
-
     viewModel.handleNotification(identifier: NotificationIntent.anchorActionSilence.rawValue)
     XCTAssertNil(viewModel.pendingNotificationIntent)
-  }
 
-  func testSilenceActionExecutesImmediatelyWithoutDeferringWhenNotReady() {
-    let viewModel = AppViewModel(preferencesService: MockPreferencesService())
     viewModel.isReady = false
-
     viewModel.handleNotification(identifier: NotificationIntent.anchorActionSilence.rawValue)
     XCTAssertNil(viewModel.pendingNotificationIntent)
 
     viewModel.isReady = true
     viewModel.processDeferredIntent()
-    XCTAssertNil(viewModel.pendingNotificationIntent, "Silence action must execute immediately in background and never queue as a deferred UI intent")
+    XCTAssertNil(viewModel.pendingNotificationIntent, "Non-UI silence action must never queue as a UI navigation intent")
   }
 
   func testOtherNotificationSetsPendingIntent() {

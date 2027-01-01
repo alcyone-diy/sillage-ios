@@ -32,7 +32,6 @@ public struct CoordinateWrapper: Identifiable, Hashable, Equatable {
 final class AppViewModel {
   private var preferencesService: PreferencesServiceProtocol
   private let chartImportService: ChartImportService
-  private let anchorService: AnchorService?
   private let magneticDeclinationService: MagneticDeclinationService
 
   var importError: ChartImportError?
@@ -69,12 +68,10 @@ final class AppViewModel {
   init(
     preferencesService: PreferencesServiceProtocol,
     chartImportService: ChartImportService? = nil,
-    anchorService: AnchorService? = nil,
     magneticDeclinationService: MagneticDeclinationService
   ) {
     self.preferencesService = preferencesService
     self.chartImportService = chartImportService ?? ChartImportService()
-    self.anchorService = anchorService
     self.magneticDeclinationService = magneticDeclinationService
     self.isGloveModeEnabled = preferencesService.gloveModeEnabled
   }
@@ -163,12 +160,9 @@ final class AppViewModel {
 
   @MainActor
   private func dispatchIntent(_ intent: NotificationIntent) {
-    // CRITICAL MARINE SAFETY: Lock-screen / background silence actions must cut the anchor siren
-    // immediately as soon as services are ready, even when no UI scene has mounted (`isReady == false`).
-    if intent == .anchorActionSilence {
-      executeIntent(intent)
-      return
-    }
+    // Non-UI background silence actions are owned exclusively by `AnchorSilenceCommandCoordinator`
+    // via `AppDelegate.handleNotificationResponse`; never queue them as UI navigation intents.
+    guard intent != .anchorActionSilence else { return }
     if isReady {
       executeIntent(intent)
     } else {
@@ -186,11 +180,6 @@ final class AppViewModel {
   
   @MainActor
   private func executeIntent(_ intent: NotificationIntent) {
-    if intent == .anchorActionSilence {
-      Logger.anchor.info("⚓️ Silence action handled by AppViewModel.")
-      anchorService?.silenceAlarm()
-      return
-    }
     self.pendingNotificationIntent = intent
   }
 

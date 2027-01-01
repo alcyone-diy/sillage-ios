@@ -214,33 +214,31 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
   func routeNotificationIdentifier(_ targetIdentifier: String) {
     if case .ready(let container) = environment.state {
       container.appViewModel.handleNotification(identifier: targetIdentifier)
-    } else if targetIdentifier == NotificationIntent.anchorActionSilence.rawValue {
-      // Never defer a Lock Screen silence into `pendingNotificationID`, which would run only
-      // after `resumeAlarmAlertIfNeeded()` has already re-triggered a phantom siren / AlarmKit alarm.
-      switch environment.state {
-      case .uninitialized, .bootstrapping:
-        environment.markPendingAnchorSilenceCommand()
-      case .ready, .error:
-        break
-      }
     } else {
       pendingNotificationID = targetIdentifier
     }
   }
 
   /// Resolves a `UNNotificationResponse` on `@MainActor`.
-  /// Non-foreground `anchorActionSilence` actions await bootstrap and Live Activity synchronization
-  /// before returning so iOS cannot suspend the background process mid-bootstrap or leave a stale
-  /// Lock Screen Silence button.
+  /// - Ignores `UNNotificationDismissActionIdentifier` so swiping away a `.customDismissAction`
+  ///   notification never queues an unwanted panel navigation.
+  /// - Routes `anchorActionSilence` through `AnchorSilenceCommandCoordinator` so iOS keeps the
+  ///   background process alive across bootstrap and Live Activity synchronization.
   func handleNotificationResponse(identifier: String, actionIdentifier: String) async {
-    let targetIdentifier = (actionIdentifier != UNNotificationDefaultActionIdentifier && actionIdentifier != UNNotificationDismissActionIdentifier) ? actionIdentifier : identifier
+    guard actionIdentifier != UNNotificationDismissActionIdentifier else { return }
+
+    let targetIdentifier = (actionIdentifier != UNNotificationDefaultActionIdentifier)
+      ? actionIdentifier
+      : identifier
+
     if targetIdentifier == NotificationIntent.anchorActionSilence.rawValue {
-      await AnchorLiveActivityCommandHandler.silenceAnchorAlarm(
+      await AnchorSilenceCommandCoordinator.silenceAnchorAlarm(
         in: environment,
         source: "LockScreenNotificationSilenceAction"
       )
       return
     }
+
     routeNotificationIdentifier(targetIdentifier)
   }
 

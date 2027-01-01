@@ -437,7 +437,6 @@ final class AppEnvironment {
     let appViewModel = AppViewModel(
       preferencesService: preferencesService,
       chartImportService: ChartImportService(chartStorageService: chartStorageService),
-      anchorService: anchorService,
       magneticDeclinationService: self.magneticDeclinationService
     )
 
@@ -629,17 +628,12 @@ final class AppEnvironment {
     // Consume any cold-launch Lock Screen silence command (`SilenceAnchorAlarmIntent` or
     // `anchorActionSilence` notification action) deterministically at `.ready` instead of merely
     // skipping alert resumption: even if the handler's Task was cancelled before waking, the
-    // user's Stop is honored (`isMuted = true`, residual system alarms stopped) and we never
-    // leave `status.isAlarm && !isMuted` silently un-alerted.
+    // persisted alarm is silenced cleanly while any brand-new live alarm or drag escalation that
+    // fired during bootstrap `await`s remains unmuted (`SAFETY_INVARIANTS.md` §1).
     let hadPendingSilence = self.hasPendingAnchorSilenceCommand
     self.hasPendingAnchorSilenceCommand = false
     if hadPendingSilence {
-      if container.anchorService.status.isAlarm {
-        Logger.anchor.info("⚓️ Consuming pending cold-launch anchor silence command before resuming alerts.")
-        container.anchorService.silenceAlarm()
-      } else {
-        container.anchorAlertOrchestrator.stopAllAlerts(clearNotifications: false)
-      }
+      container.anchorService.consumePendingColdLaunchSilence()
     } else {
       container.anchorService.resumeAlarmAlertIfNeeded()
     }

@@ -505,6 +505,26 @@ final class AnchorService {
     notifyStateChange()
   }
   
+  /// Consumes a cold-launch Lock Screen silence command (`SilenceAnchorAlarmIntent` or
+  /// `anchorActionSilence`) once `AppEnvironment` reaches `.ready`.
+  ///
+  /// Only silences when the active `.alarm` is still the persisted deferred alarm from disk
+  /// (`hasPendingDeferredAlarmAlert == true`). If a brand-new live alarm or `.distanceExceeded`
+  /// escalation triggered during bootstrap `await`s (`hasPendingDeferredAlarmAlert == false`),
+  /// it is left unmuted so a stale Lock Screen tap can never suppress a fresh drag alarm
+  /// (`SAFETY_INVARIANTS.md` §1).
+  func consumePendingColdLaunchSilence() {
+    if hasPendingDeferredAlarmAlert {
+      Logger.anchor.info("⚓️ Consuming pending cold-launch anchor silence command before resuming alerts.")
+      silenceAlarm()
+    } else if !status.isAlarm {
+      Logger.anchor.info("⚓️ Consuming pending cold-launch anchor silence command outside .alarm; stopping residual alerts without muting.")
+      alertOrchestrator.stopAllAlerts(clearNotifications: false)
+    } else {
+      Logger.anchor.notice("[ANCHOR_ALARM] ⚓️ Skipping pending cold-launch silence: a fresh live alarm triggered during bootstrap (status: \(self.status.logLabel, privacy: .public), isMuted: \(self.isMuted, privacy: .public)).")
+    }
+  }
+
   /// Triggers a deferred persisted `.alarm` alert once `AppEnvironment` finishes bootstrapping
   /// and confirms no cold-launch Lock Screen silence command is pending.
   func resumeAlarmAlertIfNeeded() {

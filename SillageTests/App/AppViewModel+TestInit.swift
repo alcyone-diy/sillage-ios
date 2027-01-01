@@ -17,13 +17,11 @@ extension AppViewModel {
   @MainActor
   convenience init(
     preferencesService: PreferencesServiceProtocol,
-    chartImportService: ChartImportService? = nil,
-    anchorService: AnchorService? = nil
+    chartImportService: ChartImportService? = nil
   ) {
     self.init(
       preferencesService: preferencesService,
       chartImportService: chartImportService,
-      anchorService: anchorService,
       magneticDeclinationService: MagneticDeclinationService()
     )
   }
