@@ -130,10 +130,8 @@ final class AnchorViewModel {
     status.alarmReason
   }
   
-  var isGPSAccuracyDegraded: Bool {
-    guard let accuracy = gpsAccuracy else { return false }
-    return accuracy > Measurement(value: 15.0, unit: .meters)
-  }
+  /// Single source of truth for the non-alarm amber accuracy warning banner threshold on `AnchorAlarmView`.
+  static let degradedAccuracyBannerThreshold = Measurement<UnitLength>(value: 15.0, unit: .meters)
 
   /// `true` only when the active anchor alarm is a physical distance violation (or debug drag
   /// simulation), so GPS-only alarms (`.poorAccuracy`, `.gpsSignalLost`) do not color an in-circle

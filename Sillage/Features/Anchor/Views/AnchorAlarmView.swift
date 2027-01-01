@@ -156,26 +156,71 @@ public struct AnchorAlarmView: View {
     return nil
   }
 
-  private var hasPrimaryHeaderAlert: Bool {
-    if case .droppedPendingPosition = viewModel.state { return true }
-    if isAlarmActive && viewModel.alarmReasonDescription != nil { return true }
-    if viewModel.isSignalUncertain { return true }
-    if let initialAcc = viewModel.initialAccuracy?.converted(to: .meters).value, initialAcc > 15.0 { return true }
-    if viewModel.isGPSAccuracyDegraded && viewModel.gpsAccuracy != nil { return true }
-    if viewModel.anchorDropError != nil { return true }
-    return false
+  enum PrimaryHeaderAlert: Equatable {
+    case pendingPosition
+    case activeAlarm(String)
+    case signalUncertain
+    case degradedInitialDrop(Measurement<UnitLength>)
+    case degradedLiveGPS(Measurement<UnitLength>)
+    case dropError(String)
+  }
+
+  private var resolvedPrimaryHeaderAlert: PrimaryHeaderAlert? {
+    Self.resolvePrimaryHeaderAlert(
+      state: viewModel.state,
+      alarmReasonDescription: viewModel.alarmReasonDescription,
+      isSignalUncertain: viewModel.isSignalUncertain,
+      initialAccuracy: viewModel.initialAccuracy,
+      gpsAccuracy: viewModel.gpsAccuracy,
+      anchorDropError: viewModel.anchorDropError
+    )
+  }
+
+  static func resolvePrimaryHeaderAlert(
+    state: AnchorPresentationState,
+    alarmReasonDescription: String?,
+    isSignalUncertain: Bool,
+    initialAccuracy: Measurement<UnitLength>?,
+    gpsAccuracy: Measurement<UnitLength>?,
+    anchorDropError: String?
+  ) -> PrimaryHeaderAlert? {
+    if case .droppedPendingPosition = state {
+      return .pendingPosition
+    }
+    if state.isAlarm, let reasonDesc = alarmReasonDescription {
+      return .activeAlarm(reasonDesc)
+    }
+    if isSignalUncertain {
+      return .signalUncertain
+    }
+    // Warn about degraded drop accuracy only while `.dropped` (before arming), when the skipper can still
+    // adjust the anchor position or guard radius; once armed, avoid permanent alert fatigue and let live GPS
+    // accuracy warnings surface instead of being masked by historical drop accuracy.
+    if state == .dropped,
+       let initialAcc = initialAccuracy,
+       initialAcc > AnchorViewModel.degradedAccuracyBannerThreshold {
+      return .degradedInitialDrop(initialAcc)
+    }
+    if let accuracy = gpsAccuracy,
+       accuracy > AnchorViewModel.degradedAccuracyBannerThreshold {
+      return .degradedLiveGPS(accuracy)
+    }
+    if let error = anchorDropError {
+      return .dropError(error)
+    }
+    return nil
   }
 
   private var hasHeaderAlerts: Bool {
-    hasPrimaryHeaderAlert || notificationCapabilityWarning != nil
+    resolvedPrimaryHeaderAlert != nil || notificationCapabilityWarning != nil
   }
 
   @ViewBuilder
   private var headerSection: some View {
     if hasHeaderAlerts {
       VStack(spacing: MarineTheme.Spacing.small) {
-        if hasPrimaryHeaderAlert {
-          primaryHeaderAlert
+        if let alert = resolvedPrimaryHeaderAlert {
+          primaryHeaderAlertView(for: alert)
         }
         if let capabilityWarning = notificationCapabilityWarning {
           notificationCapabilityBanner(for: capabilityWarning)
@@ -185,21 +230,22 @@ public struct AnchorAlarmView: View {
   }
 
   @ViewBuilder
-  private var primaryHeaderAlert: some View {
-    if case .droppedPendingPosition = viewModel.state {
+  private func primaryHeaderAlertView(for alert: PrimaryHeaderAlert) -> some View {
+    switch alert {
+    case .pendingPosition:
       warningBanner {
         ProgressView()
           .tint(marineTheme.colors.warning)
         Text("Anchor dropped. Position will lock automatically on first GPS fix.")
           .multilineTextAlignment(.center)
       }
-    } else if isAlarmActive, let reasonDesc = viewModel.alarmReasonDescription {
+    case .activeAlarm(let reasonDesc):
       destructiveBanner {
         Image(systemName: "exclamationmark.triangle.fill")
         Text(reasonDesc)
           .multilineTextAlignment(.center)
       }
-    } else if viewModel.isSignalUncertain {
+    case .signalUncertain:
       // Discreet pre-alarm hint: the silence alarm is still pending, so no siren and no destructive colors.
       warningBanner {
         ProgressView()
@@ -207,20 +253,20 @@ public struct AnchorAlarmView: View {
         Text("Waiting for GPS fix. Alarm will sound if the signal is not restored.")
           .multilineTextAlignment(.center)
       }
-    } else if let initialAcc = viewModel.initialAccuracy, initialAcc.converted(to: .meters).value > 15.0 {
+    case .degradedInitialDrop(let initialAcc):
       warningBanner {
         Image(systemName: "info.circle.fill")
           .foregroundStyle(marineTheme.colors.warning)
         Text("Anchor dropped with degraded accuracy (±\(initialAcc.marineAnchorDistanceFormatted(locale: locale)))")
           .multilineTextAlignment(.center)
       }
-    } else if viewModel.isGPSAccuracyDegraded, let accuracy = viewModel.gpsAccuracy {
+    case .degradedLiveGPS(let accuracy):
       warningBanner {
         Image(systemName: "exclamationmark.triangle.fill")
           .foregroundStyle(marineTheme.colors.warning)
         Text("GPS: \(accuracy.marineAnchorDistanceFormatted(locale: locale))")
       }
-    } else if let error = viewModel.anchorDropError {
+    case .dropError(let error):
       destructiveBanner {
         Image(systemName: "exclamationmark.triangle.fill")
         Text(error)

@@ -1024,6 +1024,80 @@ final class AnchorServiceTests: XCTestCase {
     // Verify distance recalculated immediately
     XCTAssertNotNil(service.currentDistance)
   }
+
+  func testAnchorService_armingClearsInitialAccuracy_andDoesNotRestoreOnDisarm() async throws {
+    let degradedFix = NavigationFix(
+      coordinate: CLLocationCoordinate2D(latitude: 45.0, longitude: -1.0),
+      horizontalAccuracy: Measurement(value: 25.0, unit: .meters),
+      courseOverGround: nil,
+      courseOverGroundAccuracy: nil,
+      speedOverGround: nil,
+      speedOverGroundAccuracy: nil,
+      timestamp: Date()
+    )
+
+    // 1. Drop with degraded accuracy -> initialAccuracy is preserved before arming.
+    service.drop(
+      coordinate: degradedFix.coordinate,
+      radius: Measurement(value: 100, unit: .meters),
+      initialAccuracy: degradedFix.horizontalAccuracy
+    )
+    mockGPS.simulateFix(degradedFix)
+    try await waitFor { service.gpsAccuracy == degradedFix.horizontalAccuracy }
+    XCTAssertEqual(service.activeWatch?.initialAccuracy, degradedFix.horizontalAccuracy)
+
+    // 2. Arming validates the anchor point and clears initialAccuracy even while live GPS is degraded.
+    service.arm(coordinate: degradedFix.coordinate, radius: Measurement(value: 100, unit: .meters))
+    XCTAssertEqual(service.status, .armed)
+    XCTAssertNil(service.activeWatch?.initialAccuracy)
+    XCTAssertNil(mockStateStore.loadSession().activeWatch?.initialAccuracy)
+
+    // 3. Disarming back to .dropped must not resurface the pre-arm degraded-drop warning.
+    service.disarm()
+    XCTAssertEqual(service.status, .dropped)
+    XCTAssertNil(service.activeWatch?.initialAccuracy)
+    XCTAssertNil(mockStateStore.loadSession().activeWatch?.initialAccuracy)
+  }
+
+  func testAnchorService_disarmClearsLegacyPersistedInitialAccuracy_preservingCreatedAtAndSwingHistory() async throws {
+    let originalCreatedAt = Date(timeIntervalSince1970: 1_700_000_000)
+    let swingPoint = AnchorSwingPoint(
+      coordinate: CLLocationCoordinate2D(latitude: 45.0001, longitude: -1.0001),
+      timestamp: originalCreatedAt.addingTimeInterval(60)
+    )
+    let legacyWatch = AnchorWatch(
+      coordinate: CLLocationCoordinate2D(latitude: 45.0, longitude: -1.0),
+      radius: Measurement(value: 80, unit: .meters),
+      initialAccuracy: Measurement(value: 25, unit: .meters),
+      createdAt: originalCreatedAt,
+      swingHistory: [swingPoint]
+    )
+    let legacyStore = MockAnchorStateStore()
+    legacyStore.saveSession(AnchorSessionData(activeWatch: legacyWatch, status: .armed))
+
+    let restoredService = AnchorService(
+      positioningService: mockGPS,
+      preferencesService: mockPrefs,
+      notificationService: mockNotif,
+      permissionService: mockPermission,
+      backgroundMonitoringService: mockMonitoring,
+      alarmAudioService: mockAudio,
+      stateStore: legacyStore
+    )
+    XCTAssertEqual(restoredService.status, .armed)
+    XCTAssertEqual(restoredService.activeWatch?.initialAccuracy, Measurement(value: 25, unit: .meters))
+
+    restoredService.disarm()
+    XCTAssertEqual(restoredService.status, .dropped)
+    XCTAssertNil(restoredService.activeWatch?.initialAccuracy)
+    XCTAssertEqual(restoredService.activeWatch?.createdAt, originalCreatedAt)
+    XCTAssertEqual(restoredService.activeWatch?.swingHistory, [swingPoint])
+
+    let persistedWatch = legacyStore.loadSession().activeWatch
+    XCTAssertNil(persistedWatch?.initialAccuracy)
+    XCTAssertEqual(persistedWatch?.createdAt, originalCreatedAt)
+    XCTAssertEqual(persistedWatch?.swingHistory, [swingPoint])
+  }
   
   func testAnchorService_adjustAnchorPosition_whenArmed_maintainsArmedStatus_andRecalculatesDistance() async throws {
     let anchorCoord = CLLocationCoordinate2D(latitude: 45.0, longitude: -1.0)

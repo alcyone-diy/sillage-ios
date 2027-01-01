@@ -395,12 +395,13 @@ final class AnchorService {
     Logger.anchor.info("⚓️ Arming anchor watch at (\(coordinate.latitude, privacy: .public), \(coordinate.longitude, privacy: .public)). Radius: \(radius.value, privacy: .public) \(radius.unit.symbol, privacy: .public)")
     consecutiveFixesInsideCircle = 0
     
-    let initialAcc = activeWatch?.initialAccuracy ?? gpsAccuracy
+    // Arming explicitly acknowledges and validates the dropped anchor position, so clear `initialAccuracy`
+    // (same as manual adjustment) to prevent the pre-arm degraded-drop banner from reappearing on disarm.
     let currentHistory = activeWatch?.swingHistory ?? []
     let watch = AnchorWatch(
       coordinate: coordinate,
       radius: radius,
-      initialAccuracy: initialAcc,
+      initialAccuracy: nil,
       swingHistory: currentHistory
     )
     self.activeWatch = watch
@@ -430,6 +431,17 @@ final class AnchorService {
     Logger.anchor.info("⚓️ Disarming anchor watch (reverting to dropped state).")
     consecutiveFixesInsideCircle = 0
     
+    // Also clear any legacy persisted `initialAccuracy` from an already-armed session saved before arming
+    // began clearing it, so disarming never resurfaces the pre-arm degraded-drop banner.
+    if let watch = activeWatch, watch.initialAccuracy != nil {
+      self.activeWatch = AnchorWatch(
+        coordinate: watch.coordinate,
+        radius: watch.radius,
+        initialAccuracy: nil,
+        createdAt: watch.createdAt,
+        swingHistory: watch.swingHistory
+      )
+    }
     self.status = .dropped
     self.isMuted = false
     self.hasPendingDeferredAlarmAlert = false
