@@ -37,15 +37,49 @@ public struct VitalTelemetryHUD: View {
   @State private var hintTask: Task<Void, Never>? = nil
   @State private var containerWidth: CGFloat = 0
 
+  /// When `true`, immediately dismisses the reset confirmation dialog, clears the edit hint,
+  /// and closes edit mode without hiding the HUD itself. When `false`, the HUD behaves normally.
+  private let isSuppressed: Bool
   private let onMetricTapped: ((TelemetryMetric) -> Void)?
   private let onEditModeOpened: (() -> Void)?
 
+  /// - Parameter isSuppressed: When `true`, immediately dismisses the reset confirmation dialog,
+  ///   clears the edit hint, and closes edit mode without hiding the HUD itself; when `false`,
+  ///   the HUD behaves normally.
   public init(
+    isSuppressed: Bool = false,
     onMetricTapped: ((TelemetryMetric) -> Void)? = nil,
     onEditModeOpened: (() -> Void)? = nil
   ) {
+    self.isSuppressed = isSuppressed
     self.onMetricTapped = onMetricTapped
     self.onEditModeOpened = onEditModeOpened
+  }
+
+  /// Yields immediately on the same render pass when a critical full-screen alert is active so the
+  /// root-hosted confirmation dialog never blocks UIKit from presenting `AnchorAlertView`.
+  nonisolated static func isResetConfirmationPresented(
+    showResetConfirmation: Bool,
+    isSuppressed: Bool
+  ) -> Bool {
+    !isSuppressed && showResetConfirmation
+  }
+
+  private var resetConfirmationBinding: Binding<Bool> {
+    let isShown = Self.isResetConfirmationPresented(
+      showResetConfirmation: showResetConfirmation,
+      isSuppressed: isSuppressed
+    )
+    return Binding(
+      get: { isShown },
+      set: { newValue in
+        if !newValue && showResetConfirmation {
+          showResetConfirmation = false
+        } else if newValue && !isSuppressed {
+          showResetConfirmation = true
+        }
+      }
+    )
   }
 
   /// Smallest change of the measured width that is stored in `containerWidth`.
@@ -138,7 +172,6 @@ public struct VitalTelemetryHUD: View {
       guard Self.shouldUpdateContainerWidth(from: containerWidth, to: newWidth) else { return }
       containerWidth = newWidth
     }
-    .animation(.spring(), value: isEditingHUD)
     .animation(.default, value: activeMetrics)
     .sensoryFeedback(.selection, trigger: displayedMetrics)
     // The dragged copy is drawn here, above the card and the tray: the tray's scroll view would clip it.
@@ -146,11 +179,25 @@ public struct VitalTelemetryHUD: View {
     .overlay { dragPreviewView }
     .coordinateSpace(TelemetryHUDDragDrop.coordinateSpace)
     .sensoryFeedback(.impact(weight: .light), trigger: dragPreview?.id) { _, newID in newID != nil }
-    .confirmationDialog("Reset instruments to default?", isPresented: $showResetConfirmation, titleVisibility: .visible) {
+    .confirmationDialog("Reset instruments to default?", isPresented: resetConfirmationBinding, titleVisibility: .visible) {
       Button("Reset to Default", role: .destructive) {
         preferencesService.activeTelemetryMetrics = PreferencesService.defaultTelemetryMetrics
       }
       Button("Cancel", role: .cancel) {}
+    }
+    .onChange(of: isSuppressed, initial: true) { _, suppressed in
+      guard suppressed else { return }
+      if showResetConfirmation {
+        showResetConfirmation = false
+      }
+      if showEditHint || hintTask != nil {
+        hintTask?.cancel()
+        hintTask = nil
+        showEditHint = false
+      }
+      if isEditingHUD {
+        closeEditMode(animated: false)
+      }
     }
   }
 
@@ -182,6 +229,7 @@ public struct VitalTelemetryHUD: View {
           openEditMode()
         }
         Button("Reset to Default", systemImage: "arrow.counterclockwise", role: .destructive) {
+          guard !isSuppressed else { return }
           showResetConfirmation = true
         }
       }
@@ -454,7 +502,7 @@ public struct VitalTelemetryHUD: View {
   }
 
   private func openEditMode() {
-    guard !isEditingHUD else { return }
+    guard !isEditingHUD, !isSuppressed else { return }
     onEditModeOpened?()
     withAnimation(.spring()) {
       isEditingHUD = true
@@ -463,13 +511,21 @@ public struct VitalTelemetryHUD: View {
     }
   }
 
-  private func closeEditMode() {
+  private func closeEditMode(animated: Bool = true) {
     dragPreview = nil
     pendingOrder = nil
     hoveredCellID = nil
     isTrayTargeted = false
-    withAnimation(.spring()) {
-      isEditingHUD = false
+    if animated {
+      withAnimation(.spring()) {
+        isEditingHUD = false
+      }
+    } else {
+      var transaction = Transaction()
+      transaction.disablesAnimations = true
+      withTransaction(transaction) {
+        isEditingHUD = false
+      }
     }
   }
 

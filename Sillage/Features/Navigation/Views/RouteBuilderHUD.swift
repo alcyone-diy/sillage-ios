@@ -20,12 +20,69 @@ public struct RouteBuilderHUD: View {
   @Environment(\.physicalSafeArea) private var physicalSafeArea
   @Environment(\.windowControlsTopInset) private var windowControlsTopInset
 
+  /// When `true`, immediately dismisses the "Discard Route?" and save-error alerts while keeping
+  /// any route points already placed. When `false`, those alerts present normally.
+  private let isSuppressed: Bool
+
   @State private var showDiscardConfirmation = false
   /// Bumped on every rejected "Add Point" so the haptic and the transient warning fire even on repeated rejections.
   @State private var duplicateRejectionCount = 0
   @State private var isDuplicateWarningVisible = false
 
-  public init() {}
+  /// - Parameter isSuppressed: When `true`, immediately dismisses the "Discard Route?" and
+  ///   save-error alerts while keeping any route points already placed; when `false`, those alerts
+  ///   present normally.
+  public init(isSuppressed: Bool = false) {
+    self.isSuppressed = isSuppressed
+  }
+
+  /// Yields immediately on the same render pass when a critical full-screen alert is active so
+  /// root-hosted route-builder alerts never block UIKit from presenting `AnchorAlertView`.
+  nonisolated static func isDiscardConfirmationPresented(
+    showDiscardConfirmation: Bool,
+    isSuppressed: Bool
+  ) -> Bool {
+    !isSuppressed && showDiscardConfirmation
+  }
+
+  nonisolated static func isSaveErrorAlertPresented(
+    hasSaveError: Bool,
+    isSuppressed: Bool
+  ) -> Bool {
+    !isSuppressed && hasSaveError
+  }
+
+  private var discardConfirmationBinding: Binding<Bool> {
+    let isShown = Self.isDiscardConfirmationPresented(
+      showDiscardConfirmation: showDiscardConfirmation,
+      isSuppressed: isSuppressed
+    )
+    return Binding(
+      get: { isShown },
+      set: { newValue in
+        if !newValue && showDiscardConfirmation {
+          showDiscardConfirmation = false
+        } else if newValue && !isSuppressed {
+          showDiscardConfirmation = true
+        }
+      }
+    )
+  }
+
+  private func saveErrorAlertBinding(for builder: RouteBuilderViewModel) -> Binding<Bool> {
+    let isShown = Self.isSaveErrorAlertPresented(
+      hasSaveError: builder.saveError != nil,
+      isSuppressed: isSuppressed
+    )
+    return Binding(
+      get: { isShown },
+      set: { newValue in
+        if !newValue && builder.saveError != nil {
+          builder.saveError = nil
+        }
+      }
+    )
+  }
 
   public var body: some View {
     let builder = chartViewModel.routeBuilderViewModel
@@ -76,7 +133,7 @@ public struct RouteBuilderHUD: View {
       guard !Task.isCancelled else { return }
       isDuplicateWarningVisible = false
     }
-    .alert("Discard Route?", isPresented: $showDiscardConfirmation) {
+    .alert("Discard Route?", isPresented: discardConfirmationBinding) {
       Button("Discard", role: .destructive) {
         builder.cancel()
       }
@@ -86,14 +143,20 @@ public struct RouteBuilderHUD: View {
     }
     .alert(
       "Unable to Save Route",
-      isPresented: Binding(
-        get: { builder.saveError != nil },
-        set: { if !$0 { builder.saveError = nil } }
-      )
+      isPresented: saveErrorAlertBinding(for: builder)
     ) {
       Button("OK", role: .cancel) { }
     } message: {
       Text(builder.saveError?.localizedDescription ?? "")
+    }
+    .onChange(of: isSuppressed, initial: true) { _, suppressed in
+      guard suppressed else { return }
+      if showDiscardConfirmation {
+        showDiscardConfirmation = false
+      }
+      if builder.saveError != nil {
+        builder.saveError = nil
+      }
     }
   }
 
@@ -101,6 +164,7 @@ public struct RouteBuilderHUD: View {
 
   /// Asks for confirmation only when there is something to lose.
   private func requestCancel(_ builder: RouteBuilderViewModel) {
+    guard !isSuppressed else { return }
     if builder.points.isEmpty {
       builder.cancel()
     } else {

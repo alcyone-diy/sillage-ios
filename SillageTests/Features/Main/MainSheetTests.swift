@@ -248,4 +248,75 @@ struct MainSheetTests {
       #expect(ContentView.shouldDispatchNotificationIntent(intent, isAnchorAlertPresented: false) == true)
     }
   }
+
+  @Test
+  func rootHUDConfirmationAndAlertsYieldImmediatelyWhenAnchorAlertIsActive() {
+    let silencedAlertActive = ContentView.isAnchorAlertPresented(status: .dragging, isAlertSilenced: true)
+    let activeAlert = ContentView.isAnchorAlertPresented(status: .dragging, isAlertSilenced: false)
+
+    // 1. VitalTelemetryHUD reset confirmation dialog yields on the same render pass as `AnchorAlertView`.
+    #expect(
+      VitalTelemetryHUD.isResetConfirmationPresented(
+        showResetConfirmation: true,
+        isSuppressed: silencedAlertActive
+      ) == true
+    )
+    #expect(
+      VitalTelemetryHUD.isResetConfirmationPresented(
+        showResetConfirmation: true,
+        isSuppressed: activeAlert
+      ) == false
+    )
+    #expect(
+      VitalTelemetryHUD.isResetConfirmationPresented(
+        showResetConfirmation: false,
+        isSuppressed: false
+      ) == false
+    )
+
+    // 2. RouteBuilderHUD discard and save-error alerts yield on the same render pass as `AnchorAlertView`.
+    #expect(
+      RouteBuilderHUD.isDiscardConfirmationPresented(
+        showDiscardConfirmation: true,
+        isSuppressed: silencedAlertActive
+      ) == true
+    )
+    #expect(
+      RouteBuilderHUD.isDiscardConfirmationPresented(
+        showDiscardConfirmation: true,
+        isSuppressed: activeAlert
+      ) == false
+    )
+    #expect(
+      RouteBuilderHUD.isDiscardConfirmationPresented(
+        showDiscardConfirmation: false,
+        isSuppressed: false
+      ) == false
+    )
+
+    #expect(
+      RouteBuilderHUD.isSaveErrorAlertPresented(
+        hasSaveError: true,
+        isSuppressed: silencedAlertActive
+      ) == true
+    )
+    #expect(
+      RouteBuilderHUD.isSaveErrorAlertPresented(
+        hasSaveError: true,
+        isSuppressed: activeAlert
+      ) == false
+    )
+    #expect(
+      RouteBuilderHUD.isSaveErrorAlertPresented(
+        hasSaveError: false,
+        isSuppressed: false
+      ) == false
+    )
+
+    // 3. Silenced anchor-drag status capsule is visible only when dragging has been silenced.
+    #expect(ContentView.isSilencedAnchorDragBannerVisible(status: .dragging, isAlertSilenced: true) == true)
+    #expect(ContentView.isSilencedAnchorDragBannerVisible(status: .dragging, isAlertSilenced: false) == false)
+    #expect(ContentView.isSilencedAnchorDragBannerVisible(status: .armed, isAlertSilenced: true) == false)
+    #expect(ContentView.isSilencedAnchorDragBannerVisible(status: .inactive, isAlertSilenced: false) == false)
+  }
 }

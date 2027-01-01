@@ -206,7 +206,7 @@ struct ContentView: View {
           WaypointAdjustHUD()
             .transition(.opacity)
         case .buildingRoute:
-          RouteBuilderHUD()
+          RouteBuilderHUD(isSuppressed: isAnchorAlertActive)
             .transition(.opacity)
         case .browsing, .callout, .measuring:
           EmptyView()
@@ -242,7 +242,10 @@ struct ContentView: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
 
-            if anchorViewModel.status == .dragging && anchorViewModel.isAlertSilenced {
+            if Self.isSilencedAnchorDragBannerVisible(
+              status: anchorViewModel.status,
+              isAlertSilenced: anchorViewModel.isAlertSilenced
+            ) {
               AnchoringStatusCapsuleView(anchorViewModel: anchorViewModel) {
                 panelManagerViewModel.openAnchorAlarmPanel()
               }
@@ -478,6 +481,12 @@ struct ContentView: View {
       }
       if anchorViewModel.isPreparingDropAnchor {
         anchorViewModel.cancelPreparingDropAnchor()
+      }
+      if offlineSelectionViewModel.isSelectionModeActive {
+        offlineSelectionViewModel.resetSelection()
+      }
+      if chartViewModel.routeBuilderViewModel.isActive {
+        chartViewModel.routeBuilderViewModel.cancel()
       }
     }
 
@@ -869,6 +878,10 @@ struct ContentView: View {
     status == .dragging && !isAlertSilenced
   }
 
+  static func isSilencedAnchorDragBannerVisible(status: AnchorStatus, isAlertSilenced: Bool) -> Bool {
+    status == .dragging && isAlertSilenced
+  }
+
   static func canPresentDraftSheet(
     activePanel: PanelManagerViewModel.ActivePanel,
     anchorStatus: AnchorStatus,
@@ -1103,6 +1116,7 @@ struct ContentView: View {
   private func marineDashboard(windowControlsInset: CGFloat) -> some View {
     // No horizontal padding here: the HUD computes its own adaptive margins.
     VitalTelemetryHUD(
+      isSuppressed: isAnchorAlertActive,
       onMetricTapped: { metric in
         withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
           spotlightMetric = metric
