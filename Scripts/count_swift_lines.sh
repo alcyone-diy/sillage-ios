@@ -4,16 +4,17 @@
 #  Alcyone Sillage
 #
 #  Counts the number of lines in each Swift file in the repository (or given paths).
-#  By default, excludes tests and displays the top 20 longest files.
+#  By default, displays the top 20 code files and top 20 test files with >= 800 lines separately.
 #
 #  Usage:
 #    ./Scripts/count_swift_lines.sh
+#    ./Scripts/count_swift_lines.sh --min 0
+#    ./Scripts/count_swift_lines.sh --min 0 --all
+#    ./Scripts/count_swift_lines.sh --code-only
 #    ./Scripts/count_swift_lines.sh --tests-only
-#    ./Scripts/count_swift_lines.sh --include-tests
-#    ./Scripts/count_swift_lines.sh --all
+#    ./Scripts/count_swift_lines.sh --combined
 #    ./Scripts/count_swift_lines.sh --min 1000
-#    ./Scripts/count_swift_lines.sh --top 50
-#    ./Scripts/count_swift_lines.sh --name --all Sillage/Core
+#    ./Scripts/count_swift_lines.sh --name --min 0 --all Sillage/Core
 #
 
 set -euo pipefail
@@ -25,7 +26,9 @@ exec /usr/bin/python3 - "$REPO_ROOT" "$@" <<'PY'
 import argparse
 import os
 import sys
+from typing import Optional
 
+DEFAULT_MIN_LINES = 800
 DEFAULT_TOP = 20
 
 IGNORED_DIRS = {
@@ -85,9 +88,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     "--min",
     dest="min_lines",
     type=non_negative_int,
-    default=0,
+    default=DEFAULT_MIN_LINES,
     metavar="N",
-    help="Only include files with at least N lines.",
+    help=f"Only include files with at least N lines (default: {DEFAULT_MIN_LINES}; use 0 for all).",
   )
   limit_group = parser.add_mutually_exclusive_group()
   limit_group.add_argument(
@@ -95,7 +98,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     type=positive_int,
     default=DEFAULT_TOP,
     metavar="N",
-    help=f"Show only the first N files after sorting and filtering (default: {DEFAULT_TOP}).",
+    help=f"Show only the first N files per section after sorting and filtering (default: {DEFAULT_TOP}).",
   )
   limit_group.add_argument(
     "-a",
@@ -103,16 +106,21 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     action="store_true",
     help="Show all matching files (disables the default top limit).",
   )
-  tests_group = parser.add_mutually_exclusive_group()
-  tests_group.add_argument(
-    "--include-tests",
+  scope_group = parser.add_mutually_exclusive_group()
+  scope_group.add_argument(
+    "--code-only",
     action="store_true",
-    help="Include test files and test directories (excluded by default).",
+    help="Only include non-test Swift files.",
   )
-  tests_group.add_argument(
+  scope_group.add_argument(
     "--tests-only",
     action="store_true",
     help="Only include test files and test directories.",
+  )
+  scope_group.add_argument(
+    "--combined",
+    action="store_true",
+    help="Merge code and test files into a single ranked list.",
   )
   parser.add_argument(
     "paths",
@@ -126,12 +134,23 @@ def is_test_dir(name: str) -> bool:
   return name.endswith("Tests")
 
 
-def is_ignored_dir(name: str, include_tests: bool) -> bool:
+def is_ignored_dir(name: str, skip_tests: bool) -> bool:
   if name in IGNORED_DIRS:
     return True
-  if not include_tests and is_test_dir(name):
+  if skip_tests and is_test_dir(name):
     return True
   return False
+
+
+def display_path(path: str, repo_root: str) -> str:
+  abs_path = os.path.abspath(path)
+  try:
+    rel = os.path.relpath(abs_path, repo_root)
+  except ValueError:
+    return abs_path
+  if rel == ".." or rel.startswith(f"..{os.sep}"):
+    return abs_path
+  return rel
 
 
 def is_inside_test_dir(path: str, repo_root: str) -> bool:
@@ -152,31 +171,27 @@ def count_lines(path: str) -> int:
   return data.count(b"\n") + (0 if data.endswith(b"\n") else 1)
 
 
-def display_path(path: str, repo_root: str) -> str:
-  abs_path = os.path.abspath(path)
-  try:
-    rel = os.path.relpath(abs_path, repo_root)
-  except ValueError:
-    return abs_path
-  if rel == ".." or rel.startswith(f"..{os.sep}"):
-    return abs_path
-  return rel
-
-
 def collect_swift_files(
   targets: list[str],
   repo_root: str,
-  include_tests: bool,
+  code_only: bool,
   tests_only: bool,
-) -> list[str]:
+) -> tuple[list[str], list[str]]:
   seen: set[str] = set()
-  files: list[str] = []
+  code_files: list[str] = []
+  test_files: list[str] = []
 
   def add_file(candidate: str) -> None:
     real = os.path.realpath(candidate)
-    if real not in seen:
-      seen.add(real)
-      files.append(candidate)
+    if real in seen:
+      return
+    seen.add(real)
+    if is_test_file(candidate, repo_root):
+      if not code_only:
+        test_files.append(candidate)
+    else:
+      if not tests_only:
+        code_files.append(candidate)
 
   for target in targets:
     if not os.path.exists(target):
@@ -185,49 +200,33 @@ def collect_swift_files(
 
     if os.path.isfile(target):
       if target.endswith(".swift"):
-        if not tests_only or is_test_file(target, repo_root):
-          add_file(target)
+        add_file(target)
       continue
 
-    target_include_tests = include_tests or tests_only or is_inside_test_dir(target, repo_root)
+    if code_only and is_inside_test_dir(target, repo_root):
+      continue
 
     for root, dirnames, filenames in os.walk(target):
       dirnames[:] = sorted(
-        d for d in dirnames if not is_ignored_dir(d, target_include_tests)
+        d for d in dirnames if not is_ignored_dir(d, code_only)
       )
       for filename in sorted(filenames):
-        if not filename.endswith(".swift"):
-          continue
-        full_path = os.path.join(root, filename)
-        if tests_only:
-          if not is_test_file(full_path, repo_root):
-            continue
-        elif not target_include_tests and filename.endswith("Tests.swift"):
-          continue
-        add_file(full_path)
+        if filename.endswith(".swift"):
+          add_file(os.path.join(root, filename))
 
-  return files
+  return code_files, test_files
 
 
-def main() -> int:
-  repo_root = os.path.abspath(sys.argv[1])
-  args = parse_args(sys.argv[2:])
-  targets = args.paths if args.paths else [repo_root]
-
-  swift_files = collect_swift_files(targets, repo_root, args.include_tests, args.tests_only)
-
+def build_entries(
+  file_paths: list[str],
+  repo_root: str,
+  args: argparse.Namespace,
+) -> list[tuple[int, str]]:
   entries: list[tuple[int, str]] = []
-  for file_path in swift_files:
+  for file_path in file_paths:
     lines = count_lines(file_path)
     if lines >= args.min_lines:
       entries.append((lines, display_path(file_path, repo_root)))
-
-  if not entries:
-    if args.min_lines > 0:
-      print(f"No matching Swift files found (>= {args.min_lines} lines).")
-    else:
-      print("No matching Swift files found.")
-    return 0
 
   if args.name:
     entries.sort(key=lambda item: item[1])
@@ -236,13 +235,34 @@ def main() -> int:
   else:
     entries.sort(key=lambda item: (-item[0], item[1]))
 
+  return entries
+
+
+def empty_message(min_lines: int) -> str:
+  if min_lines > 0:
+    return f"No matching Swift files found (>= {min_lines} lines)."
+  return "No matching Swift files found."
+
+
+def print_table(
+  entries: list[tuple[int, str]],
+  limit: Optional[int],
+  min_lines: int,
+  count_width: int,
+  title: Optional[str] = None,
+) -> None:
+  if title is not None:
+    print(f"=== {title} ===")
+
+  if not entries:
+    print(empty_message(min_lines))
+    return
+
   total_files = len(entries)
   total_lines = sum(lines for lines, _ in entries)
-  limit = None if args.all else args.top
   shown_entries = entries[:limit] if limit is not None else entries
   shown_lines = sum(lines for lines, _ in shown_entries)
 
-  count_width = max(len(str(total_lines)), 5)
   for lines, rel_path in shown_entries:
     print(f"{lines:>{count_width}}  {rel_path}")
 
@@ -253,10 +273,81 @@ def main() -> int:
     print(f"{shown_lines:>{count_width}}  Shown ({len(shown_entries)} of {total_files} files)")
 
   file_word = "file" if total_files == 1 else "files"
-  if args.min_lines > 0:
-    print(f"{total_lines:>{count_width}}  Total ({total_files} {file_word} >= {args.min_lines} lines)")
+  if min_lines > 0:
+    print(f"{total_lines:>{count_width}}  Total ({total_files} {file_word} >= {min_lines} lines)")
   else:
     print(f"{total_lines:>{count_width}}  Total ({total_files} {file_word})")
+
+
+def main() -> int:
+  repo_root = os.path.abspath(sys.argv[1])
+  args = parse_args(sys.argv[2:])
+  targets = args.paths if args.paths else [repo_root]
+  limit = None if args.all else args.top
+
+  code_files, test_files = collect_swift_files(
+    targets,
+    repo_root,
+    args.code_only,
+    args.tests_only,
+  )
+
+  if args.combined:
+    entries = build_entries(code_files + test_files, repo_root, args)
+    if not entries:
+      print(empty_message(args.min_lines))
+      return 0
+    total_lines = sum(lines for lines, _ in entries)
+    print_table(entries, limit, args.min_lines, max(len(str(total_lines)), 5))
+    return 0
+
+  if args.code_only or (code_files and not test_files):
+    entries = build_entries(code_files, repo_root, args)
+    if not entries:
+      print(empty_message(args.min_lines))
+      return 0
+    total_lines = sum(lines for lines, _ in entries)
+    print_table(entries, limit, args.min_lines, max(len(str(total_lines)), 5))
+    return 0
+
+  if args.tests_only or (test_files and not code_files):
+    entries = build_entries(test_files, repo_root, args)
+    if not entries:
+      print(empty_message(args.min_lines))
+      return 0
+    total_lines = sum(lines for lines, _ in entries)
+    print_table(entries, limit, args.min_lines, max(len(str(total_lines)), 5))
+    return 0
+
+  code_entries = build_entries(code_files, repo_root, args)
+  test_entries = build_entries(test_files, repo_root, args)
+
+  if not code_entries and not test_entries:
+    print(empty_message(args.min_lines))
+    return 0
+
+  code_lines = sum(lines for lines, _ in code_entries)
+  test_lines = sum(lines for lines, _ in test_entries)
+  grand_total_lines = code_lines + test_lines
+  grand_total_files = len(code_entries) + len(test_entries)
+  count_width = max(len(str(grand_total_lines)), 5)
+
+  print_table(code_entries, limit, args.min_lines, count_width, title="Code")
+  print()
+  print_table(test_entries, limit, args.min_lines, count_width, title="Tests")
+  print()
+  print("=" * 80)
+  file_word = "file" if grand_total_files == 1 else "files"
+  if args.min_lines > 0:
+    print(
+      f"{grand_total_lines:>{count_width}}  Grand Total ({grand_total_files} {file_word} >= {args.min_lines} lines: "
+      f"{len(code_entries)} code, {len(test_entries)} tests)"
+    )
+  else:
+    print(
+      f"{grand_total_lines:>{count_width}}  Grand Total ({grand_total_files} {file_word}: "
+      f"{len(code_entries)} code, {len(test_entries)} tests)"
+    )
 
   return 0
 
