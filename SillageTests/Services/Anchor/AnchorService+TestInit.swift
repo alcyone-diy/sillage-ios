@@ -30,9 +30,9 @@ extension AnchorService {
     backgroundMonitoringService: BackgroundMonitoringService,
     stateStore: AnchorStateStoreProtocol,
     alertOrchestrator: (any AnchorAlertOrchestrating)? = nil,
-    degradedAlertDelay: Duration = .seconds(2),
-    signalSilenceTimeout: Duration = AnchorService.defaultSignalSilenceTimeout,
-    signalUncertainAfter: Duration = AnchorService.defaultSignalUncertainAfter,
+    degradedAlertDelay: Duration = AnchorWatchTimingConfig.defaultDegradedAlertDelay,
+    signalSilenceTimeout: Duration = AnchorWatchTimingConfig.defaultSignalSilenceTimeout,
+    signalUncertainAfter: Duration = AnchorWatchTimingConfig.defaultSignalUncertainAfter,
     clock: any Clock<Duration> = ContinuousClock(),
     now: @escaping @Sendable () -> Date = Date.init,
     monotonicNow: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }

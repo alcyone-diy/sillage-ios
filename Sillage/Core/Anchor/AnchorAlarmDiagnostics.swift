@@ -87,4 +87,58 @@ nonisolated enum AnchorAlarmDiagnostics {
     }
     return parts.joined(separator: ", ")
   }
+
+  static func invalidFixExplanation(
+    fix: NavigationFix,
+    watch: AnchorWatch?,
+    streamState: String,
+    now: Date
+  ) -> String {
+    guard let watch else {
+      return "Invalid accuracy (<= 0 m) or coordinate on \(streamState) fix."
+    }
+    return evaluatorTriggerExplanation(
+      reason: .gpsSignalLost,
+      fix: fix,
+      watch: watch,
+      distance: nil,
+      streamState: streamState,
+      now: now,
+      additionalNote: "invalid accuracy (<= 0 m) or coordinate"
+    )
+  }
+
+  static func watchdogExpiredExplanation(
+    timeoutSeconds: TimeInterval,
+    lastLiveFixTimestamp: Date?,
+    now: Date,
+    signalUncertainShown: Bool
+  ) -> String {
+    let timeoutStr = String(format: "%.1f", timeoutSeconds)
+    let lastFixInfo: String = if let lastTimestamp = lastLiveFixTimestamp {
+      "last watchdog fix \(String(format: "%.1f", now.timeIntervalSince(lastTimestamp)))s ago"
+    } else {
+      "no fresh/progressing fix received since arming"
+    }
+    return "GNSS silence watchdog expired after \(timeoutStr)s without a fresh or progressing fix (\(lastFixInfo), signalUncertainShown: \(signalUncertainShown))."
+  }
+
+  static func degradedDebounceStartedMessage(
+    accuracy: Measurement<UnitLength>,
+    watchRadius: Measurement<UnitLength>,
+    delaySeconds: TimeInterval
+  ) -> String {
+    let accuracyMeters = String(format: "%.1f", accuracy.converted(to: .meters).value)
+    let delayStr = String(format: "%.1f", delaySeconds)
+    let radiusMeters = String(format: "%.1f", watchRadius.converted(to: .meters).value)
+    let requiredMeters = String(format: "%.1f", AnchorEvaluator.requiredAccuracy(for: watchRadius).converted(to: .meters).value)
+    return "[ANCHOR_ALARM] ⚓️ GPS accuracy degraded at anchor (accuracy: \(accuracyMeters)m, required: <= \(requiredMeters)m for radius \(radiusMeters)m). Debouncing accuracy alarm for \(delayStr)s while preserving distance checks when accuracy suffices."
+  }
+
+  static func alarmTransitionLabel(from previousStatus: AnchorStatus, wasMuted: Bool) -> String {
+    if case .alarm(let previousReason) = previousStatus {
+      return "transition from \(formatReason(previousReason)), wasMuted: \(wasMuted)"
+    }
+    return "from status: \(previousStatus.logLabel)"
+  }
 }

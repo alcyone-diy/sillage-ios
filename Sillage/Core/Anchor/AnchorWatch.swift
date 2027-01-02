@@ -50,6 +50,84 @@ nonisolated public struct AnchorWatch: Codable, Sendable, Equatable {
     self.swingHistory = swingHistory
   }
 
+  /// Returns a copy with an updated guard radius while preserving coordinate, accuracy, timestamp, and swing history.
+  public func withRadius(_ newRadius: Measurement<UnitLength>) -> AnchorWatch {
+    AnchorWatch(
+      coordinate: coordinate,
+      radius: newRadius,
+      initialAccuracy: initialAccuracy,
+      createdAt: createdAt,
+      swingHistory: swingHistory
+    )
+  }
+
+  /// Returns a copy after manual anchor repositioning, clearing `initialAccuracy` since skipper confirmation
+  /// guarantees position validity.
+  public func withManualCoordinate(_ newCoordinate: CLLocationCoordinate2D) -> AnchorWatch {
+    AnchorWatch(
+      coordinate: newCoordinate,
+      radius: radius,
+      initialAccuracy: nil,
+      createdAt: createdAt,
+      swingHistory: swingHistory
+    )
+  }
+
+  /// Returns a copy with `initialAccuracy` cleared (e.g., on arming or disarming a legacy session).
+  public func clearingInitialAccuracy() -> AnchorWatch {
+    AnchorWatch(
+      coordinate: coordinate,
+      radius: radius,
+      initialAccuracy: nil,
+      createdAt: createdAt,
+      swingHistory: swingHistory
+    )
+  }
+
+  /// Returns a copy locking in the first trustworthy live coordinate for a `.droppedPendingPosition` watch.
+  public func resolvingPendingPosition(
+    coordinate newCoordinate: CLLocationCoordinate2D,
+    initialAccuracy accuracy: Measurement<UnitLength>
+  ) -> AnchorWatch {
+    AnchorWatch(
+      coordinate: newCoordinate,
+      radius: radius,
+      initialAccuracy: accuracy,
+      createdAt: createdAt,
+      swingHistory: swingHistory
+    )
+  }
+
+  /// Minimum spatial displacement between recorded swing-trail samples so stationary vessels do not
+  /// exhaust the circular buffer over long anchorage periods.
+  public static let defaultMinSwingDistance = Measurement(value: 2.0, unit: UnitLength.meters)
+
+  /// Appends a new swing sample only when the vessel has moved at least `minDistance` from the previous
+  /// sample (or when `swingHistory` is empty). Returns `true` if a new sample was recorded.
+  @discardableResult
+  public mutating func recordSwingPointIfMoved(
+    coordinate: CLLocationCoordinate2D,
+    timestamp: Date,
+    minDistance: Measurement<UnitLength> = defaultMinSwingDistance,
+    maxAge: TimeInterval = 24 * 3600,
+    maxPoints: Int = 1000
+  ) -> Bool {
+    if let lastCoordinate = swingHistory.last?.coordinate {
+      // Purely spatial filter: strictly require moving >= `minDistance` with valid geodesic coordinates.
+      guard let deltaDistance = lastCoordinate.geodesicDistance(to: coordinate),
+            deltaDistance >= minDistance else {
+        return false
+      }
+    }
+
+    appendSwingPoint(
+      AnchorSwingPoint(coordinate: coordinate, timestamp: timestamp),
+      maxAge: maxAge,
+      maxPoints: maxPoints
+    )
+    return true
+  }
+
   /// Appends a new swing sample while purging points older than `maxAge` (default 24 hours)
   /// and bounding maximum array capacity to `maxPoints` (default 1000) to ensure memory safety.
   /// Technical Design Choice: Purely spatial sampling ensures that stationary vessels do not
