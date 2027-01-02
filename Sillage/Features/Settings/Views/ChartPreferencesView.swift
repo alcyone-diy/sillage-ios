@@ -17,6 +17,8 @@ struct ChartPreferencesView: View {
   @Environment(ChartCatalogService.self) private var chartCatalogService
   @Environment(GeoGarageSessionService.self) private var geoGarageSessionService
   @Environment(\.marineTheme) private var marineTheme
+  @Environment(\.locale) private var locale
+  @Environment(\.timeZone) private var timeZone
   @Environment(AppEnvironment.self) private var appEnvironment
 
   /// Controls the presentation of the system file picker for importing charts.
@@ -76,7 +78,7 @@ struct ChartPreferencesView: View {
           }()
 
           let subtitle = mapFile.fileSize.map {
-            String(localized: "Imported map - \($0.marineFormatted)")
+            String(localized: "Imported map - \($0.marineFormatted(locale: locale))")
           } ?? String(localized: "Imported map")
 
           Button(action: {
@@ -103,12 +105,16 @@ struct ChartPreferencesView: View {
               return false
             }()
 
+            let subtitle = layer.formattedVersionDate(locale: locale, timeZone: timeZone).map {
+              String(localized: "Last updated \($0)")
+            }
+
             Button(action: {
               chartCatalogService.selectChartSource(.remoteGeoGarage(clientID: clientID, layerID: layer.layer))
             }) {
               ChartSourceRowView(
                 title: layer.brandName,
-                subtitle: String(localized: "Valid until \(layer.validUntil)"),
+                subtitle: subtitle,
                 isSelected: isSelected
               )
               .marineListCell()
@@ -198,7 +204,7 @@ struct ChartPreferencesView: View {
 /// A reusable UI component representing a single selectable row in the map sources list.
 private struct ChartSourceRowView: View {
   let title: String
-  let subtitle: String
+  let subtitle: String?
   let isSelected: Bool
 
   var body: some View {
@@ -207,9 +213,11 @@ private struct ChartSourceRowView: View {
         Text(title)
           .marineFont(.body)
           .foregroundColor(.primary)
-        Text(subtitle)
-          .marineFont(.subheadline)
-          .foregroundColor(.secondary)
+        if let subtitle {
+          Text(subtitle)
+            .marineFont(.subheadline)
+            .foregroundColor(.secondary)
+        }
       }
       Spacer()
       // Display a checkmark if this source is currently active

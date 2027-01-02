@@ -3876,6 +3876,16 @@
         }
       }
     },
+    "Last updated %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mise à jour le %@"
+          }
+        }
+      }
+    },
     "LAT" : {
       "localizations" : {
         "fr" : {
@@ -7276,16 +7286,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Utilisateur non authentifié sur GeoGarage. Veuillez d'abord vous connecter."
-          }
-        }
-      }
-    },
-    "Valid until %@" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Valide jusqu'au %@"
           }
         }
       }
