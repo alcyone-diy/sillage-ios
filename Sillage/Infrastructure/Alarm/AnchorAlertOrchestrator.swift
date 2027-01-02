@@ -30,7 +30,7 @@ final class AnchorAlertOrchestrator: AnchorAlertOrchestrating {
   static let systemAlarmLeadTime: TimeInterval = 1.0
   /// Minimum time past expected fire date before a `scheduled`/`countdown` alarm removal
   /// (when the app was suspended across `.alerting`) is treated as a user Stop rather than a pre-alert drop.
-  static let suspendedStopMinimumPostFireInterval: TimeInterval = 1.5
+  nonisolated static let suspendedStopMinimumPostFireInterval: TimeInterval = 1.5
 
   private let alarmAudioService: any AlarmAudioServiceProtocol
   private let notificationService: any NotificationService

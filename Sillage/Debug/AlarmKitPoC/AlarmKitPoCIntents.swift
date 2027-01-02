@@ -96,6 +96,11 @@ nonisolated enum AlarmKitPoCStopBridge {
 /// Helper formatting UIKit lifecycle state for AlarmKit PoC diagnostics.
 enum AlarmKitPoCDiagnostics {
   @MainActor
+  static func currentApplicationStateLabel() -> String {
+    applicationStateLabel(UIApplication.shared.applicationState)
+  }
+
+  @MainActor
   static func applicationStateLabel(_ state: UIApplication.State) -> String {
     switch state {
     case .active:

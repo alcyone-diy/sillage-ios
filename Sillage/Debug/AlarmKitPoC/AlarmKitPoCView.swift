@@ -98,7 +98,7 @@ struct AlarmKitPoCView: View {
       ForEach(viewModel.activeAlarms) { alarm in
         HStack {
           VStack(alignment: .leading, spacing: 2) {
-            Text(String(alarm.id.uuidString.prefix(8)))
+            Text(AlarmKitPoCDiagnosticReportFormatter.shortID(alarm.id))
               .marineFont(.caption)
               .monospaced()
             Text(alarm.scheduleLabel)
@@ -109,7 +109,7 @@ struct AlarmKitPoCView: View {
           Text(alarm.stateLabel)
             .marineFont(.caption)
             .bold()
-            .foregroundStyle(alarm.stateLabel == "alerting" ? .red : .orange)
+            .foregroundStyle(alarm.state == .alerting ? .red : .orange)
         }
         .marineListCell()
       }
@@ -135,7 +135,7 @@ struct AlarmKitPoCView: View {
 
     Section {
       Picker(selection: $viewModel.scheduleStrategy) {
-        ForEach(AlarmKitPoCViewModel.ScheduleStrategy.allCases) { strategy in
+        ForEach(AlarmKitPoCScheduleStrategy.allCases) { strategy in
           Text(strategy.displayName).tag(strategy)
         }
       } label: {
@@ -146,7 +146,7 @@ struct AlarmKitPoCView: View {
       .marineListCell()
 
       Picker(selection: $viewModel.launchContext) {
-        ForEach(AlarmKitPoCViewModel.LaunchContext.allCases) { context in
+        ForEach(AlarmKitPoCLaunchContext.allCases) { context in
           Text(context.displayName).tag(context)
         }
       } label: {
@@ -172,7 +172,7 @@ struct AlarmKitPoCView: View {
       }
 
       Picker(selection: $viewModel.audioCoExecutionMode) {
-        ForEach(AlarmKitPoCViewModel.AudioCoExecutionMode.allCases) { mode in
+        ForEach(AlarmKitPoCAudioCoExecutionMode.allCases) { mode in
           Text(mode.displayName).tag(mode)
         }
       } label: {
@@ -183,7 +183,7 @@ struct AlarmKitPoCView: View {
       .marineListCell()
 
       Picker(selection: $viewModel.stopSyncMode) {
-        ForEach(AlarmKitPoCViewModel.StopSyncMode.allCases) { mode in
+        ForEach(AlarmKitPoCStopSyncMode.allCases) { mode in
           Text(mode.displayName).tag(mode)
         }
       } label: {
@@ -200,7 +200,7 @@ struct AlarmKitPoCView: View {
       .marineListCell()
 
       Picker(selection: $viewModel.soundOption) {
-        ForEach(AlarmKitPoCViewModel.SoundOption.allCases) { option in
+        ForEach(AlarmKitPoCSoundOption.allCases) { option in
           Text(option.displayName).tag(option)
         }
       } label: {
@@ -447,11 +447,6 @@ struct AlarmKitPoCView: View {
     }
   }
 
-  private static let timeFormatter: DateFormatter = {
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.dateFormat = "HH:mm:ss.SSS"
-    return formatter
-  }()
+  private static let timeFormatter = AlarmKitPoCDiagnosticReportFormatter.makeLogTimestampFormatter()
 }
 #endif
