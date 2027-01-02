@@ -19,7 +19,7 @@ struct MainSheetTests {
 
   @Test
   func resolveActiveSheetReturnsNilWhenNoModalIsActive() {
-    let sheet = ContentView.resolveActiveSheet(
+    let sheet = MainPresentationPolicy.resolveActiveSheet(
       permissionGate: nil,
       waypointDraft: nil,
       isChecklistsPresented: false
@@ -36,7 +36,7 @@ struct MainSheetTests {
     )
 
     #expect(
-      ContentView.resolveActiveSheet(
+      MainPresentationPolicy.resolveActiveSheet(
         permissionGate: gate,
         waypointDraft: draft,
         isChecklistsPresented: true,
@@ -54,21 +54,21 @@ struct MainSheetTests {
     )
 
     #expect(
-      ContentView.resolveActiveSheet(
+      MainPresentationPolicy.resolveActiveSheet(
         permissionGate: gate,
         waypointDraft: nil,
         isChecklistsPresented: false
       ) == .permissionGate(gate)
     )
     #expect(
-      ContentView.resolveActiveSheet(
+      MainPresentationPolicy.resolveActiveSheet(
         permissionGate: nil,
         waypointDraft: draft,
         isChecklistsPresented: false
       ) == .waypointDraft(draft)
     )
     #expect(
-      ContentView.resolveActiveSheet(
+      MainPresentationPolicy.resolveActiveSheet(
         permissionGate: nil,
         waypointDraft: nil,
         isChecklistsPresented: true
@@ -85,14 +85,14 @@ struct MainSheetTests {
     )
 
     #expect(
-      ContentView.resolveActiveSheet(
+      MainPresentationPolicy.resolveActiveSheet(
         permissionGate: gate,
         waypointDraft: draft,
         isChecklistsPresented: true
       ) == .permissionGate(gate)
     )
     #expect(
-      ContentView.resolveActiveSheet(
+      MainPresentationPolicy.resolveActiveSheet(
         permissionGate: nil,
         waypointDraft: draft,
         isChecklistsPresented: true
@@ -109,7 +109,7 @@ struct MainSheetTests {
     )
     var dismissedChecklistsCount = 0
 
-    ContentView.dismissSheet(
+    MainPresentationPolicy.dismissSheet(
       .permissionGate(.location(trigger: .mapTracking)),
       permissionGate: &gate,
       waypointDraft: &draft,
@@ -120,7 +120,7 @@ struct MainSheetTests {
     #expect(dismissedChecklistsCount == 0)
 
     let activeDraft = try #require(draft)
-    ContentView.dismissSheet(
+    MainPresentationPolicy.dismissSheet(
       .waypointDraft(activeDraft),
       permissionGate: &gate,
       waypointDraft: &draft,
@@ -129,7 +129,7 @@ struct MainSheetTests {
     #expect(draft == nil)
     #expect(dismissedChecklistsCount == 0)
 
-    ContentView.dismissSheet(
+    MainPresentationPolicy.dismissSheet(
       .activeChecklists,
       permissionGate: &gate,
       waypointDraft: &draft,
@@ -155,7 +155,7 @@ struct MainSheetTests {
     var draft: CoordinateWrapper? = newerDraft
     var dismissedChecklistsCount = 0
 
-    ContentView.dismissSheet(
+    MainPresentationPolicy.dismissSheet(
       .permissionGate(olderGate),
       permissionGate: &gate,
       waypointDraft: &draft,
@@ -163,7 +163,7 @@ struct MainSheetTests {
     )
     #expect(gate == newerGate)
 
-    ContentView.dismissSheet(
+    MainPresentationPolicy.dismissSheet(
       .waypointDraft(olderDraft),
       permissionGate: &gate,
       waypointDraft: &draft,
@@ -175,15 +175,15 @@ struct MainSheetTests {
 
   @Test
   func mainSheetIdentifiersAreDistinctAcrossCasesAndDrafts() {
-    let gateA = ContentView.MainSheet.permissionGate(.location(trigger: .mapTracking))
-    let gateB = ContentView.MainSheet.permissionGate(.motion)
-    let draftA = ContentView.MainSheet.waypointDraft(
+    let gateA = MainSheet.permissionGate(.location(trigger: .mapTracking))
+    let gateB = MainSheet.permissionGate(.motion)
+    let draftA = MainSheet.waypointDraft(
       CoordinateWrapper(coordinate: CLLocationCoordinate2D(latitude: 46.15, longitude: -1.15), defaultName: "A")
     )
-    let draftB = ContentView.MainSheet.waypointDraft(
+    let draftB = MainSheet.waypointDraft(
       CoordinateWrapper(coordinate: CLLocationCoordinate2D(latitude: 46.15, longitude: -1.15), defaultName: "B")
     )
-    let checklists = ContentView.MainSheet.activeChecklists
+    let checklists = MainSheet.activeChecklists
 
     let ids = Set([gateA.id, gateB.id, draftA.id, draftB.id, checklists.id])
     #expect(ids.count == 5)
@@ -199,10 +199,10 @@ struct MainSheetTests {
       )
     )
     // 1. GPS alarm silenced (`status.isAlarm`, `isAlertSilenced == true`): alert cover hidden, Command Panel sheet allowed.
-    let silencedAlertActive = ContentView.isAnchorAlertPresented(status: gpsAlarmStatus, isAlertSilenced: true)
+    let silencedAlertActive = MainPresentationPolicy.isAnchorAlertPresented(status: gpsAlarmStatus, isAlertSilenced: true)
     #expect(silencedAlertActive == false)
     #expect(
-      ContentView.isCommandSheetPresented(
+      MainPresentationPolicy.isCommandSheetPresented(
         isLocalSheetPresented: true,
         isAnchorAlertPresented: silencedAlertActive
       ) == true
@@ -210,10 +210,10 @@ struct MainSheetTests {
 
     // 2. Escalation to `.distanceExceeded` flips `isAlertSilenced` back to `false`:
     //    alert cover activates AND Command Panel sheet yields on the same render pass so UIKit never blocks the alert.
-    let escalatedAlertActive = ContentView.isAnchorAlertPresented(status: dragAlarmStatus, isAlertSilenced: false)
+    let escalatedAlertActive = MainPresentationPolicy.isAnchorAlertPresented(status: dragAlarmStatus, isAlertSilenced: false)
     #expect(escalatedAlertActive == true)
     #expect(
-      ContentView.isCommandSheetPresented(
+      MainPresentationPolicy.isCommandSheetPresented(
         isLocalSheetPresented: true,
         isAnchorAlertPresented: escalatedAlertActive
       ) == false
@@ -224,21 +224,21 @@ struct MainSheetTests {
   func floatingCardImportAlertAndNotificationIntentsYieldWhenAnchorAlertIsActive() {
     // 1. iPad / foldable floating card unmounts immediately while `AnchorAlertView` is active.
     #expect(
-      ContentView.isFloatingCardPresented(
+      MainPresentationPolicy.isFloatingCardPresented(
         presentation: .floatingCard,
         activePanel: .command,
         isAnchorAlertPresented: false
       ) == true
     )
     #expect(
-      ContentView.isFloatingCardPresented(
+      MainPresentationPolicy.isFloatingCardPresented(
         presentation: .floatingCard,
         activePanel: .command,
         isAnchorAlertPresented: true
       ) == false
     )
     #expect(
-      ContentView.isFloatingCardPresented(
+      MainPresentationPolicy.isFloatingCardPresented(
         presentation: .nativeSheet,
         activePanel: .command,
         isAnchorAlertPresented: false
@@ -246,13 +246,13 @@ struct MainSheetTests {
     )
 
     // 2. Root chart import alert yields immediately while `AnchorAlertView` is active.
-    #expect(ContentView.isImportErrorAlertPresented(showImportError: true, isAnchorAlertPresented: false) == true)
-    #expect(ContentView.isImportErrorAlertPresented(showImportError: true, isAnchorAlertPresented: true) == false)
+    #expect(MainPresentationPolicy.isImportErrorAlertPresented(showImportError: true, isAnchorAlertPresented: false) == true)
+    #expect(MainPresentationPolicy.isImportErrorAlertPresented(showImportError: true, isAnchorAlertPresented: true) == false)
 
     // 3. Notification / Live Activity deep-links (including `.barometerDrop`) never arm a panel beneath `AnchorAlertView`.
     for intent in [NotificationIntent.anchorDragging, .anchorWatch, .anchorGPSDegraded, .barometerDrop] {
-      #expect(ContentView.shouldDispatchNotificationIntent(intent, isAnchorAlertPresented: true) == false)
-      #expect(ContentView.shouldDispatchNotificationIntent(intent, isAnchorAlertPresented: false) == true)
+      #expect(MainPresentationPolicy.shouldDispatchNotificationIntent(intent, isAnchorAlertPresented: true) == false)
+      #expect(MainPresentationPolicy.shouldDispatchNotificationIntent(intent, isAnchorAlertPresented: false) == true)
     }
   }
 
@@ -264,8 +264,8 @@ struct MainSheetTests {
         radius: Measurement(value: 40, unit: .meters)
       )
     )
-    let silencedAlertActive = ContentView.isAnchorAlertPresented(status: alarmStatus, isAlertSilenced: true)
-    let activeAlert = ContentView.isAnchorAlertPresented(status: alarmStatus, isAlertSilenced: false)
+    let silencedAlertActive = MainPresentationPolicy.isAnchorAlertPresented(status: alarmStatus, isAlertSilenced: true)
+    let activeAlert = MainPresentationPolicy.isAnchorAlertPresented(status: alarmStatus, isAlertSilenced: false)
 
     // 1. VitalTelemetryHUD reset confirmation dialog yields on the same render pass as `AnchorAlertView`.
     #expect(
@@ -327,9 +327,226 @@ struct MainSheetTests {
     )
 
     // 3. Silenced anchor alarm status capsule is visible only when an active alarm has been silenced.
-    #expect(ContentView.isSilencedAnchorAlarmBannerVisible(status: alarmStatus, isAlertSilenced: true) == true)
-    #expect(ContentView.isSilencedAnchorAlarmBannerVisible(status: alarmStatus, isAlertSilenced: false) == false)
-    #expect(ContentView.isSilencedAnchorAlarmBannerVisible(status: .armed, isAlertSilenced: true) == false)
-    #expect(ContentView.isSilencedAnchorAlarmBannerVisible(status: .inactive, isAlertSilenced: false) == false)
+    #expect(MainPresentationPolicy.isSilencedAnchorAlarmBannerVisible(status: alarmStatus, isAlertSilenced: true) == true)
+    #expect(MainPresentationPolicy.isSilencedAnchorAlarmBannerVisible(status: alarmStatus, isAlertSilenced: false) == false)
+    #expect(MainPresentationPolicy.isSilencedAnchorAlarmBannerVisible(status: .armed, isAlertSilenced: true) == false)
+    #expect(MainPresentationPolicy.isSilencedAnchorAlarmBannerVisible(status: .inactive, isAlertSilenced: false) == false)
+  }
+
+  @Test
+  func dismissRootSheetsClearsRootModalsAndOrphanedRootDraft() throws {
+    let dbManager = try DatabaseManager.inMemory()
+    let waypointService = WaypointService(databaseManager: dbManager)
+    let appVM = AppViewModel(preferencesService: MockPreferencesService())
+    let panelManager = PanelManagerViewModel()
+    let checklistsVM = ChecklistOverlayViewModel()
+    let item = CoordinateWrapper(
+      coordinate: CLLocationCoordinate2D(latitude: 47.5, longitude: -3.0),
+      defaultName: "Draft"
+    )
+
+    var gate: PermissionGateType? = .location(trigger: .mapTracking)
+    appVM.showImportError = true
+    appVM.importError = .notAFile
+    appVM.waypointDraft = item
+    _ = appVM.prepareWaypointDraftViewModel(for: item, waypointService: waypointService)
+    checklistsVM.isSheetPresented = true
+
+    MainPresentationPolicy.dismissRootSheets(
+      permissionGate: &gate,
+      appViewModel: appVM,
+      panelManagerViewModel: panelManager,
+      checklistOverlayViewModel: checklistsVM
+    )
+
+    #expect(gate == nil)
+    #expect(appVM.showImportError == false)
+    #expect(appVM.importError == nil)
+    #expect(appVM.waypointDraft == nil)
+    #expect(appVM.activeWaypointDetailViewModel == nil)
+    #expect(waypointService.draftWaypoint == nil)
+    #expect(checklistsVM.isSheetPresented == false)
+  }
+
+  @Test
+  func dismissRootSheetsPreservesCommandPanelOwnedDraftWhenRootDraftIsNil() throws {
+    let dbManager = try DatabaseManager.inMemory()
+    let waypointService = WaypointService(databaseManager: dbManager)
+    let appVM = AppViewModel(preferencesService: MockPreferencesService())
+    let panelManager = PanelManagerViewModel()
+    let checklistsVM = ChecklistOverlayViewModel()
+    let item = CoordinateWrapper(
+      coordinate: CLLocationCoordinate2D(latitude: 47.5, longitude: -3.0),
+      defaultName: "Panel Draft"
+    )
+    let panelDraftVM = appVM.prepareWaypointDraftViewModel(for: item, waypointService: waypointService)
+
+    var gate: PermissionGateType? = nil
+    MainPresentationPolicy.dismissRootSheets(
+      permissionGate: &gate,
+      appViewModel: appVM,
+      panelManagerViewModel: panelManager,
+      checklistOverlayViewModel: checklistsVM
+    )
+
+    #expect(appVM.activeWaypointDetailViewModel === panelDraftVM)
+    #expect(waypointService.draftWaypoint != nil)
+  }
+
+  @Test
+  func preemptForAnchorAlertTearsDownOpenPanelRootSheetsModalsAndInteractiveHUDs() async throws {
+    let isolatedDefaults = IsolatedUserDefaults(prefix: "MainSheetTests.preempt")
+    defer { isolatedDefaults.tearDown() }
+
+    let overrides = try makeTestOverrides(userDefaults: isolatedDefaults.defaults)
+    let env = AppEnvironment(overrides: overrides)
+    await env.bootstrap()
+    guard case .ready(let container) = env.state else {
+      Issue.record("Expected AppEnvironment to reach .ready state")
+      return
+    }
+
+    let panelManager = PanelManagerViewModel()
+    let checklistsVM = ChecklistOverlayViewModel()
+    let draftItem = CoordinateWrapper(
+      coordinate: CLLocationCoordinate2D(latitude: 46.15, longitude: -1.15),
+      defaultName: "Anchorage"
+    )
+
+    // Arm open panel + pending permission actions + every root modal and interactive HUD.
+    panelManager.openPanel(.command)
+    var pendingPanelActionFired = false
+    var permissionGate = panelManager.executeOrRequestPermission(
+      type: .location(trigger: .mapTracking),
+      in: container.permissionService,
+      action: { pendingPanelActionFired = true }
+    )
+    #expect(permissionGate != nil)
+
+    container.appViewModel.showImportError = true
+    container.appViewModel.importError = .notAFile
+    container.appViewModel.waypointDraft = draftItem
+    _ = container.appViewModel.prepareWaypointDraftViewModel(for: draftItem, waypointService: container.waypointService)
+    checklistsVM.isSheetPresented = true
+
+    container.chartViewModel.startMeasuring(from: draftItem.coordinate)
+    container.activeTrackViewModel.requestRecordingState(true)
+    container.activeTrackViewModel.showStopConfirmation = true
+    container.activeTrackViewModel.recordingError = ChartImportError.notAFile
+    container.anchorViewModel.permissionGateType = .location(trigger: .anchorAlarm)
+    container.anchorViewModel.startAdjustingAnchor()
+    container.anchorViewModel.startPreparingDropAnchor()
+    container.offlineSelectionViewModel.startNewSelection()
+    var routeBuilderCancelled = false
+    container.chartViewModel.routeBuilderViewModel.start(
+      routeService: container.routeService,
+      onCancel: { routeBuilderCancelled = true },
+      onSaved: { _ in }
+    )
+
+    MainPresentationPolicy.preemptForAnchorAlert(
+      permissionGate: &permissionGate,
+      appViewModel: container.appViewModel,
+      panelManagerViewModel: panelManager,
+      chartViewModel: container.chartViewModel,
+      anchorViewModel: container.anchorViewModel,
+      activeTrackViewModel: container.activeTrackViewModel,
+      offlineSelectionViewModel: container.offlineSelectionViewModel,
+      checklistOverlayViewModel: checklistsVM
+    )
+
+    #expect(panelManager.activePanel == .none)
+    #expect(panelManager.isSuspended == false)
+    #expect(permissionGate == nil)
+    #expect(container.appViewModel.showImportError == false)
+    #expect(container.appViewModel.importError == nil)
+    #expect(container.appViewModel.waypointDraft == nil)
+    #expect(container.appViewModel.activeWaypointDetailViewModel == nil)
+    #expect(container.waypointService.draftWaypoint == nil)
+    #expect(checklistsVM.isSheetPresented == false)
+    #expect(container.chartViewModel.measureToolViewModel.isActive == false)
+    #expect(container.activeTrackViewModel.pendingPermissionGate == nil)
+    #expect(container.activeTrackViewModel.showStopConfirmation == false)
+    #expect(container.activeTrackViewModel.recordingError == nil)
+    #expect(container.anchorViewModel.permissionGateType == nil)
+    #expect(container.anchorViewModel.isAdjustingAnchor == false)
+    #expect(container.anchorViewModel.isPreparingDropAnchor == false)
+    #expect(container.offlineSelectionViewModel.isSelectionModeActive == false)
+    #expect(container.chartViewModel.routeBuilderViewModel.isActive == false)
+    #expect(routeBuilderCancelled == true)
+
+    // Cancelled pending permission actions must never fire retroactively if permissions are later granted.
+    panelManager.finalizePendingLocationAction()
+    container.activeTrackViewModel.finalizePendingLocationAction()
+    #expect(pendingPanelActionFired == false)
+    #expect(container.activeTrackViewModel.state == .idle)
+  }
+
+  @Test
+  func preemptForAnchorAlertClosesSuspendedPanelBeforeCancellingWaypointPositionAdjustment() async throws {
+    let isolatedDefaults = IsolatedUserDefaults(prefix: "MainSheetTests.preemptOrdering")
+    defer { isolatedDefaults.tearDown() }
+
+    let overrides = try makeTestOverrides(userDefaults: isolatedDefaults.defaults)
+    let env = AppEnvironment(overrides: overrides)
+    await env.bootstrap()
+    guard case .ready(let container) = env.state else {
+      Issue.record("Expected AppEnvironment to reach .ready state")
+      return
+    }
+
+    let panelManager = PanelManagerViewModel()
+    let checklistsVM = ChecklistOverlayViewModel()
+    let draftItem = CoordinateWrapper(
+      coordinate: CLLocationCoordinate2D(latitude: 47.5, longitude: -3.0),
+      defaultName: "Suspended Draft"
+    )
+    let draftVM = container.appViewModel.prepareWaypointDraftViewModel(
+      for: draftItem,
+      waypointService: container.waypointService
+    )
+    panelManager.openPanel(.command)
+    panelManager.commandPath = [.waypoints, .waypointDraft(draftItem)]
+    panelManager.suspendPanel()
+
+    // Wire the exact production `CommandPanelView` cancellation guard: if `closePanel()` did not run
+    // before `cancelWaypointPositionAdjustment()`, `onCancel` would see `isSuspended == true` and re-open the panel.
+    container.chartViewModel.startWaypointPositionAdjustment(
+      initialCoordinate: draftItem.coordinate,
+      onCancel: { [weak draftVM, weak appVM = container.appViewModel, weak panelManager] in
+        guard let draftVM, let panelManager,
+              appVM?.activeWaypointDetailViewModel === draftVM,
+              CommandPanelView.isSuspendedOnWaypointDraft(panelManager, draftItemID: draftItem.id) else {
+          CommandPanelView.clearOrphanedDraftSession(
+            draftViewModel: draftVM,
+            appViewModel: appVM,
+            panelViewModel: panelManager,
+            draftItemID: draftItem.id
+          )
+          return
+        }
+        panelManager.resumePanel()
+      },
+      onConfirm: { _ in }
+    )
+
+    var permissionGate: PermissionGateType? = nil
+    MainPresentationPolicy.preemptForAnchorAlert(
+      permissionGate: &permissionGate,
+      appViewModel: container.appViewModel,
+      panelManagerViewModel: panelManager,
+      chartViewModel: container.chartViewModel,
+      anchorViewModel: container.anchorViewModel,
+      activeTrackViewModel: container.activeTrackViewModel,
+      offlineSelectionViewModel: container.offlineSelectionViewModel,
+      checklistOverlayViewModel: checklistsVM
+    )
+
+    #expect(panelManager.activePanel == .none)
+    #expect(panelManager.isSuspended == false)
+    #expect(container.chartViewModel.waypointAdjustmentSession == nil)
+    #expect(container.appViewModel.activeWaypointDetailViewModel == nil)
+    #expect(container.waypointService.draftWaypoint == nil)
+    #expect(!panelManager.commandPath.contains(.waypointDraft(draftItem)))
   }
 }

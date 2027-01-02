@@ -16,19 +16,19 @@ import Testing
 @MainActor
 struct PositionAdjustmentSessionTests {
 
-  // MARK: - ContentView Draft Sheet Presentation Guards
+  // MARK: - MainPresentationPolicy Draft Sheet Presentation Guards
 
   @Test
   func canPresentDraftSheetAllowsBrowsingWithoutActiveAlert() {
     #expect(
-      ContentView.canPresentDraftSheet(
+      MainPresentationPolicy.canPresentDraftSheet(
         activePanel: .none,
         anchorStatus: .armed,
         isAnchorAlertSilenced: false
       )
     )
     #expect(
-      ContentView.canPresentDraftSheet(
+      MainPresentationPolicy.canPresentDraftSheet(
         activePanel: .none,
         anchorStatus: .inactive,
         isAnchorAlertSilenced: false
@@ -39,14 +39,14 @@ struct PositionAdjustmentSessionTests {
   @Test
   func canPresentDraftSheetBlocksWhenPanelIsOpenOrDraggingAlertIsUnsilenced() {
     #expect(
-      !ContentView.canPresentDraftSheet(
+      !MainPresentationPolicy.canPresentDraftSheet(
         activePanel: .command,
         anchorStatus: .inactive,
         isAnchorAlertSilenced: false
       )
     )
     #expect(
-      !ContentView.canPresentDraftSheet(
+      !MainPresentationPolicy.canPresentDraftSheet(
         activePanel: .none,
         anchorStatus: .alarm(reason: .gpsSignalLost),
         isAnchorAlertSilenced: false
@@ -57,7 +57,7 @@ struct PositionAdjustmentSessionTests {
   @Test
   func canPresentDraftSheetAllowsSilencedDraggingAnchorWhileUsingChart() {
     #expect(
-      ContentView.canPresentDraftSheet(
+      MainPresentationPolicy.canPresentDraftSheet(
         activePanel: .none,
         anchorStatus: .alarm(reason: .gpsSignalLost),
         isAnchorAlertSilenced: true
@@ -77,7 +77,7 @@ struct PositionAdjustmentSessionTests {
     let draftVM = appVM.prepareWaypointDraftViewModel(for: item, waypointService: waypointService)
     #expect(waypointService.draftWaypoint != nil)
 
-    ContentView.clearOrphanedDraftSheet(draftViewModel: draftVM, appVM: appVM)
+    MainPresentationPolicy.clearOrphanedDraftSheet(draftViewModel: draftVM, appVM: appVM)
 
     #expect(waypointService.draftWaypoint == nil)
     #expect(appVM.activeWaypointDetailViewModel == nil)
@@ -99,7 +99,7 @@ struct PositionAdjustmentSessionTests {
     let oldVM = appVM.prepareWaypointDraftViewModel(for: oldItem, waypointService: waypointService)
     let newVM = appVM.prepareWaypointDraftViewModel(for: newItem, waypointService: waypointService)
 
-    ContentView.clearOrphanedDraftSheet(draftViewModel: oldVM, appVM: appVM)
+    MainPresentationPolicy.clearOrphanedDraftSheet(draftViewModel: oldVM, appVM: appVM)
 
     #expect(appVM.activeWaypointDetailViewModel === newVM)
   }

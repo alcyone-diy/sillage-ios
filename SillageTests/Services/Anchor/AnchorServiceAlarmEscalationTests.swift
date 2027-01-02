@@ -277,7 +277,7 @@ struct AnchorServiceAlarmEscalationTests {
       Issue.record("Expected .poorAccuracy, got \(String(describing: sut.service.alarmReason))")
     }
     #expect(sut.audio.isPlaying == true)
-    #expect(ContentView.isAnchorAlertPresented(status: sut.viewModel.status, isAlertSilenced: sut.viewModel.isAlertSilenced) == true)
+    #expect(MainPresentationPolicy.isAnchorAlertPresented(status: sut.viewModel.status, isAlertSilenced: sut.viewModel.isAlertSilenced) == true)
 
     // 2. Skipper silences the poor-accuracy siren.
     sut.service.silenceAlarm()
@@ -287,7 +287,7 @@ struct AnchorServiceAlarmEscalationTests {
     }
     #expect(sut.service.isMuted == true)
     #expect(sut.audio.isPlaying == false)
-    #expect(ContentView.isAnchorAlertPresented(status: sut.viewModel.status, isAlertSilenced: sut.viewModel.isAlertSilenced) == false)
+    #expect(MainPresentationPolicy.isAnchorAlertPresented(status: sut.viewModel.status, isAlertSilenced: sut.viewModel.isAlertSilenced) == false)
     #expect(sut.liveActivityClient.updates.last?.contentState.watchStatus == .alarm(reason: .poorAccuracy))
 
     // 3. GPS recovers (5 m accuracy) while the vessel has drifted 110 m outside the 50 m circle.
@@ -318,7 +318,7 @@ struct AnchorServiceAlarmEscalationTests {
     if case .distanceExceeded = sut.viewModel.alarmReason {} else {
       Issue.record("ViewModel alarmReason must update to .distanceExceeded")
     }
-    #expect(ContentView.isAnchorAlertPresented(status: sut.viewModel.status, isAlertSilenced: sut.viewModel.isAlertSilenced) == true)
+    #expect(MainPresentationPolicy.isAnchorAlertPresented(status: sut.viewModel.status, isAlertSilenced: sut.viewModel.isAlertSilenced) == true)
     #expect(sut.notifications.sentNotifications.last?.title == String(localized: "⚓️ DRAGGING ANCHOR!"))
 
     let escalatedLiveState = try #require(sut.liveActivityClient.updates.last?.contentState)
