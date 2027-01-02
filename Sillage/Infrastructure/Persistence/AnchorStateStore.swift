@@ -101,7 +101,7 @@ nonisolated public final class AnchorStateStore: AnchorStateStoreProtocol, Senda
   }
 
   /// Suspends until all previously enqueued disk writes have completed.
-  func flush() async {
+  public func flush() async {
     await withCheckedContinuation { completion in
       let yieldResult = continuation.yield(.flush(completion))
       if case .terminated = yieldResult {

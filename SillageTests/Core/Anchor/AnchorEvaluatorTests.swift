@@ -172,6 +172,24 @@ final class AnchorEvaluatorTests: XCTestCase {
     
     let result = evaluator.evaluate(fix: fix, watch: watch, currentStatus: .armed)
     XCTAssertEqual(result, AnchorEvaluationResult.triggerAlarm(reason: .gpsSignalLost))
+
+    let nanAccuracyFix = NavigationFix(
+      coordinate: centerCoord,
+      horizontalAccuracy: Measurement(value: .nan, unit: UnitLength.meters),
+      courseOverGround: nil,
+      courseOverGroundAccuracy: nil,
+      speedOverGround: nil,
+      speedOverGroundAccuracy: nil,
+      timestamp: Date()
+    )
+    XCTAssertEqual(
+      evaluator.evaluate(fix: nanAccuracyFix, watch: watch, currentStatus: .armed),
+      .triggerAlarm(reason: .gpsSignalLost)
+    )
+    XCTAssertEqual(
+      evaluator.evaluate(fix: nanAccuracyFix, watch: watch, currentStatus: sampleDragAlarmStatus),
+      .triggerAlarm(reason: .gpsSignalLost)
+    )
   }
   
   func testEvaluate_whenWatchHasNoCoordinate_maintainsState() {
@@ -223,6 +241,10 @@ final class AnchorEvaluatorTests: XCTestCase {
       )
       XCTAssertEqual(
         evaluator.evaluate(fix: corruptFix, watch: watch, currentStatus: sampleDragAlarmStatus),
+        .triggerAlarm(reason: .gpsSignalLost)
+      )
+      XCTAssertEqual(
+        evaluator.evaluate(fix: corruptFix, watch: watch, currentStatus: .alarm(reason: .gpsSignalLost)),
         .maintainState
       )
     }
@@ -285,6 +307,10 @@ final class AnchorEvaluatorTests: XCTestCase {
       )
       XCTAssertEqual(
         evaluator.evaluate(fix: fix, watch: watch, currentStatus: sampleDragAlarmStatus, precomputedDistance: invalidDistance),
+        .triggerAlarm(reason: .gpsSignalLost)
+      )
+      XCTAssertEqual(
+        evaluator.evaluate(fix: fix, watch: watch, currentStatus: .alarm(reason: .gpsSignalLost), precomputedDistance: invalidDistance),
         .maintainState
       )
     }
@@ -312,6 +338,10 @@ final class AnchorEvaluatorTests: XCTestCase {
     )
     XCTAssertEqual(
       evaluator.evaluate(fix: corruptFix, watch: watch, currentStatus: sampleDragAlarmStatus, precomputedDistance: validInsideDistance),
+      .triggerAlarm(reason: .gpsSignalLost)
+    )
+    XCTAssertEqual(
+      evaluator.evaluate(fix: corruptFix, watch: watch, currentStatus: .alarm(reason: .gpsSignalLost), precomputedDistance: validInsideDistance),
       .maintainState
     )
 
@@ -335,6 +365,10 @@ final class AnchorEvaluatorTests: XCTestCase {
     )
     XCTAssertEqual(
       evaluator.evaluate(fix: validFix, watch: corruptWatch, currentStatus: sampleDragAlarmStatus, precomputedDistance: validInsideDistance),
+      .triggerAlarm(reason: .gpsSignalLost)
+    )
+    XCTAssertEqual(
+      evaluator.evaluate(fix: validFix, watch: corruptWatch, currentStatus: .alarm(reason: .gpsSignalLost), precomputedDistance: validInsideDistance),
       .maintainState
     )
   }
@@ -383,7 +417,8 @@ final class AnchorEvaluatorTests: XCTestCase {
       XCTAssertEqual(radius, watch.radius)
     }
 
-    // Confirmed physical drag or debug simulation must NOT re-trigger on every 1 Hz fix.
+    // Confirmed physical drag or debug simulation must NOT re-trigger on every 1 Hz fix
+    // (peak distance is tracked separately in `AnchorAlarmPeaks` without mutating `AnchorStatus`).
     let nonEscalatingReasons: [AnchorAlarmReason] = [
       .distanceExceeded(
         distance: Measurement(value: 60.0, unit: .meters),
@@ -402,5 +437,46 @@ final class AnchorEvaluatorTests: XCTestCase {
         .maintainState
       )
     }
+  }
+
+  func testEvaluate_poorAccuracyNeverDowngradesDragAndMaintainsExistingSensorAlarms() {
+    let watch = AnchorWatch(
+      coordinate: centerCoord,
+      radius: Measurement(value: 40.0, unit: .meters) // requiredAccuracy = 20 m
+    )
+    let required = Measurement<UnitLength>(value: 20.0, unit: .meters)
+
+    let poorFix35 = NavigationFix(
+      coordinate: centerCoord,
+      horizontalAccuracy: Measurement(value: 35.0, unit: .meters),
+      courseOverGround: nil,
+      courseOverGroundAccuracy: nil,
+      speedOverGround: nil,
+      speedOverGroundAccuracy: nil,
+      timestamp: Date()
+    )
+
+    // Armed triggers `.poorAccuracy`; active drag / sensor alarms maintain discrete status
+    // (drag never downgrades to poorAccuracy, and gpsLost -> poorAccuracy is debounced quietly in AnchorService).
+    XCTAssertEqual(
+      evaluator.evaluate(fix: poorFix35, watch: watch, currentStatus: .armed),
+      .triggerAlarm(reason: .poorAccuracy(accuracy: Measurement(value: 35.0, unit: .meters), requiredAccuracy: required))
+    )
+    XCTAssertEqual(
+      evaluator.evaluate(fix: poorFix35, watch: watch, currentStatus: sampleDragAlarmStatus),
+      .maintainState
+    )
+    XCTAssertEqual(
+      evaluator.evaluate(
+        fix: poorFix35,
+        watch: watch,
+        currentStatus: .alarm(reason: .poorAccuracy(accuracy: Measurement(value: 25.0, unit: .meters), requiredAccuracy: required))
+      ),
+      .maintainState
+    )
+    XCTAssertEqual(
+      evaluator.evaluate(fix: poorFix35, watch: watch, currentStatus: .alarm(reason: .gpsSignalLost)),
+      .maintainState
+    )
   }
 }

@@ -122,8 +122,14 @@ final class AnchorViewModel {
   private(set) var initialAccuracy: Measurement<UnitLength>?
   private(set) var anchorCoordinate: CLLocationCoordinate2D?
   private(set) var isAlertSilenced: Bool = false
-  /// No fresh GPS fix for a while while armed: the UI warns before the silence alarm (no siren yet).
+  /// `true` when the positioning stream currently reports degraded GPS accuracy during an active watch.
+  private(set) var isSensorDegraded: Bool = false
+  /// No fresh GPS fix for a while while armed or alarming: the UI warns before the silence alarm.
   private(set) var isSignalUncertain: Bool = false
+  /// Peak distance/accuracy observed during the current alarm episode (decoupled from `status`).
+  private(set) var alarmPeaks: AnchorAlarmPeaks = AnchorAlarmPeaks()
+  /// Non-nil while an active alarm is confirming consecutive accurate fixes back inside the guard circle.
+  private(set) var autoResolveProgress: AnchorAutoResolveProgress?
 
   /// Active alarm reason derived directly from `status` (never drifts out of sync).
   var alarmReason: AnchorAlarmReason? {
@@ -141,21 +147,104 @@ final class AnchorViewModel {
   }
 
   var alarmReasonDescription: String? {
+    alarmReasonDescription(locale: .autoupdatingCurrent)
+  }
+
+  func alarmReasonDescription(locale: Locale) -> String? {
     guard let reason = alarmReason else { return nil }
     switch reason {
-    case .distanceExceeded(let distance, let radius):
-      let distStr = distance.marineAnchorDistanceFormatted()
-      let radStr = radius.marineAnchorDistanceFormatted()
-      return String(localized: "Safety radius exceeded (\(distStr) / \(radStr))")
-    case .poorAccuracy(let accuracy, let requiredAccuracy):
-      let accStr = accuracy.marineAnchorDistanceFormatted()
-      let reqStr = requiredAccuracy.marineAnchorDistanceFormatted()
-      return String(localized: "Insufficient GPS accuracy (\(accStr), required <= \(reqStr))")
+    case .distanceExceeded(let triggerDistance, let radius):
+      let maxDistance = alarmPeaks.maxDistance ?? triggerDistance
+      let distStr = maxDistance.marineAnchorDistanceFormatted(locale: locale)
+      let radStr = radius.marineAnchorDistanceFormatted(locale: locale)
+      return String(localized: "Safety radius exceeded (max \(distStr) / \(radStr))")
+    case .poorAccuracy(let triggerAccuracy, let requiredAccuracy):
+      let maxAccuracy = alarmPeaks.maxAccuracy ?? triggerAccuracy
+      let accStr = maxAccuracy.marineAnchorDistanceFormatted(locale: locale)
+      let reqStr = requiredAccuracy.marineAnchorDistanceFormatted(locale: locale)
+      return String(localized: "Insufficient GPS accuracy (max \(accStr), required <= \(reqStr))")
     case .gpsSignalLost:
       return String(localized: "GPS signal lost")
     case .debugSimulation:
       return String(localized: "Manual debug simulation")
     }
+  }
+
+  /// Secondary GPS degradation notice surfaced while a confirmed `.drag` alarm remains primary.
+  var dragDegradedGpsDescription: String? {
+    dragDegradedGpsDescription(locale: .autoupdatingCurrent)
+  }
+
+  func dragDegradedGpsDescription(locale: Locale) -> String? {
+    guard alarmReason?.kind == .drag,
+          let accuracy = gpsAccuracy,
+          isSensorDegraded || accuracy > AnchorEvaluator.requiredAccuracy(for: configuredRadius) else {
+      return nil
+    }
+    let accStr = accuracy.marineAnchorDistanceFormatted(locale: locale)
+    return String(localized: "GPS accuracy degraded (±\(accStr))")
+  }
+
+  /// Localized countdown describing how many consecutive valid fixes remain before the active alarm auto-clears.
+  var autoResolveDescription: String? {
+    guard let reason = alarmReason,
+          let progress = autoResolveProgress,
+          progress.currentFixes > 0 else {
+      return nil
+    }
+    let remaining = progress.remainingFixes
+    switch reason.kind {
+    case .drag:
+      if remaining == 1 {
+        return String(localized: "Back in safety zone — 1 fix left")
+      }
+      return String(localized: "Back in safety zone — \(remaining) fixes left")
+    case .gpsDegraded, .gpsLost:
+      if remaining == 1 {
+        return String(localized: "Signal restored — 1 fix left")
+      }
+      return String(localized: "Signal restored — \(remaining) fixes left")
+    }
+  }
+
+  /// Compact auto-resolve status sized for the silenced-alarm capsule on narrow 375 pt iPhones.
+  var compactAutoResolveDescription: String? {
+    guard let reason = alarmReason,
+          let progress = autoResolveProgress,
+          progress.currentFixes > 0 else {
+      return nil
+    }
+    switch reason.kind {
+    case .drag:
+      return String(localized: "In zone — \(progress.currentFixes)/\(progress.requiredFixes)")
+    case .gpsDegraded, .gpsLost:
+      return String(localized: "GPS OK — \(progress.currentFixes)/\(progress.requiredFixes)")
+    }
+  }
+
+  /// Locale-aware subtitle for the silenced-alarm capsule (`AnchoringStatusCapsuleView`).
+  /// Surfaces GPS silence (`isSignalUncertain`) ahead of any stale return countdown, never claims
+  /// "outside zone" when the vessel is inside `configuredRadius`, and respects metric/imperial units.
+  func silencedCapsuleSubtitle(locale: Locale = .autoupdatingCurrent) -> String? {
+    guard status.isAlarm else { return nil }
+    if isSignalUncertain {
+      return String(localized: "Waiting for GPS...")
+    }
+    if let autoResolveDesc = compactAutoResolveDescription {
+      return autoResolveDesc
+    }
+    if let degradedDesc = dragDegradedGpsDescription(locale: locale) {
+      return degradedDesc
+    }
+    if isDistanceExceeded, let dist = currentDistance, dist > configuredRadius {
+      let overshoot = dist - configuredRadius
+      let targetUnit: UnitLength = locale.measurementSystem == .metric ? .meters : .feet
+      if overshoot.converted(to: targetUnit).value.rounded(.toNearestOrEven) >= 1.0 {
+        let formatted = overshoot.marineAnchorDistanceFormatted(locale: locale)
+        return String(localized: "+\(formatted) outside zone")
+      }
+    }
+    return alarmReasonDescription(locale: locale)
   }
   
   /// Localized title for the Anchor Watch panel navigation bar.
@@ -256,10 +345,13 @@ final class AnchorViewModel {
     if self.status != state.status {
       self.status = state.status
     }
-    if self.currentDistance != state.currentDistance {
-      self.currentDistance = state.currentDistance
+    // Mask stale `currentDistance` and `sog` (`---`) as soon as `isSignalUncertain` activates (`10 s` silence)
+    // so anchor UIs never display frozen reassuring telemetry while awaiting a fix (`SAFETY_INVARIANTS.md` §1 & §2).
+    let effectiveDistance = state.isSignalUncertain ? nil : state.currentDistance
+    if self.currentDistance != effectiveDistance {
+      self.currentDistance = effectiveDistance
     }
-    let incomingSog = state.latestFix?.speedOverGround
+    let incomingSog = state.isSignalUncertain ? nil : state.latestFix?.speedOverGround
     if self.sog != incomingSog {
       self.sog = incomingSog
     }
@@ -276,8 +368,17 @@ final class AnchorViewModel {
     if self.isAlertSilenced != state.isMuted {
       self.isAlertSilenced = state.isMuted
     }
+    if self.isSensorDegraded != state.isSensorDegraded {
+      self.isSensorDegraded = state.isSensorDegraded
+    }
     if self.isSignalUncertain != state.isSignalUncertain {
       self.isSignalUncertain = state.isSignalUncertain
+    }
+    if self.alarmPeaks != state.alarmPeaks {
+      self.alarmPeaks = state.alarmPeaks
+    }
+    if self.autoResolveProgress != state.autoResolveProgress {
+      self.autoResolveProgress = state.autoResolveProgress
     }
 
     let resolvedRadius = state.activeWatch?.radius ?? anchorService.defaultRadius

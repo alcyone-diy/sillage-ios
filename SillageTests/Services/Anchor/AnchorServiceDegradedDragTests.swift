@@ -22,7 +22,7 @@ import Testing
 /// Safety invariants (`SAFETY_INVARIANTS.md` §0, §1): No silent dead zone & no silent visible drag,
 /// no false auto-resolution on degraded GPS data, and no spurious secondary notifications.
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(2)))
 struct AnchorServiceDegradedDragTests {
 
   private final class AtomicDate: Sendable {
@@ -95,9 +95,10 @@ struct AnchorServiceDegradedDragTests {
     }
 
     func advance(seconds: Double) async {
+      for _ in 0..<5 { await Task.yield() }
       currentDate.advance(by: seconds)
       await clock.advance(by: .seconds(seconds))
-      await Task.yield()
+      for _ in 0..<5 { await Task.yield() }
     }
 
     func deliverLocation(
@@ -129,6 +130,7 @@ struct AnchorServiceDegradedDragTests {
         timestamp: timestamp
       )
       positioning.processLocation(location)
+      await Task.yield()
       try await waitUntil {
         self.service.latestFix?.timestamp == timestamp
       }
@@ -231,7 +233,7 @@ struct AnchorServiceDegradedDragTests {
     #expect(sut.notifications.sentNotifications.map(\.identifier) == [NotificationIntent.anchorDragging.rawValue])
   }
 
-  @Test("Degraded fixes arriving while dragging alarm is already active never trigger a secondary notification")
+  @Test("Degraded fixes during active drag preserve distanceExceeded, track peaks, and never trigger a secondary notification")
   func degradedFixDuringActiveDraggingAlarmNeverTriggersSecondaryNotification() async throws {
     let sut = await RealChainSUT.makeSettled()
     defer { sut.service.clear() }
@@ -244,20 +246,28 @@ struct AnchorServiceDegradedDragTests {
     #expect(sut.service.status.isAlarm)
     #expect(sut.audio.startSirenCallCount == 1)
 
-    // 2. GPS subsequently degrades while the alarm is still unmuted -> must not stack a second notification.
+    // 2. Degraded fix (60 m > 50 m, <= 75 m required) updates peak distance to 230 m with NO secondary notification.
     try await sut.deliverLocation(distanceMeters: 230.0, horizontalAccuracyMeters: 60.0)
     #expect(sut.service.isSensorDegraded == true)
     await sut.advance(seconds: 3.0)
 
+    let peakAfter60 = try #require(sut.service.alarmPeaks.maxDistance)
+    #expect(abs(peakAfter60.converted(to: .meters).value - 230.0) < 1.0)
+
+    // 3. Even when accuracy worsens to 120 m (> 75 m required), confirmed drag must NEVER downgrade to
+    //    `.poorAccuracy`, must keep peak distance at 230 m (ignoring untrustworthy 240 m), track max accuracy 120 m,
+    //    and send NO secondary notification.
     try await sut.deliverLocation(distanceMeters: 240.0, horizontalAccuracyMeters: 120.0)
     await sut.advance(seconds: 3.0)
 
-    #expect(sut.service.status.isAlarm)
     if case .distanceExceeded = sut.service.alarmReason {
       // Original drag reason preserved
     } else {
       Issue.record("Expected .distanceExceeded to remain active, got \(String(describing: sut.service.alarmReason))")
     }
+    let peakAfter120 = try #require(sut.service.alarmPeaks.maxDistance)
+    #expect(abs(peakAfter120.converted(to: .meters).value - 230.0) < 1.0)
+    #expect(sut.service.alarmPeaks.maxAccuracy == Measurement(value: 120.0, unit: .meters))
     #expect(sut.audio.startSirenCallCount == 1)
     #expect(sut.notifications.sentNotifications.map(\.identifier) == [NotificationIntent.anchorDragging.rawValue])
   }

@@ -168,12 +168,40 @@ public struct AnchorAlarmView: View {
   private var resolvedPrimaryHeaderAlert: PrimaryHeaderAlert? {
     Self.resolvePrimaryHeaderAlert(
       state: viewModel.state,
-      alarmReasonDescription: viewModel.alarmReasonDescription,
+      alarmReasonDescription: viewModel.alarmReasonDescription(locale: locale),
       isSignalUncertain: viewModel.isSignalUncertain,
       initialAccuracy: viewModel.initialAccuracy,
       gpsAccuracy: viewModel.gpsAccuracy,
       anchorDropError: viewModel.anchorDropError
     )
+  }
+
+  enum SecondaryAlarmBanner: Equatable {
+    case signalUncertain
+    case degradedGps(String)
+  }
+
+  private var resolvedSecondaryAlarmBanner: SecondaryAlarmBanner? {
+    Self.resolveSecondaryAlarmBanner(
+      state: viewModel.state,
+      isSignalUncertain: viewModel.isSignalUncertain,
+      dragDegradedGpsDescription: viewModel.dragDegradedGpsDescription(locale: locale)
+    )
+  }
+
+  static func resolveSecondaryAlarmBanner(
+    state: AnchorPresentationState,
+    isSignalUncertain: Bool,
+    dragDegradedGpsDescription: String?
+  ) -> SecondaryAlarmBanner? {
+    guard case .alarm(let reason) = state else { return nil }
+    if isSignalUncertain, reason.kind != .gpsLost {
+      return .signalUncertain
+    }
+    if let degradedDesc = dragDegradedGpsDescription {
+      return .degradedGps(degradedDesc)
+    }
+    return nil
   }
 
   static func resolvePrimaryHeaderAlert(
@@ -212,7 +240,10 @@ public struct AnchorAlarmView: View {
   }
 
   private var hasHeaderAlerts: Bool {
-    resolvedPrimaryHeaderAlert != nil || notificationCapabilityWarning != nil
+    resolvedPrimaryHeaderAlert != nil
+      || resolvedSecondaryAlarmBanner != nil
+      || (!viewModel.isSignalUncertain && viewModel.autoResolveProgress != nil)
+      || notificationCapabilityWarning != nil
   }
 
   @ViewBuilder
@@ -221,6 +252,30 @@ public struct AnchorAlarmView: View {
       VStack(spacing: MarineTheme.Spacing.small) {
         if let alert = resolvedPrimaryHeaderAlert {
           primaryHeaderAlertView(for: alert)
+        }
+        if let secondaryBanner = resolvedSecondaryAlarmBanner {
+          switch secondaryBanner {
+          case .signalUncertain:
+            warningBanner {
+              ProgressView()
+                .tint(marineTheme.colors.warning)
+              Text("No GPS fix — GPS-loss alarm imminent")
+                .multilineTextAlignment(.center)
+            }
+          case .degradedGps(let degradedDesc):
+            warningBanner {
+              Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(marineTheme.colors.warning)
+              Text(degradedDesc)
+                .monospacedDigit()
+                .multilineTextAlignment(.center)
+            }
+          }
+        }
+        if !viewModel.isSignalUncertain,
+           let progress = viewModel.autoResolveProgress,
+           let countdownText = viewModel.autoResolveDescription {
+          autoResolveBanner(progress: progress, message: countdownText)
         }
         if let capabilityWarning = notificationCapabilityWarning {
           notificationCapabilityBanner(for: capabilityWarning)
@@ -243,6 +298,7 @@ public struct AnchorAlarmView: View {
       destructiveBanner {
         Image(systemName: "exclamationmark.triangle.fill")
         Text(reasonDesc)
+          .monospacedDigit()
           .multilineTextAlignment(.center)
       }
     case .signalUncertain:
@@ -294,6 +350,37 @@ public struct AnchorAlarmView: View {
     .overlay(
       RoundedRectangle(cornerRadius: MarineTheme.Metrics.cornerRadius, style: .continuous)
         .strokeBorder(marineTheme.colors.warningBorder, lineWidth: MarineTheme.Metrics.borderWidth)
+    )
+  }
+
+  @ViewBuilder
+  private func autoResolveBanner(progress: AnchorAutoResolveProgress, message: String) -> some View {
+    VStack(spacing: MarineTheme.Spacing.small) {
+      HStack(spacing: MarineTheme.Spacing.small) {
+        Image(systemName: "checkmark.circle.fill")
+          .foregroundStyle(marineTheme.colors.primary)
+        Text(message)
+          .monospacedDigit()
+          .multilineTextAlignment(.center)
+      }
+      ProgressView(
+        value: Double(progress.currentFixes),
+        total: Double(progress.requiredFixes)
+      )
+      .tint(marineTheme.colors.primary)
+    }
+    .marineFont(.caption)
+    .bold()
+    .foregroundStyle(marineTheme.colors.textPrimary)
+    .padding(MarineTheme.Spacing.small)
+    .frame(maxWidth: .infinity)
+    .background(
+      marineTheme.colors.surfaceBackground,
+      in: RoundedRectangle(cornerRadius: MarineTheme.Metrics.cornerRadius, style: .continuous)
+    )
+    .overlay(
+      RoundedRectangle(cornerRadius: MarineTheme.Metrics.cornerRadius, style: .continuous)
+        .strokeBorder(marineTheme.colors.primary, lineWidth: MarineTheme.Metrics.borderWidth)
     )
   }
 
@@ -393,9 +480,10 @@ public struct AnchorAlarmView: View {
             .foregroundColor(marineTheme.colors.textSecondary)
           
           if let dist = viewModel.currentDistance {
+            let isOutsideLimit = viewModel.isDistanceExceeded && dist > viewModel.configuredRadius
             Text(dist.marineAnchorDistanceFormatted(locale: locale))
               .font(.system(.title, design: .default).monospacedDigit().bold())
-              .foregroundColor(viewModel.isDistanceExceeded ? marineTheme.colors.destructive : marineTheme.colors.primary)
+              .foregroundColor(isOutsideLimit ? marineTheme.colors.destructive : marineTheme.colors.primary)
               .frame(height: marineTheme.minTouchTarget)
           } else {
             Text(verbatim: "---")

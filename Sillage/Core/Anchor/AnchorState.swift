@@ -11,6 +11,40 @@
 import Foundation
 import CoreLocation
 
+/// Peak telemetry recorded across the current active anchor alarm episode, kept separate from
+/// `AnchorStatus` so 1 Hz peak updates never invalidate root status observers or bypass Live Activity throttling.
+nonisolated public struct AnchorAlarmPeaks: Codable, Sendable, Equatable {
+  public var maxDistance: Measurement<UnitLength>?
+  public var maxAccuracy: Measurement<UnitLength>?
+
+  public var isEmpty: Bool {
+    maxDistance == nil && maxAccuracy == nil
+  }
+
+  public init(
+    maxDistance: Measurement<UnitLength>? = nil,
+    maxAccuracy: Measurement<UnitLength>? = nil
+  ) {
+    self.maxDistance = maxDistance
+    self.maxAccuracy = maxAccuracy
+  }
+}
+
+/// Progress toward auto-resolving an active anchor alarm after sustained accurate fixes inside the circle.
+public struct AnchorAutoResolveProgress: Sendable, Equatable {
+  public let currentFixes: Int
+  public let requiredFixes: Int
+
+  public var remainingFixes: Int {
+    max(0, requiredFixes - currentFixes)
+  }
+
+  public init(currentFixes: Int, requiredFixes: Int) {
+    self.currentFixes = currentFixes
+    self.requiredFixes = requiredFixes
+  }
+}
+
 /// Pure domain state snapshot representing an active or inactive anchor watch session.
 /// Immutable, thread-safe, and Sendable across concurrent service boundaries.
 public struct AnchorState: Sendable, Equatable {
@@ -21,8 +55,12 @@ public struct AnchorState: Sendable, Equatable {
   public let gpsAccuracy: Measurement<UnitLength>?
   public let isMuted: Bool
   public let isSensorDegraded: Bool
-  /// An armed watch has not received a fresh fix for a while; the silence alarm is pending (no siren yet).
+  /// An armed or active watch has not received a fresh fix for a while; the silence alarm is pending.
   public let isSignalUncertain: Bool
+  /// Peak distance / accuracy observed during the current alarm episode (reset when the alarm clears).
+  public let alarmPeaks: AnchorAlarmPeaks
+  /// Non-nil while an active alarm is confirming consecutive accurate fixes back inside the guard circle.
+  public let autoResolveProgress: AnchorAutoResolveProgress?
   /// Transient UI setup/adjustment preview published while the user configures or repositions the anchor.
   public let setupPreview: AnchorSetupPreview?
 
@@ -40,6 +78,8 @@ public struct AnchorState: Sendable, Equatable {
     isMuted: Bool = false,
     isSensorDegraded: Bool = false,
     isSignalUncertain: Bool = false,
+    alarmPeaks: AnchorAlarmPeaks = AnchorAlarmPeaks(),
+    autoResolveProgress: AnchorAutoResolveProgress? = nil,
     setupPreview: AnchorSetupPreview? = nil
   ) {
     self.activeWatch = activeWatch
@@ -50,6 +90,8 @@ public struct AnchorState: Sendable, Equatable {
     self.isMuted = isMuted
     self.isSensorDegraded = isSensorDegraded
     self.isSignalUncertain = isSignalUncertain
+    self.alarmPeaks = alarmPeaks
+    self.autoResolveProgress = autoResolveProgress
     self.setupPreview = setupPreview
   }
 }

@@ -134,9 +134,10 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
   private func performTerminationWarning() {
     Logger.system.info("performTerminationWarning called.")
     guard let backingEnvironment, case .ready(let container) = backingEnvironment.state else { return }
-    // Flush any pending throttled auto-follow camera state before process termination (covers App Switcher
-    // force-quits that transition `.active -> .inactive -> willTerminate` without passing through `.background`).
+    // Best-effort flush of any pending throttled auto-follow camera state and debounced anchor snapshot before
+    // process termination (covers App Switcher force-quits that transition `.active -> .inactive -> willTerminate`).
     container.chartViewModel.flushPendingCameraSaveIfNeeded()
+    container.anchorService.flushPendingPersistenceIfNeeded()
     container.anchorLiveActivityController.handleApplicationWillTerminate()
     let trackService = container.trackRecordingService
     let isTracking: Bool = {

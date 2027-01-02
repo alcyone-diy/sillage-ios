@@ -35,9 +35,10 @@ final class AnchorService {
 
   private(set) var activeWatch: AnchorWatch?
   private(set) var status: AnchorStatus = .inactive
+  private(set) var alarmPeaks: AnchorAlarmPeaks = AnchorAlarmPeaks()
   private(set) var isMuted: Bool = false
   private(set) var isSensorDegraded: Bool = false
-  /// `true` while an armed watch has not received a fresh fix for `signalUncertainAfter`, before the silence alarm.
+  /// `true` while an armed or active watch has not received a fresh fix for `signalUncertainAfter`, before the silence alarm.
   private(set) var isSignalUncertain: Bool = false
   private var degradedPhase: DegradedPhase = .none
 
@@ -56,6 +57,15 @@ final class AnchorService {
   private(set) var gpsAccuracy: Measurement<UnitLength>?
   private(set) var setupPreview: AnchorSetupPreview?
   
+  /// Non-nil while an active alarm is confirming consecutive accurate fixes back inside the guard circle.
+  var autoResolveProgress: AnchorAutoResolveProgress? {
+    guard status.isAlarm, consecutiveFixesInsideCircle > 0 else { return nil }
+    return AnchorAutoResolveProgress(
+      currentFixes: consecutiveFixesInsideCircle,
+      requiredFixes: Self.fixesInsideCircleToResolve
+    )
+  }
+
   public var currentState: AnchorState {
     AnchorState(
       activeWatch: activeWatch,
@@ -66,6 +76,8 @@ final class AnchorService {
       isMuted: isMuted,
       isSensorDegraded: isSensorDegraded,
       isSignalUncertain: isSignalUncertain,
+      alarmPeaks: alarmPeaks,
+      autoResolveProgress: autoResolveProgress,
       setupPreview: setupPreview
     )
   }
@@ -149,11 +161,12 @@ final class AnchorService {
     return false
   }
 
-  /// Drops the cached position once the GPS stream is no longer running or has been lost, so the UI and
-  /// later drops never reuse data from a previous session (Nil Over Defaults).
+  /// Drops the cached position and distance once the GPS stream is no longer running or has been lost, so the UI and
+  /// later drops never show a stale reassuring distance or reuse data from a previous session (`SAFETY_INVARIANTS.md` §1).
   private func discardLatestFix() {
     latestFix = nil
     gpsAccuracy = nil
+    currentDistance = nil
     pendingFixBaseline = nil
   }
   
@@ -167,6 +180,16 @@ final class AnchorService {
   
   private var locationUpdateTask = TaskCancellable()
   private var degradedAlertTask: Task<Void, Never>?
+  /// Tracks the `degradedAlertDelay` (2 s) cadence window before a quiet `.gpsSignalLost -> .poorAccuracy`
+  /// transition can complete on a subsequent live poor-accuracy fix.
+  private var pendingGpsLostToDegradedTask: Task<Void, Never>?
+  private var gpsLostRecoveryWindowReady = false
+  /// Transient peak accuracy accumulated during an unconfirmed `.gpsSignalLost -> .poorAccuracy` recovery
+  /// window; promoted into `alarmPeaks.maxAccuracy` only if sustained (>= 2 live fixes over 2..15 s) completes.
+  private var pendingGpsLostRecoveryPeakAccuracy: Measurement<UnitLength>?
+  /// Remembers whether the skipper already silenced `.gpsSignalLost` during the current unresolved GPS-alarm
+  /// episode so cliff-side `.gpsSignalLost -> .poorAccuracy -> .gpsSignalLost` oscillations do not re-unmute.
+  private var hasSilencedGpsLostInEpisode = false
   private let degradedAlertDelay: Duration
 
   // MARK: - GNSS Silence Watchdog
@@ -185,7 +208,8 @@ final class AnchorService {
   private let clock: any Clock<Duration>
   private let signalWatchdogTask = TaskCancellable()
   /// Latest fix measurement time seen since arming. Lets the watchdog recognise a live stream when the system clock is
-  /// off (see `registerFixForSignalWatchdog`). Reset whenever the watchdog stops or the watch is armed.
+  /// off (see `registerFixForSignalWatchdog`). Preserved across active-watch `.gpsSignalLost` transitions so older
+  /// cached batches remain rejected, and reset on session boundaries (`arm`, `disarm`, `clear`, or `.lost` while inactive).
   private var lastWatchdogFixTimestamp: Date?
   
   // MARK: - State Stream
@@ -262,6 +286,7 @@ final class AnchorService {
     let session = stateStore.loadSession()
     self.activeWatch = session.activeWatch
     self.status = session.status
+    self.alarmPeaks = session.alarmPeaks
     
     if self.status != .inactive {
       // Subscribe before resuming monitoring so synchronous providers cannot drop an initial fix,
@@ -269,6 +294,12 @@ final class AnchorService {
       startListeningToGPS()
       resumeWatch()
     }
+  }
+
+  isolated deinit {
+    degradedAlertTask?.cancel()
+    pendingGpsLostToDegradedTask?.cancel()
+    debouncePersistTask?.cancel()
   }
   
   /// Publishes (or clears with `nil`) transient anchor setup/adjustment UI state so chart consumers
@@ -343,9 +374,13 @@ final class AnchorService {
       self.status = .droppedPendingPosition
     }
     
+    self.alarmPeaks = AnchorAlarmPeaks()
     self.isMuted = false
+    self.hasSilencedGpsLostInEpisode = false
     self.hasPendingDeferredAlarmAlert = false
+    self.lastWatchdogFixTimestamp = nil
     resetDegradedState()
+    cancelPendingGpsLostToDegradedTask()
     persistState()
     
     ensureListeningToGPS()
@@ -368,11 +403,13 @@ final class AnchorService {
   }
   
   /// Technical Design Choice: Manual Anchor Position Adjustment
-  /// Re-instantiates `activeWatch` with the new coordinate, recalculates distance immediately,
-  /// and resets `initialAccuracy` to `nil` as manual human confirmation guarantees position accuracy.
+  /// Re-instantiates `activeWatch` with the new coordinate, recalculates distance immediately (except during
+  /// `.gpsSignalLost`), resets the auto-resolution fix counter, and resets `initialAccuracy` to `nil` as manual
+  /// human confirmation guarantees position accuracy.
   func adjustAnchorPosition(to newCoordinate: CLLocationCoordinate2D) {
     guard let watch = activeWatch else { return }
     Logger.anchor.info("⚓️ Manually adjusting anchor position to (\(newCoordinate.latitude, privacy: .public), \(newCoordinate.longitude, privacy: .public))")
+    consecutiveFixesInsideCircle = 0
     
     self.activeWatch = AnchorWatch(
       coordinate: newCoordinate,
@@ -382,8 +419,26 @@ final class AnchorService {
       swingHistory: watch.swingHistory
     )
     
-    if let fix = latestFix {
-      self.currentDistance = newCoordinate.geodesicDistance(to: fix.coordinate)
+    if status.alarmReason?.kind == .gpsLost {
+      discardLatestFix()
+      stopSignalWatchdog(resetWatermark: false)
+    } else if let fix = latestFix {
+      let recalculated = newCoordinate.geodesicDistance(to: fix.coordinate)
+      self.currentDistance = recalculated
+      if status.alarmReason?.kind == .drag {
+        if let recalculated,
+           recalculated > watch.radius,
+           AnchorEvaluator.isAccurateEnough(fix.horizontalAccuracy, for: watch.radius) {
+          alarmPeaks.maxDistance = recalculated
+        } else {
+          // Vessel is now within the adjusted circle (or fix accuracy is degraded): clear the accumulated
+          // peak instead of clamping to `watch.radius` (`max R / R`); the banner falls back to the initial
+          // trigger distance while awaiting auto-resolution.
+          alarmPeaks.maxDistance = nil
+        }
+      }
+    } else if status.alarmReason?.kind == .drag {
+      alarmPeaks.maxDistance = nil
     }
     
     persistState()
@@ -406,9 +461,12 @@ final class AnchorService {
     )
     self.activeWatch = watch
     self.status = .armed
+    self.alarmPeaks = AnchorAlarmPeaks()
     self.isMuted = false
+    self.hasSilencedGpsLostInEpisode = false
     self.hasPendingDeferredAlarmAlert = false
     resetDegradedState()
+    cancelPendingGpsLostToDegradedTask()
     persistState()
     
     Task { [weak self] in
@@ -443,9 +501,12 @@ final class AnchorService {
       )
     }
     self.status = .dropped
+    self.alarmPeaks = AnchorAlarmPeaks()
     self.isMuted = false
+    self.hasSilencedGpsLostInEpisode = false
     self.hasPendingDeferredAlarmAlert = false
     resetDegradedState()
+    cancelPendingGpsLostToDegradedTask()
     stopSignalWatchdog()
     persistState()
     
@@ -470,9 +531,12 @@ final class AnchorService {
     
     self.activeWatch = nil
     self.status = .inactive
+    self.alarmPeaks = AnchorAlarmPeaks()
     self.isMuted = false
+    self.hasSilencedGpsLostInEpisode = false
     self.hasPendingDeferredAlarmAlert = false
     resetDegradedState()
+    cancelPendingGpsLostToDegradedTask()
     stopSignalWatchdog()
     persistState()
     self.currentDistance = nil
@@ -506,6 +570,9 @@ final class AnchorService {
     }
     Logger.anchor.info("⚓️ Silencing anchor alarm notifications.")
     isMuted = true
+    if status.alarmReason?.kind == .gpsLost {
+      hasSilencedGpsLostInEpisode = true
+    }
     hasPendingDeferredAlarmAlert = false
     alertOrchestrator.stopAllAlerts()
     notifyStateChange()
@@ -514,6 +581,7 @@ final class AnchorService {
   func unSilenceAlarm() {
     Logger.anchor.info("⚓️ Unsilencing anchor alarm notifications.")
     isMuted = false
+    hasSilencedGpsLostInEpisode = false
     notifyStateChange()
   }
   
@@ -559,6 +627,11 @@ final class AnchorService {
       // A relaunch gets a fresh silence window to obtain its first fix.
       restartSignalWatchdog()
     case .alarm(let reason):
+      // Keep the silence watchdog running during non-GPS-lost alarms so a silent GNSS blackout
+      // while dragging or degraded transitions cleanly to `.gpsSignalLost`.
+      if reason.kind != .gpsLost {
+        restartSignalWatchdog()
+      }
       // Relaunching directly into persisted `.alarm` must explicitly restart the active alert channel
       // unless bootstrap defers activation to `resumeAlarmAlertIfNeeded()`.
       if !isMuted {
@@ -605,20 +678,42 @@ final class AnchorService {
 
   // MARK: - Silence Watchdog Control
 
-  private func stopSignalWatchdog() {
+  /// Watchdog runs whenever the watch is actively relying on live GNSS fixes: while `.armed`, during
+  /// `.drag` (excluding `.debugSimulation`) / `.gpsDegraded` alarms, and while `.gpsSignalLost` is counting
+  /// consecutive fixes inside the circle (so a mid-recovery blackout clears the live distance and countdown).
+  private var shouldRunSignalWatchdog: Bool {
+    switch status {
+    case .armed:
+      return true
+    case .alarm(let reason):
+      switch reason {
+      case .debugSimulation:
+        return false
+      case .distanceExceeded, .poorAccuracy:
+        return true
+      case .gpsSignalLost:
+        return consecutiveFixesInsideCircle > 0
+      }
+    case .inactive, .droppedPendingPosition, .dropped:
+      return false
+    }
+  }
+
+  private func stopSignalWatchdog(resetWatermark: Bool = true) {
     signalWatchdogTask.task?.cancel()
     signalWatchdogTask.task = nil
     isSignalUncertain = false
-    lastWatchdogFixTimestamp = nil
+    if resetWatermark {
+      lastWatchdogFixTimestamp = nil
+    }
   }
 
-  /// Restarts the silence countdown from now. Only an armed watch is monitored: other statuses never raise
-  /// `.gpsSignalLost`, and `.alarm` already has an active alarm.
+  /// Restarts the silence countdown from now while `shouldRunSignalWatchdog` is `true`.
   private func restartSignalWatchdog() {
     signalWatchdogTask.task?.cancel()
     signalWatchdogTask.task = nil
     isSignalUncertain = false
-    guard status == .armed else { return }
+    guard shouldRunSignalWatchdog else { return }
 
     let uncertainAfter = min(signalUncertainAfter, signalSilenceTimeout)
     let remaining = signalSilenceTimeout - uncertainAfter
@@ -637,16 +732,28 @@ final class AnchorService {
   }
 
   private func markSignalUncertain() {
-    guard status == .armed, !isSignalUncertain else { return }
+    guard shouldRunSignalWatchdog, !isSignalUncertain else { return }
     let uncertainSeconds = min(signalUncertainAfter, signalSilenceTimeout).totalSeconds
     let remainingSeconds = (signalSilenceTimeout - min(signalUncertainAfter, signalSilenceTimeout)).totalSeconds
+    // A 10 s GNSS dropout breaks the consecutive in-circle streak (`SAFETY_INVARIANTS.md` §1):
+    // a single fix arriving after 55 s of silence must never auto-resolve an active alarm.
+    consecutiveFixesInsideCircle = 0
+    if status.alarmReason?.kind == .gpsLost {
+      // Mid-recovery silence during `.gpsSignalLost`: abort recovery immediately instead of displaying
+      // a stale distance and a contradictory "GPS-loss alarm imminent" warning under "GPS LOST".
+      Logger.anchor.warning("[ANCHOR_ALARM] ⚓️ GNSS silence (\(String(format: "%.1f", uncertainSeconds), privacy: .public)s) interrupted .gpsSignalLost recovery; cleared live distance and reset auto-resolve countdown.")
+      discardLatestFix()
+      stopSignalWatchdog(resetWatermark: false)
+      notifyStateChange()
+      return
+    }
     Logger.anchor.warning("[ANCHOR_ALARM] ⚓️ No fresh GPS fix for \(String(format: "%.1f", uncertainSeconds), privacy: .public)s at anchor. Awaiting fix before raising GPS-loss alarm in \(String(format: "%.1f", remainingSeconds), privacy: .public)s.")
     isSignalUncertain = true
     notifyStateChange()
   }
 
   private func handleSignalSilenceExpired() {
-    guard status == .armed else { return }
+    guard shouldRunSignalWatchdog else { return }
     let timeoutStr = String(format: "%.1f", signalSilenceTimeout.totalSeconds)
     let lastFixInfo: String
     if let lastTimestamp = lastWatchdogFixTimestamp {
@@ -656,7 +763,26 @@ final class AnchorService {
       lastFixInfo = "no fresh/progressing fix received since arming"
     }
     let explanation = "GNSS silence watchdog expired after \(timeoutStr)s without a fresh or progressing fix (\(lastFixInfo), signalUncertainShown: \(isSignalUncertain))."
-    triggerAlarm(reason: .gpsSignalLost, explanation: explanation)
+    consecutiveFixesInsideCircle = 0
+    cancelPendingGpsLostToDegradedTask()
+    discardLatestFix()
+    if status.alarmReason?.kind == .gpsLost {
+      Logger.anchor.warning("[ANCHOR_ALARM] ⚓️ GNSS silence recurred during .gpsSignalLost recovery; cleared live distance and reset auto-resolve countdown.")
+      stopSignalWatchdog(resetWatermark: false)
+      notifyStateChange()
+    } else {
+      triggerAlarm(reason: .gpsSignalLost, explanation: explanation)
+    }
+  }
+
+  /// Evaluates whether `fix` proves a live GNSS stream (fresh against system clock OR timestamp strictly
+  /// advancing past every fix previously seen), advancing `lastWatchdogFixTimestamp` monotonically.
+  /// Supports devices with offset system clocks while rejecting repeated cached fixes.
+  private func recordLiveFixProof(_ fix: NavigationFix) -> Bool {
+    let hasProgressed = lastWatchdogFixTimestamp.map { fix.timestamp > $0 } ?? false
+    // Always keep the maximum so an older cached fix after a newer one can never look like progress.
+    lastWatchdogFixTimestamp = max(lastWatchdogFixTimestamp ?? fix.timestamp, fix.timestamp)
+    return isFresh(fix) || hasProgressed
   }
 
   /// Feeds the watchdog with an incoming fix; the countdown restarts only for a fix proving a live stream.
@@ -668,16 +794,14 @@ final class AnchorService {
   /// Known trade-off: a buffered batch of old fixes with increasing timestamps also progresses. It restarts the countdown
   /// once; the silence that follows still raises the alarm one window later, so detection is delayed, never lost.
   /// A stationary vessel still emits fixes with new timestamps thanks to the unfiltered stream requested while armed.
-  private func registerFixForSignalWatchdog(_ fix: NavigationFix) {
-    guard status == .armed else { return }
+  @discardableResult
+  private func registerFixForSignalWatchdog(_ fix: NavigationFix) -> Bool {
+    let isLive = recordLiveFixProof(fix)
+    guard shouldRunSignalWatchdog else { return isLive }
 
-    let hasProgressed = lastWatchdogFixTimestamp.map { fix.timestamp > $0 } ?? false
-    // Always keep the maximum so an older cached fix after a newer one can never look like progress.
-    lastWatchdogFixTimestamp = max(lastWatchdogFixTimestamp ?? fix.timestamp, fix.timestamp)
-
-    guard isFresh(fix) || hasProgressed else {
+    guard isLive else {
       Logger.anchor.warning("⚓️ Ignored stale, non-progressing fix for the silence watchdog (age: \(self.now().timeIntervalSince(fix.timestamp), privacy: .public)s).")
-      return
+      return false
     }
 
     let wasUncertain = isSignalUncertain
@@ -686,6 +810,7 @@ final class AnchorService {
     if wasUncertain {
       notifyStateChange()
     }
+    return true
   }
   
   private func persistState() {
@@ -694,7 +819,8 @@ final class AnchorService {
     
     let session = AnchorSessionData(
       activeWatch: activeWatch,
-      status: status
+      status: status,
+      alarmPeaks: alarmPeaks
     )
     stateStore.saveSession(session)
   }
@@ -711,10 +837,52 @@ final class AnchorService {
     degradedAlertTask = nil
   }
 
+  private func cancelPendingGpsLostToDegradedTask() {
+    pendingGpsLostToDegradedTask?.cancel()
+    pendingGpsLostToDegradedTask = nil
+    gpsLostRecoveryWindowReady = false
+    pendingGpsLostRecoveryPeakAccuracy = nil
+  }
+
   private func resetDegradedState() {
     cancelDegradedAlertTask()
     isSensorDegraded = false
     degradedPhase = .none
+  }
+
+  private static func isValidLocationFix(_ fix: NavigationFix) -> Bool {
+    fix.horizontalAccuracy.value.isFinite
+      && fix.horizontalAccuracy > Measurement(value: 0.0, unit: .meters)
+      && CLLocationCoordinate2DIsValid(fix.coordinate)
+  }
+
+  private func handleInvalidLocationFix(_ fix: NavigationFix, streamState: String) {
+    consecutiveFixesInsideCircle = 0
+    resetDegradedState()
+    cancelPendingGpsLostToDegradedTask()
+    discardLatestFix()
+    if status == .armed || (status.isAlarm && status.alarmReason?.kind != .gpsLost) {
+      let explanation: String
+      if let watch = activeWatch {
+        explanation = AnchorAlarmDiagnostics.evaluatorTriggerExplanation(
+          reason: .gpsSignalLost,
+          fix: fix,
+          watch: watch,
+          distance: nil,
+          streamState: streamState,
+          now: now(),
+          additionalNote: "invalid accuracy (<= 0 m) or coordinate"
+        )
+      } else {
+        explanation = "Invalid accuracy (<= 0 m) or coordinate on \(streamState) fix."
+      }
+      triggerAlarm(reason: .gpsSignalLost, explanation: explanation)
+    } else if status.alarmReason?.kind == .gpsLost {
+      stopSignalWatchdog(resetWatermark: false)
+      notifyStateChange()
+    } else {
+      notifyStateChange()
+    }
   }
 
   private func startListeningToGPS() {
@@ -726,12 +894,24 @@ final class AnchorService {
         guard !Task.isCancelled else { break }
         switch state {
         case .active(let fix):
-          self?.resetDegradedState()
-          self?.registerFixForSignalWatchdog(fix)
-          self?.processLocationFix(fix, evaluateAlarm: true)
+          guard let self else { break }
+          if !Self.isValidLocationFix(fix), self.status.isArmedOrAlarming {
+            self.handleInvalidLocationFix(fix, streamState: "active")
+            break
+          }
+          let isLive = self.registerFixForSignalWatchdog(fix)
+          if isLive || !self.status.isArmedOrAlarming {
+            self.resetDegradedState()
+          }
+          self.processLocationFix(fix, evaluateAlarm: true, isLiveStreamFix: isLive)
         case .degraded(let fix):
-          self?.registerFixForSignalWatchdog(fix)
-          self?.handleDegradedLocationFix(fix)
+          guard let self else { break }
+          if !Self.isValidLocationFix(fix), self.status.isArmedOrAlarming {
+            self.handleInvalidLocationFix(fix, streamState: "degraded")
+            break
+          }
+          let isLive = self.registerFixForSignalWatchdog(fix)
+          self.handleDegradedLocationFix(fix, isLiveStreamFix: isLive)
         case .lost(let error):
           self?.handleLostFix(error: error)
         }
@@ -739,11 +919,14 @@ final class AnchorService {
     }
   }
   
-  /// GPS stream lost: forget the last position so it can neither be shown nor reused to place an anchor.
+  /// GPS stream lost: forget the last position and distance so the UI never displays a stale reassuring distance,
+  /// and transition any armed or non-GPS-lost alarm state into `.gpsSignalLost` so the skipper is alerted.
   private func handleLostFix(error: Error) {
     consecutiveFixesInsideCircle = 0
+    resetDegradedState()
+    cancelPendingGpsLostToDegradedTask()
     discardLatestFix()
-    if status == .armed {
+    if status == .armed || (status.isAlarm && status.alarmReason?.kind != .gpsLost) {
       let errorDescription: String
       if let clError = error as? CLError {
         errorDescription = "CLError(code: \(clError.code.rawValue)) \(clError.localizedDescription)"
@@ -754,35 +937,86 @@ final class AnchorService {
       let explanation = "Positioning stream emitted .lost (\(errorDescription), authorizationStatus: \(authStatus))."
       triggerAlarm(reason: .gpsSignalLost, explanation: explanation)
     } else {
+      // Stop any mid-recovery silence watchdog so `isSignalUncertain` never remains stuck at `true`,
+      // while preserving `lastWatchdogFixTimestamp` if the watch remains active so older cached batches stay rejected.
+      stopSignalWatchdog(resetWatermark: !status.isArmedOrAlarming)
       notifyStateChange()
     }
   }
 
   /// Handles temporary GPS accuracy degradation during anchor watch.
   /// Technical Design Choice:
-  /// - Never auto-resolves an active `.dragging` alarm on `.degraded` fixes (`SAFETY_INVARIANTS.md` §1).
+  /// - Never auto-resolves an active alarm on `.degraded` fixes (`SAFETY_INVARIANTS.md` §1).
   /// - `CoreLocationPositioningService` marks any fix with `horizontalAccuracy > 50 m` as `.degraded`, whereas
   ///   `AnchorEvaluator.requiredAccuracy(for:)` scales with `radius / 2` (up to 250 m for a 500 m radius).
   ///   When a `.degraded` fix still satisfies `AnchorEvaluator.isAccurateEnough(_:for:)` for a large radius,
-  ///   `.distanceExceeded` must trigger immediately so a vessel can never drag silently outside the guard circle.
-  /// - Accuracy alarms (`.poorAccuracy` / `.gpsSignalLost`) debounce over `degradedAlertDelay` (2 s default) to
-  ///   prevent flapping on brief fluctuations; once elapsed, subsequent `.degraded` fixes trigger accuracy alarms
-  ///   immediately. While the vessel remains inside the circle with `accuracy <= radius / 2`, monitoring stays
-  ///   active without firing a spurious critical notification (`isSensorDegraded` surfaces the amber caution on
-  ///   the Live Activity; in-app views and the chart already surface degraded accuracy from `gpsAccuracy` and
-  ///   `InstrumentState.gpsState`).
-  /// - When already `.dragging`, no debounce task is scheduled so a secondary accuracy notification can never
-  ///   stack on an active alarm, while a trustworthy fix (`accuracy <= radius / 2`) outside the circle still
-  ///   escalates a prior `.poorAccuracy` or `.gpsSignalLost` alarm immediately to `.distanceExceeded`.
-  private func handleDegradedLocationFix(_ fix: NavigationFix) {
+  ///   `.distanceExceeded` triggers immediately so a vessel can never drag silently outside the guard circle.
+  /// - Never downgrades a confirmed `.drag` alarm to `.poorAccuracy` (preserves drag headline, peak distance,
+  ///   and mute state while surfacing degraded GPS as a secondary warning).
+  /// - While in `.gpsSignalLost`, never publishes `currentDistance` on a degraded non-escalating fix, and
+  ///   transitions quietly to `.poorAccuracy` (without unmuting or re-alerting) only after `degradedAlertDelay` (2 s)
+  ///   of sustained poor-accuracy fixes.
+  private func handleDegradedLocationFix(_ fix: NavigationFix, isLiveStreamFix: Bool = true) {
     consecutiveFixesInsideCircle = 0
-    processLocationFix(fix, evaluateAlarm: false, notify: false)
+
+    // Never allow a stale cached replay to overwrite active alarm telemetry, escalate `.gpsSignalLost`,
+    // or leave a mid-recovery silence watchdog running (`SAFETY_INVARIANTS.md` §1 & §2).
+    if status.isAlarm, !isLiveStreamFix {
+      if status.alarmReason?.kind == .gpsLost {
+        cancelPendingGpsLostToDegradedTask()
+        discardLatestFix()
+        stopSignalWatchdog(resetWatermark: false)
+      }
+      notifyStateChange()
+      return
+    }
+
+    // While in `.gpsSignalLost`, never write `latestFix`, `gpsAccuracy`, or `currentDistance` unless this fix
+    // escalates to `.distanceExceeded` or completes a sustained (>= 2 live fixes over >= 2 s) `.poorAccuracy`
+    // recovery (`SAFETY_INVARIANTS.md` §1 & §2 — prevents bogus Lock Screen mini-radar dots, frozen SOG, and
+    // unthrottled ActivityKit wakeups).
+    if status.alarmReason?.kind == .gpsLost {
+      if let watch = activeWatch, let anchorCoord = watch.coordinate {
+        let candidateDistance = anchorCoord.geodesicDistance(to: fix.coordinate)
+        if AnchorEvaluator.isAccurateEnough(fix.horizontalAccuracy, for: watch.radius),
+           let candidateDistance,
+           candidateDistance > watch.radius {
+          self.latestFix = fix
+          self.gpsAccuracy = fix.horizontalAccuracy
+          self.currentDistance = candidateDistance
+          self.isSensorDegraded = true
+          recordSwingPointIfNeeded(fix: fix)
+          cancelPendingGpsLostToDegradedTask()
+          if !triggerDegradedAlarmIfNeeded(includeAccuracyAlarms: false, source: .incomingDegradedFix) {
+            notifyStateChange()
+          }
+          return
+        }
+        if fix.horizontalAccuracy > AnchorEvaluator.requiredAccuracy(for: watch.radius) {
+          if attemptGpsLostToPoorAccuracyRecovery(with: fix, watch: watch, isDegradedStream: true) {
+            return
+          }
+        } else {
+          cancelPendingGpsLostToDegradedTask()
+        }
+      }
+      discardLatestFix()
+      stopSignalWatchdog(resetWatermark: false)
+      notifyStateChange()
+      return
+    }
+
+    processLocationFix(fix, evaluateAlarm: false, notify: false, isLiveStreamFix: isLiveStreamFix)
 
     guard status.isArmedOrAlarming else {
       notifyStateChange()
       return
     }
     isSensorDegraded = true
+
+    if status.isAlarm, let watch = activeWatch {
+      recordAlarmPeaks(distance: currentDistance, accuracy: fix.horizontalAccuracy, watch: watch)
+    }
 
     if triggerDegradedAlarmIfNeeded(
       includeAccuracyAlarms: status == .armed && degradedPhase == .elapsed,
@@ -836,10 +1070,79 @@ final class AnchorService {
     }
   }
 
+  /// Requires at least 2 live poor-accuracy fixes separated by `>= degradedAlertDelay` (2 s) on `self.clock`
+  /// before transitioning quietly from `.gpsSignalLost` to `.poorAccuracy` (preserving `isMuted`).
+  /// Rejects single multipath blips and sub-2 s buffered bursts without leaking `latestFix`/`gpsAccuracy`/`currentDistance`.
+  private func attemptGpsLostToPoorAccuracyRecovery(
+    with fix: NavigationFix,
+    watch: AnchorWatch,
+    isDegradedStream: Bool
+  ) -> Bool {
+    let requiredAccuracy = AnchorEvaluator.requiredAccuracy(for: watch.radius)
+    guard status.alarmReason?.kind == .gpsLost,
+          Self.isValidLocationFix(fix),
+          fix.horizontalAccuracy > requiredAccuracy else {
+      return false
+    }
+
+    let candidatePeak = max(pendingGpsLostRecoveryPeakAccuracy ?? fix.horizontalAccuracy, fix.horizontalAccuracy)
+    pendingGpsLostRecoveryPeakAccuracy = candidatePeak
+
+    if gpsLostRecoveryWindowReady {
+      cancelPendingGpsLostToDegradedTask()
+      let peakAccuracy = max(alarmPeaks.maxAccuracy ?? candidatePeak, candidatePeak)
+      alarmPeaks.maxAccuracy = peakAccuracy
+      self.latestFix = fix
+      self.gpsAccuracy = fix.horizontalAccuracy
+      self.isSensorDegraded = isDegradedStream
+      if let anchorCoord = watch.coordinate {
+        self.currentDistance = anchorCoord.geodesicDistance(to: fix.coordinate)
+      }
+      self.status = .alarm(reason: .poorAccuracy(accuracy: peakAccuracy, requiredAccuracy: requiredAccuracy))
+      Logger.anchor.info("[ANCHOR_ALARM] ⚓️ Sustained poor-accuracy GPS resumed after .gpsSignalLost; transitioned quietly to .poorAccuracy (muted: \(self.isMuted, privacy: .public)).")
+      restartSignalWatchdog()
+      persistState()
+      notifyStateChange()
+      return true
+    }
+
+    if pendingGpsLostToDegradedTask == nil {
+      let delay = degradedAlertDelay
+      let expirationWindow = Duration.seconds(Self.maxDropFixAge) - delay
+      let clock = self.clock
+      pendingGpsLostToDegradedTask = Task { @MainActor [weak self] in
+        do {
+          try await clock.sleep(for: delay)
+          guard !Task.isCancelled else { return }
+          // Re-acquire `self` per suspension point so the task never retains `AnchorService` across sleeps.
+          if let self {
+            guard self.status.alarmReason?.kind == .gpsLost else { return }
+            self.gpsLostRecoveryWindowReady = true
+          } else {
+            return
+          }
+          if expirationWindow > .zero {
+            try await clock.sleep(for: expirationWindow)
+            guard !Task.isCancelled else { return }
+            if let self {
+              guard self.status.alarmReason?.kind == .gpsLost else { return }
+              // Expire the recovery window after 15 s without a follow-up fix (immune to NTP clock jumps).
+              self.gpsLostRecoveryWindowReady = false
+              self.pendingGpsLostRecoveryPeakAccuracy = nil
+              self.pendingGpsLostToDegradedTask = nil
+            }
+          }
+        } catch {
+          // Cancelled by recovery, escalation, disarm, or clear.
+        }
+      }
+    }
+    return false
+  }
+
   /// Evaluates whether the latest degraded fix triggers or escalates an alarm.
   /// - `.distanceExceeded` (only emitted by `AnchorEvaluator` when `isAccurateEnough(_:for:)` is true)
-  ///   triggers immediately regardless of debounce phase, closing the 50 m..radius/2 dead zone both on initial
-  ///   arming and when escalating a silenced `.poorAccuracy` / `.gpsSignalLost` alarm.
+  ///   triggers immediately regardless of debounce phase, closing the 50 m..radius/2 dead zone.
   /// - `.poorAccuracy` and `.gpsSignalLost` trigger only while `.armed` once `includeAccuracyAlarms` is true.
   /// - Never evaluates `.autoResolveAlarm` on degraded GPS data.
   @discardableResult
@@ -908,9 +1211,31 @@ final class AnchorService {
   /// Limits the "waiting for a more accurate fix" log to once per pending drop.
   private var hasLoggedInaccuratePendingFix = false
 
-  private func processLocationFix(_ fix: NavigationFix, evaluateAlarm: Bool = true, notify: Bool = true) {
-    self.latestFix = fix
-    self.gpsAccuracy = fix.horizontalAccuracy
+  private func processLocationFix(
+    _ fix: NavigationFix,
+    evaluateAlarm: Bool = true,
+    notify: Bool = true,
+    isLiveStreamFix: Bool = true
+  ) {
+    let isGpsLostStatus = status.alarmReason?.kind == .gpsLost
+    // During any active alarm, a stale cached replay must never overwrite live telemetry, escalate
+    // `.gpsSignalLost`, or preserve an in-progress auto-resolve streak (`SAFETY_INVARIANTS.md` §1 & §2).
+    if status.isAlarm, !isLiveStreamFix {
+      consecutiveFixesInsideCircle = 0
+      if isGpsLostStatus {
+        cancelPendingGpsLostToDegradedTask()
+        discardLatestFix()
+        stopSignalWatchdog(resetWatermark: false)
+      }
+      if notify {
+        notifyStateChange()
+      }
+      return
+    }
+    if !isGpsLostStatus {
+      self.latestFix = fix
+      self.gpsAccuracy = fix.horizontalAccuracy
+    }
     
     // Technical Design Choice: Auto-fulfill pending position drop on first incoming GPS fix
     // Stale or buffered fixes still feed `latestFix` (no silent filtering), but must never place the anchor.
@@ -947,7 +1272,6 @@ final class AnchorService {
     }
     
     let distance = anchorCoord.geodesicDistance(to: fix.coordinate)
-    self.currentDistance = distance
     
     if evaluateAlarm {
       let evaluationResult = evaluator.evaluate(
@@ -956,14 +1280,49 @@ final class AnchorService {
         currentStatus: status,
         precomputedDistance: distance
       )
+
+      if isGpsLostStatus {
+        // Never publish `latestFix`, `gpsAccuracy`, or `currentDistance` while `.gpsSignalLost` remains
+        // unresolved on poor accuracy or a stale cached fix (`SAFETY_INVARIANTS.md` §1 & §2).
+        if case .autoResolveAlarm = evaluationResult, isLiveStreamFix {
+          self.latestFix = fix
+          self.gpsAccuracy = fix.horizontalAccuracy
+          self.currentDistance = distance
+          cancelPendingGpsLostToDegradedTask()
+        } else if case .triggerAlarm(let reason) = evaluationResult, reason.kind == .drag {
+          self.latestFix = fix
+          self.gpsAccuracy = fix.horizontalAccuracy
+          self.currentDistance = distance
+          cancelPendingGpsLostToDegradedTask()
+        } else {
+          if isLiveStreamFix, fix.horizontalAccuracy > AnchorEvaluator.requiredAccuracy(for: watch.radius) {
+            if attemptGpsLostToPoorAccuracyRecovery(with: fix, watch: watch, isDegradedStream: false) {
+              return
+            }
+          } else {
+            cancelPendingGpsLostToDegradedTask()
+          }
+          discardLatestFix()
+          stopSignalWatchdog(resetWatermark: false)
+        }
+      } else {
+        self.currentDistance = distance
+      }
       
-      // Record swing point if vessel moved spatially >= 2m in dropped, armed, or alarm status
-      if status == .dropped || status.isArmedOrAlarming {
+      // Record swing point only for live, trustworthy fixes (never stale cache replays or degraded multipath jumps).
+      if isLiveStreamFix,
+         status == .dropped || (status.isArmedOrAlarming && AnchorEvaluator.isAccurateEnough(fix.horizontalAccuracy, for: watch.radius)) {
         recordSwingPointIfNeeded(fix: fix)
       }
 
+      if !isGpsLostStatus, status.isAlarm {
+        recordAlarmPeaks(distance: distance, accuracy: fix.horizontalAccuracy, watch: watch)
+      }
+
       if case .autoResolveAlarm = evaluationResult {
-        consecutiveFixesInsideCircle += 1
+        if isLiveStreamFix {
+          consecutiveFixesInsideCircle += 1
+        }
       } else {
         consecutiveFixesInsideCircle = 0
       }
@@ -993,20 +1352,37 @@ final class AnchorService {
         
       case .autoResolveAlarm(let reason):
         // Hysteresis: a dragging boat sitting on the radius would otherwise stop and restart the siren (and unmute
-        // it) on every GPS jitter. Only several consecutive fixes inside the circle resolve the alarm. This also
+        // it) on every GPS jitter. Only several consecutive live fixes inside the circle resolve the alarm. This also
         // applies on purpose to sensor alarms (`.poorAccuracy`, `.gpsSignalLost`) while GPS quality oscillates.
-        guard consecutiveFixesInsideCircle >= Self.fixesInsideCircleToResolve else { break }
+        guard isLiveStreamFix else { break }
+        if consecutiveFixesInsideCircle < Self.fixesInsideCircleToResolve {
+          // If recovering from `.gpsSignalLost`, start the silence watchdog once on the first accepted fix
+          // (subsequent fixes already reset it via `registerFixForSignalWatchdog`).
+          if isGpsLostStatus, signalWatchdogTask.task == nil {
+            restartSignalWatchdog()
+          }
+          break
+        }
         consecutiveFixesInsideCircle = 0
         switch reason {
         case .vesselReturnedInCircle(let distance):
           Logger.anchor.info("⚓️ Vessel returned within anchor radius (\(Int(distance.value), privacy: .public)m). Auto-resolving alarm.")
           status = .armed
+          alarmPeaks = AnchorAlarmPeaks()
           isMuted = false
+          hasSilencedGpsLostInEpisode = false
           hasPendingDeferredAlarmAlert = false
+          cancelPendingGpsLostToDegradedTask()
           alertOrchestrator.stopAllAlerts()
           persistState()
           restartSignalWatchdog()
         }
+      }
+    } else {
+      self.currentDistance = distance
+      if isLiveStreamFix,
+         status == .dropped || (status.isArmedOrAlarming && AnchorEvaluator.isAccurateEnough(fix.horizontalAccuracy, for: watch.radius)) {
+        recordSwingPointIfNeeded(fix: fix)
       }
     }
 
@@ -1043,14 +1419,27 @@ final class AnchorService {
     schedulePersistState()
   }
 
+  /// Immediately flushes any pending debounced persistence task (swing trail or alarm peaks) on backgrounding.
+  func flushPendingPersistenceIfNeeded() {
+    guard debouncePersistTask != nil else { return }
+    persistState()
+  }
+
+  /// Flushes any pending debounced snapshot and awaits the background disk writer before OS suspension.
+  func emergencyFlushAsync() async {
+    flushPendingPersistenceIfNeeded()
+    await stateStore.flush()
+  }
+
   /// Schedules a debounced disk save task (5 minutes) if a persistence task is not already pending.
   /// Technical Design Choice: Ensures that state is deterministically flushed to disk after movement stops,
   /// without swamping disk I/O on every 2-meter position update.
   private func schedulePersistState() {
     guard debouncePersistTask == nil else { return }
+    let clock = self.clock
     
     debouncePersistTask = Task { @MainActor [weak self] in
-      try? await Task.sleep(for: .seconds(300))
+      try? await clock.sleep(for: .seconds(300))
       guard !Task.isCancelled else { return }
       self?.persistState()
       self?.debouncePersistTask = nil
@@ -1104,12 +1493,40 @@ final class AnchorService {
     )
   }
 
+  /// Records worst distance / accuracy observed during the current alarm episode without mutating
+  /// `status` (so root views and Live Activity throttling remain untouched) and persists debounced.
+  private func recordAlarmPeaks(
+    distance: Measurement<UnitLength>?,
+    accuracy: Measurement<UnitLength>,
+    watch: AnchorWatch
+  ) {
+    var didUpdate = false
+    if status.alarmReason?.kind == .drag,
+       let distance,
+       distance.value.isFinite,
+       distance > watch.radius,
+       AnchorEvaluator.isAccurateEnough(accuracy, for: watch.radius),
+       alarmPeaks.maxDistance.map({ distance > $0 }) ?? true {
+      alarmPeaks.maxDistance = distance
+      didUpdate = true
+    }
+    if accuracy.value.isFinite,
+       accuracy > AnchorEvaluator.requiredAccuracy(for: watch.radius),
+       alarmPeaks.maxAccuracy.map({ accuracy > $0 }) ?? true {
+      alarmPeaks.maxAccuracy = accuracy
+      didUpdate = true
+    }
+    if didUpdate {
+      schedulePersistState()
+    }
+  }
+
   private func triggerAlarm(reason: AnchorAlarmReason, explanation: String) {
     let previousStatus = status
     let wasMuted = isMuted
     let transition: String
     if case .alarm(let previousReason) = previousStatus {
-      transition = "escalation from \(AnchorAlarmDiagnostics.formatReason(previousReason)), wasMuted: \(wasMuted)"
+      transition = "transition from \(AnchorAlarmDiagnostics.formatReason(previousReason)), wasMuted: \(wasMuted)"
     } else {
       transition = "from status: \(previousStatus.logLabel)"
     }
@@ -1118,12 +1535,47 @@ final class AnchorService {
     
     consecutiveFixesInsideCircle = 0
     cancelDegradedAlertTask()
-    stopSignalWatchdog()
-    if isSensorDegraded {
-      degradedPhase = .elapsed
-    }
+    cancelPendingGpsLostToDegradedTask()
     self.status = .alarm(reason: reason)
-    // Real dragging overriding a silenced GPS alarm must always unmute and re-alert (`SAFETY_INVARIANTS.md` §1).
+    switch reason {
+    case .distanceExceeded(let distance, _):
+      alarmPeaks.maxDistance = max(alarmPeaks.maxDistance ?? distance, distance)
+    case .poorAccuracy(let accuracy, _):
+      alarmPeaks.maxAccuracy = max(alarmPeaks.maxAccuracy ?? accuracy, accuracy)
+    case .gpsSignalLost, .debugSimulation:
+      break
+    }
+    if reason.kind == .gpsLost {
+      // Unify degraded-sensor state and never retain a stale reassuring distance/fix when GPS is lost (`SAFETY_INVARIANTS.md` §1).
+      // Keep `lastWatchdogFixTimestamp` monotonic while the watch stays active so older cached batches cannot masquerade as live.
+      resetDegradedState()
+      discardLatestFix()
+      stopSignalWatchdog(resetWatermark: false)
+    } else {
+      if isSensorDegraded {
+        degradedPhase = .elapsed
+      }
+      // Keep the silence watchdog armed during `.drag` / `.gpsDegraded` (excluding `.debugSimulation`) so a silent GNSS blackout transitions to `.gpsSignalLost`.
+      restartSignalWatchdog()
+    }
+    // If the skipper already silenced `.gpsSignalLost` in this unresolved GPS-alarm episode and signal
+    // dropped out again after a temporary `.poorAccuracy` recovery, keep mute intact to prevent cliff-side
+    // alarm fatigue; confirmed physical `.drag` always resets this and unmutes (`SAFETY_INVARIANTS.md` §1).
+    let preservePriorGpsLostSilence =
+      reason.kind == .gpsLost && wasMuted && hasSilencedGpsLostInEpisode
+    if reason.kind == .drag {
+      hasSilencedGpsLostInEpisode = false
+    }
+
+    if preservePriorGpsLostSilence {
+      Logger.anchor.info("[ANCHOR_ALARM] ⚓️ Returned to .gpsSignalLost while prior GPS-lost silence remains active in episode; preserving muted state.")
+      self.hasPendingDeferredAlarmAlert = false
+      persistState()
+      notifyStateChange()
+      return
+    }
+
+    // Escalating into a new unacknowledged alarm mode always unmutes and re-alerts (`SAFETY_INVARIANTS.md` §1).
     self.isMuted = false
     self.hasPendingDeferredAlarmAlert = false
     persistState()
@@ -1136,6 +1588,8 @@ final class AnchorService {
   func simulateDebugDragging() {
     Logger.anchor.fault("🚨 Debug dragging simulation triggered!")
     self.isMuted = false
+    self.alarmPeaks = AnchorAlarmPeaks()
+    self.hasSilencedGpsLostInEpisode = false
     
     // Offset simulated anchor coordinate from current GPS location so real GPS fixes compute distance > radius.
     // Falls back to `positioningService.lastKnownLocation` when triggered from `.inactive` (lazy GPS subscription).

@@ -370,12 +370,18 @@
         }
       }
     },
-    "%lldm out of zone" : {
+    "+%@ outside zone" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "+%@ outside zone"
+          }
+        },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld m hors de la zone"
+            "value" : "+%@ hors de la zone"
           }
         }
       }
@@ -1088,6 +1094,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vitesse moyenne"
+          }
+        }
+      }
+    },
+    "Back in safety zone — %lld fixes left" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Back in safety zone — %lld fixes left"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De retour dans la zone — encore %lld fixes"
+          }
+        }
+      }
+    },
+    "Back in safety zone — 1 fix left" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Back in safety zone — 1 fix left"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De retour dans la zone — encore 1 fix"
           }
         }
       }
@@ -3373,6 +3411,22 @@
         }
       }
     },
+    "GPS accuracy degraded (±%@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "GPS accuracy degraded (±%@)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Précision GPS dégradée (±%@)"
+          }
+        }
+      }
+    },
     "GPS accuracy degraded to %@ (required: %@)." : {
       "localizations" : {
         "en" : {
@@ -3405,6 +3459,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "GPS PERDU"
+          }
+        }
+      }
+    },
+    "GPS OK — %lld/%lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "GPS OK — %1$lld/%2$lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPS OK — %1$lld/%2$lld"
           }
         }
       }
@@ -3680,6 +3750,22 @@
         }
       }
     },
+    "In zone — %lld/%lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "In zone — %1$lld/%2$lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zone OK — %1$lld/%2$lld"
+          }
+        }
+      }
+    },
     "Incomplete — enter remaining digits" : {
       "localizations" : {
         "fr" : {
@@ -3780,18 +3866,18 @@
         }
       }
     },
-    "Insufficient GPS accuracy (%@, required <= %@)" : {
+    "Insufficient GPS accuracy (max %@, required <= %@)" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Insufficient GPS accuracy (%1$@, required <= %2$@)"
+            "value" : "Insufficient GPS accuracy (max %1$@, required <= %2$@)"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Précision GPS insuffisante (%1$@, requise ≤ %2$@)"
+            "value" : "Précision GPS insuffisante (max %1$@, requise ≤ %2$@)"
           }
         }
       }
@@ -4667,6 +4753,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aucune donnée enregistrée sur cette période"
+          }
+        }
+      }
+    },
+    "No GPS fix — GPS-loss alarm imminent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "No GPS fix — GPS-loss alarm imminent"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun signal GPS — alarme perte GPS imminente"
           }
         }
       }
@@ -5740,18 +5842,18 @@
         }
       }
     },
-    "Safety radius exceeded (%@ / %@)" : {
+    "Safety radius exceeded (max %@ / %@)" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Safety radius exceeded (%1$@ / %2$@)"
+            "value" : "Safety radius exceeded (max %1$@ / %2$@)"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rayon de sécurité dépassé (%1$@ / %2$@)"
+            "value" : "Rayon de sécurité dépassé (max %1$@ / %2$@)"
           }
         }
       }
@@ -6059,6 +6161,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La connexion a été annulée."
+          }
+        }
+      }
+    },
+    "Signal restored — %lld fixes left" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Signal restored — %lld fixes left"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signal rétabli — encore %lld fixes"
+          }
+        }
+      }
+    },
+    "Signal restored — 1 fix left" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Signal restored — 1 fix left"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signal rétabli — encore 1 fix"
           }
         }
       }

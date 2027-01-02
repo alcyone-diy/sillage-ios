@@ -1139,6 +1139,7 @@ struct ContentView: View {
 private struct AnchoringStatusCapsuleView: View {
   let anchorViewModel: AnchorViewModel
   let onManageTap: () -> Void
+  @Environment(\.locale) private var locale
   @State private var isPulsing = false
 
   var body: some View {
@@ -1162,16 +1163,12 @@ private struct AnchoringStatusCapsuleView: View {
             .font(.system(size: 14, weight: .bold, design: .rounded))
             .foregroundColor(.primary)
 
-          if anchorViewModel.isDistanceExceeded, let dist = anchorViewModel.currentDistance {
-            let distMeters = Int(dist.converted(to: .meters).value)
-            Text("\(distMeters)m out of zone")
-              .font(.system(size: 11, weight: .semibold, design: .monospaced))
-              .foregroundColor(.secondary)
-          } else if let reasonDesc = anchorViewModel.alarmReasonDescription {
-            Text(reasonDesc)
-              .font(.system(size: 11, weight: .semibold))
+          if let subtitle = anchorViewModel.silencedCapsuleSubtitle(locale: locale) {
+            Text(subtitle)
+              .font(.system(size: 11, weight: .semibold).monospacedDigit())
               .foregroundColor(.secondary)
               .lineLimit(1)
+              .minimumScaleFactor(0.8)
           }
         }
 

@@ -40,9 +40,13 @@ public struct AnchorEvaluator: Sendable {
   /// - Parameters:
   ///   - fix: The incoming domain GPS fix containing coordinates, SOG, COG, and horizontal accuracy.
   ///   - watch: The active anchor watch containing target anchor coordinate and configured radius.
-  ///   - currentStatus: The current anchor watch status (`.armed`, `.alarm(reason:)`, etc.). When already in
-  ///     `.alarm`, its embedded reason determines whether a trustworthy fix outside the circle escalates to
-  ///     `.distanceExceeded`.
+  ///   - currentStatus: The current anchor watch status (`.armed`, `.alarm(reason:)`, etc.).
+  ///     - Escalates immediately to `.distanceExceeded` from `.armed`, `.poorAccuracy`, or `.gpsSignalLost`
+  ///       (`SAFETY_INVARIANTS.md` §1).
+  ///     - Escalates immediately to `.gpsSignalLost` from `.armed`, `.drag`, or `.poorAccuracy` on invalid
+  ///       accuracy (`<= 0`) or invalid coordinates.
+  ///     - Never downgrades a confirmed `.drag` alarm to `.poorAccuracy` (avoids losing drag urgency or
+  ///       ping-ponging mute state when accuracy oscillates around `radius / 2`).
   ///   - precomputedDistance: Optional geodesic distance already computed between `watch.coordinate` and `fix.coordinate`
   ///     to avoid a redundant Vincenty calculation on the 1 Hz anchor loop.
   /// - Returns: An `AnchorEvaluationResult` indicating the state transition decision.
@@ -52,16 +56,14 @@ public struct AnchorEvaluator: Sendable {
     currentStatus: AnchorStatus,
     precomputedDistance: Measurement<UnitLength>? = nil
   ) -> AnchorEvaluationResult {
-    guard let targetCoordinate = watch.coordinate else {
+    guard let targetCoordinate = watch.coordinate,
+          currentStatus.isArmedOrAlarming else {
       return .maintainState
     }
 
     let zeroDistance = Measurement<UnitLength>(value: 0.0, unit: .meters)
-    if fix.horizontalAccuracy <= zeroDistance {
-      if currentStatus == .armed {
-        return .triggerAlarm(reason: .gpsSignalLost)
-      }
-      return .maintainState
+    if !fix.horizontalAccuracy.value.isFinite || fix.horizontalAccuracy <= zeroDistance {
+      return evaluateGpsLost(currentStatus: currentStatus)
     }
 
     let requiredAccuracy = Self.requiredAccuracy(for: watch.radius)
@@ -76,10 +78,7 @@ public struct AnchorEvaluator: Sendable {
     // paired with a corrupted fix or anchor coordinate can never auto-resolve an active alarm.
     guard CLLocationCoordinate2DIsValid(targetCoordinate),
           CLLocationCoordinate2DIsValid(fix.coordinate) else {
-      if currentStatus == .armed {
-        return .triggerAlarm(reason: .gpsSignalLost)
-      }
-      return .maintainState
+      return evaluateGpsLost(currentStatus: currentStatus)
     }
 
     // Reuse caller-computed geodesic distance when provided to avoid running Vincenty twice per fix.
@@ -88,18 +87,12 @@ public struct AnchorEvaluator: Sendable {
     let currentDistance: Measurement<UnitLength>
     if let precomputedDistance {
       guard precomputedDistance.value.isFinite, precomputedDistance >= zeroDistance else {
-        if currentStatus == .armed {
-          return .triggerAlarm(reason: .gpsSignalLost)
-        }
-        return .maintainState
+        return evaluateGpsLost(currentStatus: currentStatus)
       }
       currentDistance = precomputedDistance
     } else {
       guard let computedDistance = targetCoordinate.geodesicDistance(to: fix.coordinate) else {
-        if currentStatus == .armed {
-          return .triggerAlarm(reason: .gpsSignalLost)
-        }
-        return .maintainState
+        return evaluateGpsLost(currentStatus: currentStatus)
       }
       currentDistance = computedDistance
     }
@@ -117,5 +110,12 @@ public struct AnchorEvaluator: Sendable {
     }
 
     return .maintainState
+  }
+
+  private func evaluateGpsLost(currentStatus: AnchorStatus) -> AnchorEvaluationResult {
+    if case .alarm(let currentReason) = currentStatus, currentReason.kind == .gpsLost {
+      return .maintainState
+    }
+    return .triggerAlarm(reason: .gpsSignalLost)
   }
 }

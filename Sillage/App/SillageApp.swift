@@ -107,6 +107,12 @@ struct SillageApp: App {
   @MainActor
   private func performEmergencySave() {
     guard case .ready(let container) = appDelegate.environment.state else { return }
+    let anchorService = container.anchorService
+    // Always flush the anchor FIFO (including a just-enqueued `clear()` / `.inactive` write);
+    // an empty queue resumes immediately with negligible overhead.
+    BackgroundTaskRunner.execute(name: "EmergencyAnchorFlush", priority: .high) { [weak anchorService] in
+      await anchorService?.emergencyFlushAsync()
+    }
     let trackService = container.trackRecordingService
     switch trackService.state {
     case .recording, .paused, .waitingForFix:

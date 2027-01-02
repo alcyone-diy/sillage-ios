@@ -205,13 +205,27 @@ enum AnchorLiveActivityContentBuilder {
   static func mapSignalHealth(
     from state: AnchorState
   ) -> AnchorLiveActivityAttributes.ContentState.SignalHealth {
+    // Surface 10..59 s GNSS silence ahead of degraded-accuracy badges during `.armed`, `.poorAccuracy`,
+    // or degraded `.drag` so the Lock Screen timestamp switches to a live relative elapsed counter
+    // (`SAFETY_INVARIANTS.md` §0 & §1), while `.poorAccuracy` keeps its red title/accuracy via `watchStatus`.
+    if state.isSignalUncertain, state.alarmReason?.kind != .gpsLost {
+      return .uncertain
+    }
     if state.isSensorDegraded {
       return .degraded
     }
     switch state.alarmReason {
     case .gpsSignalLost, .poorAccuracy:
       return .degraded
-    case .distanceExceeded, .debugSimulation, .none:
+    case .distanceExceeded:
+      // Mirror in-app `dragDegradedGpsDescription` when accuracy degrades into `radius / 2 < acc <= 50 m`
+      // (`isSensorDegraded` is still false below CoreLocation's 50 m degraded stream threshold).
+      if let watch = state.activeWatch,
+         let accuracy = state.gpsAccuracy,
+         !AnchorEvaluator.isAccurateEnough(accuracy, for: watch.radius) {
+        return .degraded
+      }
+    case .debugSimulation, .none:
       break
     }
     // While dropped or awaiting initial GPS lock, `AnchorService` does not run the armed

@@ -236,4 +236,64 @@ struct AnchorAlarmViewHeaderTests {
     #expect(viewModel.initialAccuracy == nil)
     #expect(resolvedAlert() == nil)
   }
+
+  @Test("Secondary alarm banners surface silence on drag/poorAccuracy, suppress contradictory silence on gpsLost, and show degraded GPS on drag")
+  func secondaryAlarmBannerResolution() {
+    let dragState = AnchorPresentationState.alarm(
+      reason: .distanceExceeded(
+        distance: Measurement(value: 70.0, unit: .meters),
+        radius: Measurement(value: 40.0, unit: .meters)
+      )
+    )
+    let poorAccuracyState = AnchorPresentationState.alarm(
+      reason: .poorAccuracy(
+        accuracy: Measurement(value: 35.0, unit: .meters),
+        requiredAccuracy: Measurement(value: 20.0, unit: .meters)
+      )
+    )
+    let gpsLostState = AnchorPresentationState.alarm(reason: .gpsSignalLost)
+
+    // Signal silence takes priority over degraded GPS during `.drag` and `.poorAccuracy`.
+    #expect(
+      AnchorAlarmView.resolveSecondaryAlarmBanner(
+        state: dragState,
+        isSignalUncertain: true,
+        dragDegradedGpsDescription: "GPS accuracy degraded (±35 m)"
+      ) == .signalUncertain
+    )
+    #expect(
+      AnchorAlarmView.resolveSecondaryAlarmBanner(
+        state: poorAccuracyState,
+        isSignalUncertain: true,
+        dragDegradedGpsDescription: nil
+      ) == .signalUncertain
+    )
+
+    // Never show "GPS-loss alarm imminent" under an already-active `.gpsSignalLost` alarm.
+    #expect(
+      AnchorAlarmView.resolveSecondaryAlarmBanner(
+        state: gpsLostState,
+        isSignalUncertain: true,
+        dragDegradedGpsDescription: nil
+      ) == nil
+    )
+
+    // Degraded GPS surfaces as secondary warning while `.drag` remains primary.
+    #expect(
+      AnchorAlarmView.resolveSecondaryAlarmBanner(
+        state: dragState,
+        isSignalUncertain: false,
+        dragDegradedGpsDescription: "GPS accuracy degraded (±35 m)"
+      ) == .degradedGps("GPS accuracy degraded (±35 m)")
+    )
+
+    // Outside `.alarm`, secondary alarm banners never appear.
+    #expect(
+      AnchorAlarmView.resolveSecondaryAlarmBanner(
+        state: .armed,
+        isSignalUncertain: true,
+        dragDegradedGpsDescription: "GPS accuracy degraded (±35 m)"
+      ) == nil
+    )
+  }
 }
