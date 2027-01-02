@@ -1,7 +1,7 @@
 {
   "$schema": "./golden-vectors.schema.json",
   "schema_version": 5,
-  "vectors_version": 10,
+  "vectors_version": 11,
   "title": "Golden Test Vectors — Alcyone Sillage",
   "description": "Strict platform-agnostic conformance oracle for iOS (Swift Codable) and Android (Kotlin kotlinx.serialization). Every suite is a homogeneous flat array with explicit physical units, UTC timestamps, numeric tolerances, and zero-wildcard black-box scenario states.",
   "conventions": {
@@ -4019,7 +4019,7 @@
       {
         "id": "anchor_seq_01_pending_drop_inaccurate_then_valid",
         "description": "Pending anchor drop rejects inaccurate fix (> radius / 2) and locks onto the first accurate live fix.",
-        "source_test": "SillageTests/Services/Anchor/AnchorServiceTests.swift",
+        "source_test": "SillageTests/Services/Anchor/AnchorServiceDropAndFreshnessTests.swift",
         "conformance_basis": "verified_in_tests",
         "safety_invariant": "SAFETY_INVARIANTS.md §1 (Safe pending anchor drop)",
         "config": {
@@ -4100,7 +4100,7 @@
       {
         "id": "anchor_seq_02_pending_drop_stale_batch_vs_offset_clock",
         "description": "Pending drop rejects buffered burst (< 1 s apart), then accepts live GNSS cadence despite +5 min offset system clock.",
-        "source_test": "SillageTests/Services/Anchor/AnchorServiceTests.swift",
+        "source_test": "SillageTests/Services/Anchor/AnchorServiceDropAndFreshnessTests.swift",
         "conformance_basis": "verified_in_tests",
         "safety_invariant": "SAFETY_INVARIANTS.md §1 (Safe pending anchor drop)",
         "config": {
@@ -4378,7 +4378,7 @@
       {
         "id": "anchor_seq_04b_degraded_stream_debounced_2s_triggers",
         "description": "Degraded stream (65 m) debounces for 2 s before triggering poor_accuracy alarm and critical notification.",
-        "source_test": "SillageTests/Services/Anchor/AnchorServiceTests.swift",
+        "source_test": "SillageTests/Services/Anchor/AnchorServiceDegradedGPSTests.swift",
         "conformance_basis": "verified_in_tests",
         "safety_invariant": "SAFETY_INVARIANTS.md §1 (No silent dead zone)",
         "config": {
@@ -4462,7 +4462,7 @@
       {
         "id": "anchor_seq_04c_degraded_stream_recovers_before_2s",
         "description": "Degraded stream that recovers to accurate active fix within 2 s cancels debounce without alarming.",
-        "source_test": "SillageTests/Services/Anchor/AnchorServiceTests.swift",
+        "source_test": "SillageTests/Services/Anchor/AnchorServiceDegradedGPSTests.swift",
         "conformance_basis": "verified_in_tests",
         "safety_invariant": "SAFETY_INVARIANTS.md §1 (No silent dead zone)",
         "config": {
