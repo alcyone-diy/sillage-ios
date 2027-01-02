@@ -313,4 +313,163 @@ struct ChartCatalogServiceTests {
     #expect(sut.minZoom == nil)
     #expect(sut.maxZoom == nil)
   }
+
+  // MARK: - Chart Source Switching & Seamarks Overlay
+
+  @MainActor
+  private func makeCatalogService(
+    preferencesService: MockPreferencesService = MockPreferencesService(),
+    chartStorageService: any ChartStorageServiceProtocol = MockChartStorageService(),
+    geoGarageClientID: String? = "test_client_id"
+  ) -> ChartCatalogService {
+    ChartCatalogService(
+      preferencesService: preferencesService,
+      chartStorageService: chartStorageService,
+      configuration: AppConfiguration(geoGarageClientID: geoGarageClientID)
+    )
+  }
+
+  private static let quiberonBounds = GeographicBoundingBox(
+    southWest: CLLocationCoordinate2D(latitude: 47.0, longitude: -3.0),
+    northEast: CLLocationCoordinate2D(latitude: 48.0, longitude: -2.0)
+  )
+
+  @Test("Switching to OpenSeaMap automatically enables the seamarks overlay")
+  @MainActor
+  func switchChartSourceToOpenSeaMapEnablesSeamarksOverlay() {
+    let preferencesService = MockPreferencesService()
+    let catalogService = makeCatalogService(preferencesService: preferencesService)
+
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "test_layer"))
+    #expect(!catalogService.isOpenSeaMapOverlayEnabled)
+
+    catalogService.selectChartSource(.openSeaMap)
+
+    #expect(catalogService.isOpenSeaMapOverlayEnabled)
+    #expect(preferencesService.isOpenSeaMapOverlayEnabled)
+  }
+
+  @Test("Switching to GeoGarage automatically disables the OpenSeaMap seamarks overlay")
+  @MainActor
+  func switchChartSourceToGeoGarageDisablesSeamarksOverlay() {
+    let preferencesService = MockPreferencesService()
+    let catalogService = makeCatalogService(preferencesService: preferencesService)
+
+    catalogService.selectChartSource(.openSeaMap)
+    #expect(catalogService.isOpenSeaMapOverlayEnabled)
+
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "test_layer"))
+
+    #expect(!catalogService.isOpenSeaMapOverlayEnabled)
+    #expect(!preferencesService.isOpenSeaMapOverlayEnabled)
+  }
+
+  @Test("Missing GEOGARAGE_CLIENT_ID falls back to OpenSeaMap when restoring a saved GeoGarage source")
+  @MainActor
+  func loadSavedChartSourceWhenGeoGarageUnconfiguredFallsBackToOpenSeaMap() {
+    let preferencesService = MockPreferencesService()
+    preferencesService.clearAll()
+    preferencesService.savedChartSource = "remoteGeoGarage"
+    preferencesService.savedGeoGarageLayerID = "shom"
+
+    let catalogService = makeCatalogService(
+      preferencesService: preferencesService,
+      geoGarageClientID: nil
+    )
+
+    #expect(catalogService.currentChartSource == .openSeaMap)
+  }
+
+  // MARK: - Highlighted Offline Region Reconciliation
+
+  @Test("Switching to OpenSeaMap clears an active GeoGarage offline region highlight")
+  @MainActor
+  func highlightClearedWhenSwitchingToOpenSeaMap() {
+    let catalogService = makeCatalogService()
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "fr_shom_raster"))
+    let chartID = UUID()
+    catalogService.highlightOfflineRegion(id: chartID, name: "Baie de Quiberon", bounds: Self.quiberonBounds, layerID: "fr_shom_raster")
+
+    #expect(catalogService.highlightedOfflineRegion?.id == chartID)
+    #expect(catalogService.highlightedOfflineRegion?.layerID == "fr_shom_raster")
+
+    catalogService.selectChartSource(.openSeaMap)
+    #expect(catalogService.highlightedOfflineRegion == nil)
+  }
+
+  @Test("Switching to another GeoGarage layer clears an active offline region highlight")
+  @MainActor
+  func highlightClearedWhenSwitchingToAnotherGeoGarageLayer() {
+    let catalogService = makeCatalogService()
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "fr_shom_raster"))
+    catalogService.highlightOfflineRegion(id: UUID(), name: "Baie de Quiberon", bounds: Self.quiberonBounds, layerID: "fr_shom_raster")
+    #expect(catalogService.highlightedOfflineRegion != nil)
+
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "uk_ukho_raster"))
+    #expect(catalogService.highlightedOfflineRegion == nil)
+  }
+
+  @Test("Switching to a local MBTiles chart clears an active GeoGarage offline region highlight")
+  @MainActor
+  func highlightClearedWhenSwitchingToLocalMBTiles() {
+    let catalogService = makeCatalogService()
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "fr_shom_raster"))
+    catalogService.highlightOfflineRegion(id: UUID(), name: "Baie de Quiberon", bounds: Self.quiberonBounds, layerID: "fr_shom_raster")
+    #expect(catalogService.highlightedOfflineRegion != nil)
+
+    catalogService.selectChartSource(.localMBTiles(url: URL(fileURLWithPath: "/tmp/sample.mbtiles")))
+    #expect(catalogService.highlightedOfflineRegion == nil)
+  }
+
+  @Test("Re-selecting the same GeoGarage layer retains the active offline region highlight")
+  @MainActor
+  func highlightRetainedWhenSourceUnchanged() {
+    let catalogService = makeCatalogService()
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "fr_shom_raster"))
+    let chartID = UUID()
+    catalogService.highlightOfflineRegion(id: chartID, name: "Baie de Quiberon", bounds: Self.quiberonBounds, layerID: "fr_shom_raster")
+
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "fr_shom_raster"))
+    #expect(catalogService.highlightedOfflineRegion?.id == chartID)
+  }
+
+  @Test("Layer matching for offline region highlight retention is case-insensitive")
+  @MainActor
+  func highlightRetainedWithCaseInsensitiveLayerID() {
+    let catalogService = makeCatalogService()
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "FR_SHOM_RASTER"))
+    let chartID = UUID()
+    catalogService.highlightOfflineRegion(id: chartID, name: "Baie de Quiberon", bounds: Self.quiberonBounds, layerID: "fr_shom_raster")
+
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "FR_SHOM_RASTER"))
+    #expect(catalogService.highlightedOfflineRegion?.id == chartID)
+  }
+
+  @Test("Re-selecting OpenSeaMap clears a GeoGarage-tagged offline region highlight")
+  @MainActor
+  func highlightWithGeoGarageLayerClearedWhenReselectingOpenSeaMap() {
+    let catalogService = makeCatalogService()
+    catalogService.selectChartSource(.openSeaMap)
+    catalogService.highlightOfflineRegion(id: UUID(), name: "Baie de Quiberon", bounds: Self.quiberonBounds, layerID: "fr_shom_raster")
+    #expect(catalogService.highlightedOfflineRegion != nil)
+
+    catalogService.selectChartSource(.openSeaMap)
+    #expect(catalogService.highlightedOfflineRegion == nil)
+  }
+
+  @Test("Offline region highlight without a layerID stays on the same source and clears on another")
+  @MainActor
+  func highlightWithNilLayerIDRetainedOnSameSourceAndClearedOnSwitch() {
+    let catalogService = makeCatalogService()
+    catalogService.selectChartSource(.openSeaMap)
+    let chartID = UUID()
+    catalogService.highlightOfflineRegion(id: chartID, name: "Custom Region", bounds: Self.quiberonBounds, layerID: nil)
+    #expect(catalogService.highlightedOfflineRegion?.id == chartID)
+
+    catalogService.selectChartSource(.openSeaMap)
+    #expect(catalogService.highlightedOfflineRegion?.id == chartID)
+
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "fr_shom_raster"))
+    #expect(catalogService.highlightedOfflineRegion == nil)
+  }
 }

@@ -8,7 +8,9 @@
 //  See LICENSE file in the project root for full license information.
 //
 
+import CoreLocation
 import Foundation
+import Security
 import Testing
 @testable import Sillage
 
@@ -308,6 +310,409 @@ struct GeoGarageSessionServiceTests {
     try await Task.sleep(for: .milliseconds(30))
     #expect(messageService.messages.isEmpty)
     #expect(sut.availableLayers.isEmpty)
+  }
+
+  // MARK: - Helpers
+
+  @MainActor
+  private func makeStartedSession(
+    preferencesService: PreferencesServiceProtocol? = nil,
+    authService: GeoGarageAuthServiceProtocol = MockGeoGarageAuthService(),
+    messageService: MessageService? = MessageService(),
+    keychainManager: any KeychainManaging = MockKeychainManager(),
+    isNavigationOrRecordingActive: @escaping @MainActor () -> Bool = { false },
+    configuration: AppConfiguration = AppConfiguration(geoGarageClientID: "test_client_id")
+  ) -> (catalogService: ChartCatalogService, sessionService: GeoGarageSessionService) {
+    let prefs: PreferencesServiceProtocol
+    if let preferencesService {
+      prefs = preferencesService
+    } else {
+      let mock = MockPreferencesService()
+      mock.clearAll()
+      prefs = mock
+    }
+    let catalogService = ChartCatalogService(preferencesService: prefs, configuration: configuration)
+    let sessionService = GeoGarageSessionService(
+      authService: authService,
+      chartCatalogService: catalogService,
+      messageService: messageService,
+      keychainManager: keychainManager,
+      configuration: configuration,
+      isNavigationOrRecordingActive: isNavigationOrRecordingActive
+    )
+    sessionService.start()
+    return (catalogService, sessionService)
+  }
+
+  // MARK: - Silent Auth & Message Clearing
+
+  @Test("Silent auth failure posts a dismissable GeoGarage error message")
+  @MainActor
+  func silentAuthFailurePostsDismissableMessage() async throws {
+    let authService = MockGeoGarageAuthService()
+    authService.shouldFailFetchAccountSettings = true
+    let messageService = MessageService()
+    let keychain = MockKeychainManager()
+    try await keychain.save(token: "dummy_token", for: GeoGarageKeychainKeys.accessToken)
+
+    let (_, sessionService) = makeStartedSession(
+      authService: authService,
+      messageService: messageService,
+      keychainManager: keychain
+    )
+    defer { sessionService.stop() }
+
+    let task = try #require(sessionService.silentFetchTask?.task)
+    _ = await task.value
+
+    #expect(keychain.retrieveCallCount == 1)
+    #expect(messageService.messages.count == 1)
+    let firstMessage = try #require(messageService.messages.first)
+    #expect(firstMessage.category == .geoGarage)
+    #expect(firstMessage.isDismissable)
+  }
+
+  @Test("Silent auth network failure stays silent in offline mode")
+  @MainActor
+  func silentAuthNetworkFailureIgnoresMessage() async throws {
+    let authService = MockGeoGarageAuthService()
+    authService.shouldFailWithNetworkError = true
+    let messageService = MessageService()
+    let keychain = MockKeychainManager()
+    try await keychain.save(token: "dummy_token", for: GeoGarageKeychainKeys.accessToken)
+
+    let (_, sessionService) = makeStartedSession(
+      authService: authService,
+      messageService: messageService,
+      keychainManager: keychain
+    )
+    defer { sessionService.stop() }
+
+    let task = try #require(sessionService.silentFetchTask?.task)
+    _ = await task.value
+
+    #expect(keychain.retrieveCallCount == 1)
+    #expect(messageService.messages.isEmpty)
+  }
+
+  @Test("Silent auth Keychain error returns cleanly without posting an auth failure message")
+  @MainActor
+  func silentAuthKeychainErrorDoesNotCrashOrPostFailure() async throws {
+    let authService = MockGeoGarageAuthService()
+    authService.shouldFailFetchAccountSettings = true
+    let messageService = MessageService()
+    let keychain = MockKeychainManager()
+    keychain.setStubbedError(.unexpectedStatus(errSecAuthFailed))
+
+    let (_, sessionService) = makeStartedSession(
+      authService: authService,
+      messageService: messageService,
+      keychainManager: keychain
+    )
+    defer { sessionService.stop() }
+
+    let task = try #require(sessionService.silentFetchTask?.task)
+    _ = await task.value
+
+    #expect(keychain.retrieveCallCount == 1)
+    #expect(messageService.messages.isEmpty)
+  }
+
+  @Test("Silent auth success clears only GeoGarage messages while preserving other categories")
+  @MainActor
+  func silentAuthSuccessClearsOnlyGeoGarageMessages() async throws {
+    let authService = MockGeoGarageAuthService()
+    authService.shouldFailFetchAccountSettings = false
+    let messageService = MessageService()
+    messageService.post(AppMessage(title: "Auth Error", detail: "Invalid token", severity: .error, category: .geoGarage))
+    messageService.post(AppMessage(title: "Network Error", detail: "Disconnected", severity: .error, category: .network))
+    messageService.post(AppMessage(title: "Weather Alert", detail: "Squall", severity: .warning, category: .weather))
+
+    let keychain = MockKeychainManager()
+    try await keychain.save(token: "valid_token", for: GeoGarageKeychainKeys.accessToken)
+
+    let (_, sessionService) = makeStartedSession(
+      authService: authService,
+      messageService: messageService,
+      keychainManager: keychain
+    )
+    defer { sessionService.stop() }
+
+    let task = try #require(sessionService.silentFetchTask?.task)
+    _ = await task.value
+
+    #expect(keychain.retrieveCallCount == 1)
+    let remainingCategories = Set(messageService.messages.map(\.category))
+    #expect(messageService.messages.count == 2)
+    #expect(remainingCategories == [.network, .weather])
+  }
+
+  @Test("Observed GeoGarage layers stay sorted alphabetically by brand name")
+  @MainActor
+  func availableLayersSortedAlphabeticallyByBrandName() async throws {
+    let authService = MockGeoGarageAuthService()
+    let (_, sessionService) = makeStartedSession(authService: authService)
+    defer { sessionService.stop() }
+
+    authService.availableLayers = [
+      GeoGarageLayer(layer: "z", brandName: "Zulu Charts", versionDate: "2026-01-01", validUntil: "2030-01-01"),
+      GeoGarageLayer(layer: "a", brandName: "Alpha Charts", versionDate: "2026-01-01", validUntil: "2030-01-01"),
+      GeoGarageLayer(layer: "m", brandName: "Mike Charts", versionDate: "2026-01-01", validUntil: "2030-01-01")
+    ]
+    try await waitUntil { sessionService.availableLayers.count == 3 }
+
+    #expect(sessionService.availableLayers.map(\.brandName) == ["Alpha Charts", "Mike Charts", "Zulu Charts"])
+  }
+
+  @Test("clearGeoGarageMessages clears only GeoGarage messages across populated, empty, and nil-service cases")
+  @MainActor
+  func clearGeoGarageMessagesBehavior() async throws {
+    let authService = MockGeoGarageAuthService()
+    let messageService = MessageService()
+    messageService.post(AppMessage(title: "Auth Error 1", detail: "Invalid token", severity: .error, category: .geoGarage))
+    messageService.post(AppMessage(title: "Network Error", detail: "Offline", severity: .warning, category: .network))
+    messageService.post(AppMessage(title: "Weather Alert", detail: "Gale Warning", severity: .warning, category: .weather))
+    messageService.post(AppMessage(title: "Auth Error 2", detail: "Expired subscription", severity: .error, category: .geoGarage))
+
+    let (_, sessionService) = makeStartedSession(authService: authService, messageService: messageService)
+    defer { sessionService.stop() }
+
+    // With empty layers, still clears only .geoGarage messages
+    sessionService.clearGeoGarageMessages()
+    #expect(sessionService.availableLayers.isEmpty)
+    #expect(Set(messageService.messages.map(\.category)) == [.network, .weather])
+
+    // With populated layers and another .geoGarage message
+    messageService.post(AppMessage(title: "Auth Error 3", detail: "Retry", severity: .error, category: .geoGarage))
+    authService.availableLayers = [
+      GeoGarageLayer(layer: "layer1", brandName: "Brand", versionDate: "2026-01-01", validUntil: "2030-01-01")
+    ]
+    try await waitUntil { sessionService.availableLayers.count == 1 }
+    sessionService.clearGeoGarageMessages()
+    #expect(Set(messageService.messages.map(\.category)) == [.network, .weather])
+
+    // With nil MessageService, clearing does not crash
+    let nilMsgAuth = MockGeoGarageAuthService()
+    let (_, nilMsgSession) = makeStartedSession(authService: nilMsgAuth, messageService: nil)
+    defer { nilMsgSession.stop() }
+    nilMsgSession.clearGeoGarageMessages()
+    nilMsgAuth.availableLayers = [
+      GeoGarageLayer(layer: "layer1", brandName: "Brand", versionDate: "2026-01-01", validUntil: "2030-01-01")
+    ]
+    try await waitUntil { nilMsgSession.availableLayers.count == 1 }
+    nilMsgSession.clearGeoGarageMessages()
+    #expect(nilMsgSession.availableLayers.count == 1)
+  }
+
+  // MARK: - Active Layer, Login Safety & Offline Access
+
+  @Test("isLayerActive matches only the active GeoGarage layer identifier")
+  @MainActor
+  func isGeoGarageLayerActive() {
+    let (catalogService, sessionService) = makeStartedSession()
+    defer { sessionService.stop() }
+
+    catalogService.selectChartSource(.openSeaMap)
+    #expect(!sessionService.isLayerActive("shom"))
+    #expect(catalogService.currentGeoGarageLayerID == nil)
+
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "shom"))
+    #expect(catalogService.currentGeoGarageLayerID == "shom")
+    #expect(sessionService.isLayerActive("shom"))
+    #expect(!sessionService.isLayerActive("ukho"))
+    #expect(!sessionService.isLayerActive(""))
+  }
+
+  @Test("Initial login preserves current chart when ActiveNavigationService has an active Go To destination")
+  @MainActor
+  func initialLoginPreservesChartWhenGoToIsActive() async throws {
+    let positioningService = MockPositioningService()
+    let instrumentDampingService = InstrumentDampingService(positioningService: positioningService)
+    let db = try DatabaseManager.inMemory()
+    let waypointService = WaypointService(databaseManager: db)
+    let activeNavigationService = ActiveNavigationService(
+      databaseManager: db,
+      routeService: RouteService(databaseManager: db),
+      instrumentDampingService: instrumentDampingService
+    )
+    let waypoint = Waypoint(
+      id: "active_wp_id",
+      name: "Active Target",
+      coordinate: CLLocationCoordinate2D(latitude: 46.15, longitude: -1.16)
+    )
+    try await waypointService.saveWaypoint(waypoint)
+    try await activeNavigationService.setDestination(waypointID: waypoint.id)
+
+    let (catalogService, sessionService) = makeStartedSession(
+      isNavigationOrRecordingActive: { activeNavigationService.isActive }
+    )
+    defer { sessionService.stop() }
+
+    catalogService.selectChartSource(.openSeaMap)
+    let layers = [
+      GeoGarageLayer(layer: "shom", brandName: "SHOM France", versionDate: "2026-01-01", validUntil: "2027-01-01")
+    ]
+    sessionService.handleLoginSuccess(context: .initialSetup, availableLayers: layers)
+
+    #expect(catalogService.currentChartSource == .openSeaMap)
+  }
+
+  @Test("Saved GeoGarage chart source is restored when unauthenticated so offline packages stay accessible")
+  @MainActor
+  func loadSavedChartSourceWhenGeoGarageRestoredEvenIfUnauthenticated() {
+    let preferencesService = MockPreferencesService()
+    preferencesService.clearAll()
+    preferencesService.savedChartSource = "remoteGeoGarage"
+    preferencesService.savedGeoGarageLayerID = "shom"
+
+    let authService = MockGeoGarageAuthService()
+    authService.isGeoGarageAuthenticated = false
+
+    let (catalogService, sessionService) = makeStartedSession(
+      preferencesService: preferencesService,
+      authService: authService
+    )
+    defer { sessionService.stop() }
+
+    #expect(catalogService.currentChartSource == .remoteGeoGarage(clientID: "test_client_id", layerID: "shom"))
+  }
+
+  @Test("Losing authentication while viewing a GeoGarage chart preserves the active chart source for offline tiles")
+  @MainActor
+  func authStateLossPreservesActiveGeoGarageChartSource() async throws {
+    let authService = MockGeoGarageAuthService()
+    authService.isGeoGarageAuthenticated = true
+    let messageService = MessageService()
+
+    let (catalogService, sessionService) = makeStartedSession(
+      authService: authService,
+      messageService: messageService
+    )
+    defer { sessionService.stop() }
+
+    let expectedSource = ChartSource.remoteGeoGarage(clientID: "test_client", layerID: "shom")
+    catalogService.selectChartSource(expectedSource)
+    #expect(catalogService.currentChartSource == expectedSource)
+
+    authService.isGeoGarageAuthenticated = false
+    try await waitUntil { messageService.messages.count == 1 }
+
+    #expect(catalogService.currentChartSource == expectedSource)
+  }
+
+  @Test("isOfflineAreaEnabled and warning reason enforce authentication precedence over chart source")
+  @MainActor
+  func isOfflineAreaEnabledMatrix() {
+    let authService = MockGeoGarageAuthService()
+    let (catalogService, sessionService) = makeStartedSession(authService: authService)
+    defer { sessionService.stop() }
+
+    // Authenticated + GeoGarage active -> enabled
+    authService.isGeoGarageAuthenticated = true
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "shom"))
+    #expect(sessionService.isOfflineAreaEnabled)
+    #expect(!sessionService.showOfflineAreaWarning)
+    #expect(sessionService.offlineAreaWarningReason == nil)
+
+    // Unauthenticated + GeoGarage active -> disabled (.unauthenticated)
+    authService.isGeoGarageAuthenticated = false
+    #expect(!sessionService.isOfflineAreaEnabled)
+    #expect(sessionService.showOfflineAreaWarning)
+    #expect(sessionService.offlineAreaWarningReason == .unauthenticated)
+
+    // Authenticated + non-GeoGarage active -> disabled (.nonGeoGarageChartActive)
+    authService.isGeoGarageAuthenticated = true
+    catalogService.selectChartSource(.openSeaMap)
+    #expect(!sessionService.isOfflineAreaEnabled)
+    #expect(sessionService.showOfflineAreaWarning)
+    #expect(sessionService.offlineAreaWarningReason == .nonGeoGarageChartActive)
+
+    // Unauthenticated + non-GeoGarage active -> .unauthenticated takes precedence
+    authService.isGeoGarageAuthenticated = false
+    #expect(!sessionService.isOfflineAreaEnabled)
+    #expect(sessionService.showOfflineAreaWarning)
+    #expect(sessionService.offlineAreaWarningReason == .unauthenticated)
+  }
+
+  // MARK: - Unauthenticated GeoGarage Chart Warning Banner
+
+  @Test("Switching to GeoGarage while unauthenticated posts a dismissable sign-in warning with settings intent")
+  @MainActor
+  func switchToGeoGarageUnauthenticatedPostsSignInWarning() async throws {
+    let authService = MockGeoGarageAuthService()
+    authService.isGeoGarageAuthenticated = false
+    let messageService = MessageService()
+    let (catalogService, sessionService) = makeStartedSession(authService: authService, messageService: messageService)
+    defer { sessionService.stop() }
+
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "shom"))
+    try await waitUntil { messageService.messages.count == 1 }
+
+    let message = try #require(messageService.messages.first)
+    #expect(message.id == GeoGarageSessionService.unauthenticatedGeoGarageChartMessageID)
+    #expect(message.category == .geoGarage)
+    #expect(message.severity == .warning)
+    #expect(message.intent == .openSettings(target: .geoGarage))
+    #expect(message.isDismissable)
+  }
+
+  @Test("Switching to GeoGarage while authenticated does not post the sign-in warning")
+  @MainActor
+  func switchToGeoGarageAuthenticatedDoesNotPostWarning() async throws {
+    let authService = MockGeoGarageAuthService()
+    authService.isGeoGarageAuthenticated = true
+    let messageService = MessageService()
+    let (catalogService, sessionService) = makeStartedSession(authService: authService, messageService: messageService)
+    defer { sessionService.stop() }
+
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "shom"))
+    try await Task.sleep(for: .milliseconds(30))
+
+    #expect(messageService.messages.isEmpty)
+  }
+
+  @Test("Switching away from GeoGarage clears the unauthenticated sign-in warning")
+  @MainActor
+  func switchAwayFromGeoGarageClearsSignInWarning() async throws {
+    let authService = MockGeoGarageAuthService()
+    authService.isGeoGarageAuthenticated = false
+    let messageService = MessageService()
+    let (catalogService, sessionService) = makeStartedSession(authService: authService, messageService: messageService)
+    defer { sessionService.stop() }
+
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "shom"))
+    try await waitUntil { messageService.messages.count == 1 }
+
+    catalogService.selectChartSource(.openSeaMap)
+    try await waitUntil { messageService.messages.isEmpty }
+    #expect(messageService.messages.isEmpty)
+  }
+
+  @Test("Auth transitions post and clear the unauthenticated GeoGarage chart warning without duplicating")
+  @MainActor
+  func authTransitionsManageSignInWarningWithoutDuplicating() async throws {
+    let authService = MockGeoGarageAuthService()
+    authService.isGeoGarageAuthenticated = true
+    let messageService = MessageService()
+    let (catalogService, sessionService) = makeStartedSession(authService: authService, messageService: messageService)
+    defer { sessionService.stop() }
+
+    catalogService.selectChartSource(.remoteGeoGarage(clientID: "test_client", layerID: "shom"))
+    #expect(messageService.messages.isEmpty)
+
+    // Session loss -> warning posted
+    authService.isGeoGarageAuthenticated = false
+    try await waitUntil { messageService.messages.count == 1 }
+    #expect(messageService.messages.first?.id == GeoGarageSessionService.unauthenticatedGeoGarageChartMessageID)
+
+    // Redundant update must not duplicate or re-insert the warning
+    sessionService.updateUnauthenticatedGeoGarageWarning()
+    #expect(messageService.messages.count == 1)
+
+    // Sign-in -> warning cleared
+    authService.isGeoGarageAuthenticated = true
+    try await waitUntil { messageService.messages.isEmpty }
+    #expect(messageService.messages.isEmpty)
   }
 }
 
