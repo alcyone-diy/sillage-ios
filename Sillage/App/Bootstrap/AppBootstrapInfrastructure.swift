@@ -12,7 +12,7 @@ import Foundation
 import MapLibre
 import OSLog
 
-/// Stateless low-level filesystem and network-protocol bootstrap helpers invoked by `AppEnvironment`.
+/// Stateless low-level filesystem and network-protocol bootstrap helpers invoked during app bootstrap.
 enum AppBootstrapInfrastructure {
 
   /// Ensures the `Charts/` and `GeoGarage/` folders exist and are excluded from iCloud backup,

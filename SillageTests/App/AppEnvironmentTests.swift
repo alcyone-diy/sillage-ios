@@ -11,6 +11,7 @@
 import XCTest
 import CoreLocation
 import os
+import Synchronization
 @testable import Sillage
 
 @MainActor
@@ -863,6 +864,54 @@ final class AppEnvironmentTests: XCTestCase {
       2,
       "handleProtectedDataDidBecomeAvailable must re-hydrate after waiting for the deferred initial sync"
     )
+  }
+
+  func testHandleProtectedDataDidBecomeAvailable_whenKeychainStillBlocked_keepsNeedsHydrationTrueUntilKeychainUnlocks() async throws {
+    partnerSecretService.secrets = GeoGaragePartnerSecrets(
+      clientID: "mock-client",
+      customerID: nil,
+      packageSecret: "restored-after-second-unlock",
+      teaSecret: ""
+    )
+    try await mockKeychain.save(token: "still_deferred_access_token", for: GeoGarageKeychainKeys.accessToken)
+    try await mockKeychain.save(token: "cus_still_deferred", for: GeoGarageKeychainKeys.customerID)
+    mockKeychain.setStubbedError(.unexpectedStatus(errSecInteractionNotAllowed))
+
+    let protectedDataAvailable = Mutex<Bool>(false)
+    var overrides = try makeFixtureOverrides()
+    overrides.isProtectedDataAvailable = { protectedDataAvailable.withLock { $0 } }
+    let bfuEnv = AppEnvironment(overrides: overrides)
+
+    await bfuEnv.bootstrap()
+    guard case .ready(let container) = bfuEnv.state else {
+      XCTFail("Expected .ready state")
+      return
+    }
+    XCTAssertTrue(bfuEnv.needsProtectedDataHydration)
+
+    // 1. OS reports protected data available, but Keychain still rejects access (`errSecInteractionNotAllowed`):
+    //    `needsProtectedDataHydration` must stay `true` and post-hydration work must not start prematurely.
+    protectedDataAvailable.withLock { $0 = true }
+    await bfuEnv.handleProtectedDataDidBecomeAvailable()
+
+    XCTAssertTrue(bfuEnv.needsProtectedDataHydration, "Must keep needsProtectedDataHydration = true while Keychain remains locked")
+    XCTAssertNil(bfuEnv.packageSecretRestoreTask, "Must not schedule package secret restore while re-hydration is still deferred")
+    XCTAssertTrue(partnerSecretService.receivedAccessTokens.isEmpty, "Must not call /partners/me/ while Keychain remains locked")
+    XCTAssertFalse(isolatedDefaults.defaults.bool(forKey: AppEnvironment.keychainAccessibilityMigratedDefaultsKey))
+    XCTAssertTrue(container.geoGarageAuthService.isDeferredForProtectedData)
+    XCTAssertFalse(container.geoGarageAuthService.isGeoGarageAuthenticated)
+
+    // 2. Keychain becomes readable on a subsequent unlock / foreground event: hydration completes cleanly.
+    mockKeychain.setStubbedError(nil)
+    await bfuEnv.handleProtectedDataDidBecomeAvailable()
+    await bfuEnv.packageSecretRestoreTask?.value
+
+    XCTAssertFalse(bfuEnv.needsProtectedDataHydration)
+    XCTAssertFalse(container.geoGarageAuthService.isDeferredForProtectedData)
+    XCTAssertTrue(container.geoGarageAuthService.isGeoGarageAuthenticated)
+    XCTAssertEqual(container.preferencesService.geoGarageCustomerID, "cus_still_deferred")
+    XCTAssertEqual(partnerSecretService.receivedAccessTokens, ["still_deferred_access_token"])
+    XCTAssertTrue(isolatedDefaults.defaults.bool(forKey: AppEnvironment.keychainAccessibilityMigratedDefaultsKey))
   }
 }
 
